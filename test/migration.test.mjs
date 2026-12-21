@@ -190,3 +190,9 @@ test("parseArtikelEingabe liest Menge und Einheit aus der Schnelleingabe", () =>
   assert.deepEqual(p("7up"), { menge: null, einheit: "", name: "7up" });
   assert.deepEqual(p(""), { menge: null, einheit: "", name: "" });
 });
+
+test("Darstellung pro Liste (Kacheln/Liste, Icons) bleibt beim Laden erhalten", () => {
+  const { daten } = migriereDaten(roh({ einkauf: { listen: [{ id: "a", name: "A", artikel: [], ansicht: "liste", icons: false }] } }));
+  assert.equal(daten.einkauf.listen[0].ansicht, "liste");
+  assert.equal(daten.einkauf.listen[0].icons, false);
+});

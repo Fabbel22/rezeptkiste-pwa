@@ -4,7 +4,8 @@ import {
   normalisiereImport, parseXmlLokal, fasseZusammen, opsAnwenden, abgleichUebernehmen,
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
-  nachKategorien, kategorieAusOpenFoodFacts,
+  nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
+  aktiveEinkaufsliste, alleTagsVon,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -18,7 +19,7 @@ const DUNKEL = `
   --bg:#141813; --karte:#1D221B; --tinte:#E4E9DB; --ton:#A0A994;
   --gruen:#4A774C; --gruen2:#A9CFA3; --honig:#E0A83A; --linie:#2F372C; --rot:#D0664D;
   --feld:#232920; --feldrand:#3A4436; --knopf:#2A3127; --gedimmt:#6F7867; --stern-aus:#454E41; --haken-rand:#5A6553;
-  --erledigt:#181D17; --rot-rand:#5A3329; --kopf:#1F2D20; --koch:#16241A; --kopf-text:#E9EFE1;
+  --erledigt:#181D17; --rot-rand:#5A3329; --kopf:#1F2D20; --koch:#16241A; --wuerfel:#2F4A31; --kopf-text:#E9EFE1;
   --tag-bg:#263024; --tag-text:#C3D2B9; --zutat-bg:#33291A; --zutat-rand:#4D3E20; --zutat-text:#E6C67E;
   --eigene-bg:#1F2C29; --eigene-rand:#34463F; --eigene-text:#A9CBBE; --schatten:rgba(0,0,0,.35);`;
 const CSS = `
@@ -28,7 +29,7 @@ const CSS = `
   --bg:#F3F5EE; --karte:#FFFFFF; --tinte:#232820; --ton:#6C7463;
   --gruen:#3D5A3E; --gruen2:#2E462F; --honig:#D99A1B; --linie:#DEE3D4; --rot:#A8442E;
   --feld:#FFFFFF; --feldrand:#CFD6C4; --knopf:#E7EBDD; --gedimmt:#9AA290; --stern-aus:#C9CFBD; --haken-rand:#B9C2AC;
-  --erledigt:#F1F3EC; --rot-rand:#E0C4BB; --kopf:#3D5A3E; --koch:#2E462F; --kopf-text:#FFFFFF;
+  --erledigt:#F1F3EC; --rot-rand:#E0C4BB; --kopf:#3D5A3E; --koch:#2E462F; --wuerfel:#3D5A3E; --kopf-text:#FFFFFF;
   --tag-bg:#EDF1E4; --tag-text:#43503D; --zutat-bg:#FBF3DF; --zutat-rand:#EBDDB4; --zutat-text:#7A5A10;
   --eigene-bg:#E7ECE9; --eigene-rand:#CFD9D2; --eigene-text:#33534A; --schatten:rgba(35,40,32,.10);
   --seite-b:232px;
@@ -44,7 +45,7 @@ const CSS = `
   padding-top:env(safe-area-inset-top);}
 .hdr .wrap{display:flex;align-items:center;gap:8px;padding-top:10px;padding-bottom:10px;min-height:56px;}
 .brand{font-family:'Fraunces',serif;font-weight:700;font-size:22px;margin-right:auto;letter-spacing:.3px;
-  display:inline-flex;align-items:center;gap:8px;}
+  display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:inherit;padding:0;cursor:pointer;}
 .tabs{display:flex;align-items:center;gap:6px;}
 .navbtn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid rgba(255,255,255,.38);
   color:#fff;border-radius:999px;padding:0 14px;min-height:38px;font-size:14px;cursor:pointer;white-space:nowrap;position:relative;}
@@ -60,7 +61,7 @@ const CSS = `
   .app{padding-bottom:calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));}
   .hdr .wrap{min-height:52px;padding-top:8px;padding-bottom:8px;}
   .brand{font-size:21px;}
-  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(5,1fr);gap:0;
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,1fr);gap:0;
     background:var(--karte);border-top:1px solid var(--linie);box-shadow:0 -4px 16px rgba(35,40,32,.08);
     padding:0 4px env(safe-area-inset-bottom);}
   .navbtn,.navbtn.nurIcon{flex-direction:column;justify-content:center;gap:3px;height:var(--tab-h);min-height:0;padding:6px 2px 4px;
@@ -78,6 +79,7 @@ const CSS = `
   .toast{bottom:calc(var(--tab-h) + 14px + env(safe-area-inset-bottom));}
 }
 @media (min-width:720px){ .navbtn .kurz{display:none;} }
+@media (min-width:720px) and (max-width:899px){ .tabs{gap:4px;} .navbtn{padding:0 10px;gap:5px;} .navbtn.nurIcon{padding:0 9px;} }
 h1,h2,h3{font-family:'Fraunces',serif;font-weight:600;line-height:1.25;margin:0;}
 h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .ton{color:var(--ton);} .klein{font-size:13.5px;}
@@ -215,8 +217,32 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   background:var(--feld) center/16px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
 .kachel.done .kreis{background-color:var(--gruen);border-color:var(--gruen);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");}
+.kkopf{display:flex;align-items:center;gap:8px;}
+.kicon{font-size:24px;line-height:1;margin-bottom:4px;}
+.kachel.done .kicon{opacity:.45;filter:grayscale(1);}
+.zeilen{margin-top:6px;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:0 6px 0 12px;}
+.zeilenartikel{gap:4px;padding:0;}
+.zeilenartikel .zhaupt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;}
+.zeilenartikel .kachel-edit{position:static;flex:none;}
+.zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
+.zeilenartikel.done .zzusatz{color:var(--gedimmt);}
+.zicon{font-size:22px;line-height:1;width:28px;text-align:center;flex:none;}
+.zeilenartikel.done .zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
+.zeilenartikel.done .zzusatz{color:var(--gedimmt);}
+.zicon{opacity:.45;filter:grayscale(1);}
+.schalter{display:inline-flex;background:var(--knopf);border-radius:12px;padding:3px;margin-top:8px;}
+.schalter button{border:none;background:transparent;font:inherit;font-weight:600;font-size:15px;color:var(--ton);
+  min-height:40px;padding:0 18px;border-radius:9px;cursor:pointer;}
+.schalter button.on{background:var(--karte);color:var(--gruen2);box-shadow:0 1px 3px rgba(35,40,32,.15);}
+.umschalter{display:flex;align-items:center;gap:10px;margin-top:12px;cursor:pointer;font-weight:500;}
+.umschalter input{appearance:none;-webkit-appearance:none;width:46px;height:28px;min-height:0;padding:0;border-radius:999px;
+  background:var(--stern-aus);border:none;position:relative;cursor:pointer;transition:background-color .15s ease;flex:none;}
+.umschalter input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s ease;}
+.umschalter input:checked{background:var(--gruen);}
+.umschalter input:checked::after{transform:translateX(18px);}
 .kname{font-size:16.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;hyphens:auto;}
-.kmenge{font-weight:700;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;}
+.kmenge{font-weight:600;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;line-height:1.35;overflow-wrap:anywhere;}
 .knotiz{font-size:13px;color:var(--ton);line-height:1.35;overflow-wrap:anywhere;}
 .kquelle{font-size:12px;color:var(--ton);}
 .kachel-edit{position:absolute;top:6px;right:6px;width:40px;height:40px;display:grid;place-items:center;border:none;
@@ -237,6 +263,66 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .sheet{background:var(--karte);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
   max-height:92vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.2);}
 @media (min-width:720px){ .sheet-hg{align-items:center;} .sheet{border-radius:16px;} }
+/* Startseite: Begrüßung, Zufallsrezept, Schnellzugriff */
+.gruss{margin-top:22px;}
+.gruss .datum{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ton);}
+.gruss h1{margin-top:2px;}
+.gruss p{margin:4px 0 0;color:var(--ton);}
+.wuerfelbox{margin-top:18px;background:var(--wuerfel);color:#fff;border-radius:18px;padding:18px 16px 16px;position:relative;overflow:hidden;
+  box-shadow:0 6px 20px rgba(46,70,47,.22);}
+.wuerfelbox::after{content:"";position:absolute;right:-40px;top:-40px;width:150px;height:150px;border-radius:50%;
+  background:radial-gradient(circle,rgba(217,154,27,.35),rgba(217,154,27,0) 70%);pointer-events:none;}
+.wuerfelbox h2{color:#fff;font-size:21px;}
+.wuerfelkopf{display:flex;justify-content:space-between;align-items:center;gap:10px;position:relative;z-index:1;}
+.segment{display:inline-flex;background:rgba(255,255,255,.14);border-radius:999px;padding:3px;flex:none;}
+.segment button{border:none;background:transparent;color:#fff;font:inherit;font-size:13.5px;font-weight:600;border-radius:999px;
+  min-height:32px;min-width:40px;padding:0 10px;cursor:pointer;}
+.segment button.on{background:#fff;color:#2E462F;}
+.chipreihe{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:12px -16px 0;padding:2px 16px;position:relative;z-index:1;}
+.chipreihe::-webkit-scrollbar{display:none;}
+.chipreihe .chip{flex:none;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff;min-height:34px;font-size:13.5px;}
+.chipreihe .chip.on{background:var(--honig);border-color:var(--honig);color:#2B2005;}
+.vorschlaege{display:grid;gap:10px;margin-top:14px;position:relative;z-index:1;}
+.vorschlag{display:block;width:100%;text-align:left;font:inherit;color:var(--tinte);background:var(--karte);border:none;border-radius:14px;
+  padding:16px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12);animation:einwurf .32s cubic-bezier(.2,.8,.3,1.2) both;}
+.vorschlag:nth-child(2){animation-delay:.05s;} .vorschlag:nth-child(3){animation-delay:.1s;}
+.vorschlag h3{font-size:22px;line-height:1.2;overflow-wrap:anywhere;}
+.vorschlag.kompakt{padding:12px 14px;display:flex;align-items:center;gap:12px;}
+.vorschlag.kompakt h3{font-size:17px;}
+.vorschlag .meta{font-size:13px;color:var(--ton);margin-top:6px;display:flex;gap:6px 12px;flex-wrap:wrap;}
+.vorschlag .pfeil{margin-left:auto;color:var(--ton);flex:none;width:20px;height:20px;}
+.vorschlag .pfeil svg{width:20px;height:20px;transform:rotate(180deg);}
+@keyframes einwurf{from{opacity:0;transform:translateY(10px) rotate(-1.5deg) scale(.97);}to{opacity:1;transform:none;}}
+.wuerfelfuss{display:flex;gap:8px;margin-top:12px;position:relative;z-index:1;}
+.wuerfelfuss .btn{flex:1;min-height:50px;font-size:16px;}
+.wuerfelfuss .btn.hell{background:rgba(255,255,255,.14);color:#fff;flex:0 1 auto;}
+.wuerfelfuss .btn svg{width:22px;height:22px;}
+.wuerfelfuss .btn.rollt svg{animation:rollen .45s ease;}
+@keyframes rollen{50%{transform:rotate(200deg) scale(1.15);}to{transform:rotate(360deg);}}
+.wuerfelleer{margin-top:14px;background:rgba(255,255,255,.1);border-radius:14px;padding:16px;font-size:14.5px;position:relative;z-index:1;}
+.wuerfelhinweis{font-size:12.5px;color:rgba(255,255,255,.75);margin-top:8px;position:relative;z-index:1;}
+.schnell{display:flex;align-items:center;gap:14px;width:100%;margin-top:14px;text-align:left;font:inherit;color:inherit;cursor:pointer;
+  background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px rgba(35,40,32,.05);}
+.schnell .symbol{width:44px;height:44px;flex:none;border-radius:12px;display:grid;place-items:center;background:var(--zutat-bg);color:var(--zutat-text);}
+.schnell .symbol svg{width:24px;height:24px;}
+.schnell .text{flex:1;min-width:0;}
+.schnell .titel{font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.schnell .unter{font-size:13px;color:var(--ton);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.schnell .zahl{flex:none;min-width:30px;height:30px;padding:0 8px;border-radius:999px;display:grid;place-items:center;
+  background:var(--rot);color:#fff;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums;}
+.zuletzt{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:10px -16px 0;padding:2px 16px 6px;scroll-snap-type:x proximity;}
+.zuletzt::-webkit-scrollbar{display:none;}
+.mini{flex:none;width:158px;min-height:92px;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:space-between;gap:8px;
+  text-align:left;font:inherit;color:inherit;cursor:pointer;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:12px;}
+.mini strong{font-family:'Fraunces',serif;font-weight:600;font-size:16px;line-height:1.25;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
+.schritte{display:grid;gap:10px;margin-top:16px;}
+.schrittkarte{display:flex;gap:14px;align-items:flex-start;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;}
+.schrittkarte .nr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--gruen);color:#fff;
+  font-family:'Fraunces',serif;font-weight:700;}
+.schrittkarte p{margin:2px 0 10px;font-size:14px;color:var(--ton);}
+@media (max-width:560px){ .chipreihe,.zuletzt{margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px;} }
+@media (min-width:720px){ .vorschlaege.drei{grid-template-columns:repeat(3,1fr);} .vorschlaege.drei .vorschlag.kompakt{align-items:flex-start;} }
 /* Rezeptdetail: auf breiten Bildschirmen Zutaten links, Zubereitung rechts */
 @media (min-width:1024px){
   .detailraster{display:grid;grid-template-columns:minmax(300px,2fr) 3fr;grid-template-rows:auto 1fr auto;column-gap:18px;
@@ -307,6 +393,11 @@ function ladeApiKey() { try { return localStorage.getItem(P + "apikey") || ""; }
 function sichereApiKey(k) { try { localStorage.setItem(P + "apikey", k); } catch (e) {} }
 function ladeSyncUrl() { try { return localStorage.getItem(P + "syncurl") || ""; } catch (e) { return ""; } }
 function sichereSyncUrl(u) { try { localStorage.setItem(P + "syncurl", u); } catch (e) {} }
+function ladeZuletzt() {
+  try { const j = JSON.parse(localStorage.getItem(P + "zuletzt") || "[]"); return Array.isArray(j) ? j.map(String) : []; }
+  catch (e) { return []; }
+}
+function sichereZuletzt(l) { try { localStorage.setItem(P + "zuletzt", JSON.stringify(l)); } catch (e) {} }
 let API_KEY = ladeApiKey();
 
 /* ---------- Darstellung: hell, dunkel oder wie das System ---------- */
@@ -549,6 +640,8 @@ const ICONS = {
   buch: "M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 7.5h8M8 11h5",
   korb: "M3 9h18l-1.8 10.2a2 2 0 0 1-2 1.8H6.8a2 2 0 0 1-2-1.8zM8 9l3.5-6M16 9l-3.5-6M9 13.5v3.5M15 13.5v3.5",
   plus: "M12 5v14M5 12h14",
+  haus: "M3 10.5L12 3l9 7.5M5.5 8.5V20a1 1 0 0 0 1 1H10v-6h4v6h3.5a1 1 0 0 0 1-1V8.5",
+  wuerfel: "M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM8.5 7.6a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8M15.5 7.6a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8M12 11.1a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8M8.5 14.6a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8M15.5 14.6a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8",
   stift: "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4",
   zurueck: "M15 5l-7 7 7 7",
   import: "M12 3v12M7 10l5 5 5-5M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17",
@@ -558,6 +651,195 @@ function Icon({ name }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"
       strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={ICONS[name]} /></svg>
+  );
+}
+
+/* ---------- Startseite ---------- */
+const TAGESNAME = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" });
+
+function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurListe, neu, importieren, zumEinkauf }) {
+  const jetzt = new Date();
+  const { gruss, frage } = begruessung(jetzt.getHours());
+  const tags = useMemo(() => haeufigeTags(rezepte, 10), [rezepte]);
+  const [rollt, setRollt] = useState(false);
+
+  const wuerfeln = (aenderung = {}) => {
+    const neuerStand = { ...start, ...aenderung };
+    const auswahl = zufallsRezepte(rezepte, {
+      anzahl: neuerStand.anzahl, tags: neuerStand.tags,
+      // Beim reinen Neu-Würfeln das Gezeigte möglichst nicht wiederholen
+      ausser: Object.keys(aenderung).length ? [] : start.ids,
+    });
+    setStart({ ...neuerStand, ids: auswahl.map(r => r.id), wurf: (start.wurf || 0) + 1 });
+  };
+  useEffect(() => { if (rezepte.length && !start.wurf) wuerfeln(); }, [rezepte.length]);
+
+  const kopf = (
+    <section className="gruss">
+      <div className="datum">{TAGESNAME.format(jetzt)}</div>
+      <h1>{gruss}!</h1>
+      <p>{rezepte.length ? frage : "Schön, dass du da bist."}</p>
+    </section>
+  );
+
+  if (!rezepte.length) {
+    const schritt = (nr, titel, text, knopf) => (
+      <div className="schrittkarte">
+        <span className="nr">{nr}</span>
+        <div><h3>{titel}</h3><p>{text}</p>{knopf}</div>
+      </div>
+    );
+    return (
+      <div>
+        {kopf}
+        <div className="panel">
+          <h2>Willkommen in deiner Rezeptkiste</h2>
+          <p className="klein ton" style={{ margin: "6px 0 0" }}>
+            Hier sammelst du deine Rezepte, kochst Schritt für Schritt und schreibst die Einkaufsliste nebenbei.
+            Sobald ein paar Rezepte drin sind, schlägt dir die Startseite vor, was du heute kochen könntest.
+          </p>
+        </div>
+        <div className="schritte">
+          {schritt(1, "Erstes Rezept anlegen", "Zutaten und Schritte eintippen, Schlagwörter vergibt die App.",
+            <button className="btn primaer" onClick={neu}>+ Rezept anlegen</button>)}
+          {schritt(2, "Oder importieren", "Ein PDF oder eine XML-Datei einlesen, du prüfst nur noch.",
+            <button className="btn leise" onClick={importieren}>Rezept importieren</button>)}
+          {schritt(3, "Einkaufen", "Aus Rezepten eine Einkaufsliste machen und sie mit anderen teilen.",
+            <button className="btn leise" onClick={zumEinkauf}>Zur Einkaufsliste</button>)}
+        </div>
+      </div>
+    );
+  }
+
+  const vorschlaege = (start.ids || []).map(id => rezepte.find(r => r.id === id)).filter(Boolean);
+  const passend = start.tags.length
+    ? rezepte.filter(r => start.tags.every(t => alleTagsVon(r).includes(t))).length
+    : rezepte.length;
+  const toggleTag = (t) => wuerfeln({ tags: start.tags.includes(t) ? start.tags.filter(x => x !== t) : [...start.tags, t] });
+  const nochmal = () => {
+    setRollt(false);
+    requestAnimationFrame(() => setRollt(true));
+    wuerfeln();
+  };
+  const meta = (r) => {
+    const teile = [r.portionen + (r.portionen === 1 ? " Portion" : " Portionen"), r.zutaten.length + " Zutaten"];
+    if (r.schritte.length) teile.push(r.schritte.length + (r.schritte.length === 1 ? " Schritt" : " Schritte"));
+    return teile;
+  };
+  const einzeln = start.anzahl === 1;
+  const offeneListe = aktiveEinkaufsliste(einkauf);
+  const offen = offeneListe ? offeneListe.artikel.filter(a => !a.checked) : [];
+  const verlauf = zuletzt.map(id => rezepte.find(r => r.id === id)).filter(Boolean).slice(0, 6);
+
+  return (
+    <div>
+      {kopf}
+
+      <section className="wuerfelbox" aria-labelledby="wuerfel-titel">
+        <div className="wuerfelkopf">
+          <h2 id="wuerfel-titel">Was koche ich heute?</h2>
+          <div className="segment" role="group" aria-label="Anzahl Vorschläge">
+            {[1, 3].map(n => (
+              <button key={n} className={start.anzahl === n ? "on" : ""} aria-pressed={start.anzahl === n}
+                onClick={() => start.anzahl !== n && wuerfeln({ anzahl: n })}>{n === 1 ? "1 Idee" : "3 Ideen"}</button>
+            ))}
+          </div>
+        </div>
+
+        {tags.length > 0 && (
+          <div className="chipreihe" role="group" aria-label="Nach Schlagwort filtern">
+            {tags.map(t => (
+              <button key={t} className={"chip" + (start.tags.includes(t) ? " on" : "")}
+                aria-pressed={start.tags.includes(t)} onClick={() => toggleTag(t)}>{t}</button>
+            ))}
+          </div>
+        )}
+
+        {vorschlaege.length ? (
+          <div className={"vorschlaege" + (einzeln ? "" : " drei")} key={start.wurf}>
+            {vorschlaege.map(r => einzeln ? (
+              <button key={r.id} className="vorschlag" onClick={() => oeffnen(r.id)}>
+                <h3>{r.titel}</h3>
+                {r.bewertung > 0 && <div style={{ marginTop: 4 }}><Sterne wert={r.bewertung} klein /></div>}
+                {r.beschreibung && (
+                  <p className="klein ton" style={{ margin: "8px 0 0", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                    {r.beschreibung}
+                  </p>
+                )}
+                <div className="meta">{meta(r).map(m => <span key={m}>{m}</span>)}</div>
+                <div style={{ marginTop: 10 }}>
+                  <TagListe rezept={{
+                    kategorien: (r.kategorien || []).slice(0, 2),
+                    kategorieTags: (r.kategorieTags || []).slice(0, 3),
+                    zutatenTags: (r.zutatenTags || []).slice(0, 2),
+                  }} />
+                </div>
+              </button>
+            ) : (
+              <button key={r.id} className="vorschlag kompakt" onClick={() => oeffnen(r.id)}>
+                <span style={{ minWidth: 0 }}>
+                  <h3>{r.titel}</h3>
+                  <span className="meta" style={{ marginTop: 3 }}>{meta(r).slice(0, 2).map(m => <span key={m}>{m}</span>)}</span>
+                </span>
+                <span className="pfeil"><Icon name="zurueck" /></span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="wuerfelleer">
+            {start.tags.length
+              ? <>Kein Rezept trägt {start.tags.length > 1 ? "alle gewählten Schlagwörter" : "das Schlagwort „" + start.tags[0] + "“"}.{" "}
+                  <button className="btn leise" style={{ marginTop: 10, display: "flex" }} onClick={() => wuerfeln({ tags: [] })}>Filter zurücksetzen</button></>
+              : "Tipp auf „Neu würfeln“, dann schlägt dir die Kiste etwas vor."}
+          </div>
+        )}
+
+        <div className="wuerfelfuss">
+          <button className={"btn honig" + (rollt ? " rollt" : "")} onClick={nochmal}
+            disabled={!passend || (passend <= start.anzahl && vorschlaege.length > 0)}
+            onAnimationEnd={() => setRollt(false)}>
+            <Icon name="wuerfel" />Neu würfeln
+          </button>
+          {einzeln && vorschlaege[0] && (
+            <button className="btn hell" onClick={() => oeffnen(vorschlaege[0].id)}>Ansehen</button>
+          )}
+        </div>
+        {passend > 0 && passend <= start.anzahl && (
+          <div className="wuerfelhinweis">
+            {passend === 1 ? "Nur ein Rezept passt" : "Nur " + passend + " Rezepte passen"}
+            {start.tags.length ? " zu diesem Filter." : ". Je mehr Rezepte in der Kiste, desto mehr Abwechslung."}
+          </div>
+        )}
+      </section>
+
+      {offeneListe && (
+        <button className="schnell" onClick={() => zumEinkauf(offeneListe.id)}>
+          <span className="symbol"><Icon name="korb" /></span>
+          <span className="text">
+            <span className="titel" style={{ display: "block" }}>{offeneListe.name}</span>
+            <span className="unter" style={{ display: "block" }}>{offen.slice(0, 5).map(a => a.name).join(" · ")}{offen.length > 5 ? " …" : ""}</span>
+          </span>
+          <span className="zahl" aria-label={offen.length + " offen"}>{offen.length}</span>
+        </button>
+      )}
+
+      {verlauf.length > 0 && (
+        <section style={{ marginTop: 24 }}>
+          <div className="zeile" style={{ justifyContent: "space-between" }}>
+            <h2>Zuletzt angesehen</h2>
+            <button className="zurueck" style={{ padding: "8px 0" }} onClick={zurListe}>Alle Rezepte</button>
+          </div>
+          <div className="zuletzt">
+            {verlauf.map(r => (
+              <button key={r.id} className="mini" onClick={() => oeffnen(r.id)}>
+                <strong>{r.titel}</strong>
+                {r.bewertung > 0 ? <Sterne wert={r.bewertung} klein /> : <span className="klein ton">{r.zutaten.length} Zutaten</span>}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -1200,6 +1482,8 @@ function useOffKategorien(einkauf, aktiv, online) {
 }
 
 const mengeText = (a) => [fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ");
+// Was unter dem Namen steht: die Notiz. Einträge aus Rezepten haben noch Menge und Einheit, die stehen davor.
+const zusatzText = (a) => [mengeText(a), a.notiz].filter(Boolean).join(", ");
 const artikelAusDatei = (roh) => roh.map(a => ({
   key: a.key || "imp-" + uid(),
   name: String(a.name || ""),
@@ -1407,16 +1691,14 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
 function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen }) {
   const [f, setF] = useState({
     name: artikel.name || "",
-    menge: artikel.menge !== null && artikel.menge !== undefined ? fmtMenge(artikel.menge) : "",
-    einheit: artikel.einheit || "",
-    notiz: artikel.notiz || "",
+    notiz: zusatzText(artikel),
     kategorie: istKategorie(artikel.kategorie) ? artikel.kategorie : "",
   });
   const automatisch = KATEGORIEN.find(k => k.id === kategorieVon({ name: f.name }, nachschlagen)).name;
   const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
   const ok = () => {
     if (!f.name.trim()) return;
-    speichern({ name: f.name.trim(), menge: parseNum(f.menge), einheit: f.einheit.trim(), notiz: f.notiz.trim(), kategorie: f.kategorie });
+    speichern({ name: f.name.trim(), menge: null, einheit: "", notiz: f.notiz.trim(), kategorie: f.kategorie });
   };
   useEffect(() => {
     const esc = (e) => { if (e.key === "Escape") schliessen(); };
@@ -1429,28 +1711,14 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
         <h2>Eintrag bearbeiten</h2>
         <label className="feld" htmlFor="as-name">Name</label>
         <input id="as-name" value={f.name} onChange={set("name")} onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-        <div className="zeile" style={{ alignItems: "flex-start" }}>
-          <div style={{ flex: 1 }}>
-            <label className="feld" htmlFor="as-menge">Menge</label>
-            <input id="as-menge" value={f.menge} inputMode="decimal" placeholder="z. B. 500" onChange={set("menge")}
-              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-          </div>
-          <div style={{ flex: 1 }}>
-            <label className="feld" htmlFor="as-einheit">Einheit</label>
-            <input id="as-einheit" value={f.einheit} placeholder="g, ml, Stück …" list="as-einheiten" onChange={set("einheit")}
-              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-            <datalist id="as-einheiten">
-              {["g", "kg", "ml", "l", "Stück", "Packung", "Dose", "Bund", "Glas", "Flasche", "Becher"].map(x => <option key={x} value={x} />)}
-            </datalist>
-          </div>
-        </div>
+        <label className="feld" htmlFor="as-notiz">Notiz</label>
+        <input id="as-notiz" value={f.notiz} placeholder="z. B. 500 g, 2 Packungen, Bio" onChange={set("notiz")}
+          onKeyDown={e => { if (e.key === "Enter") ok(); }} />
         <label className="feld" htmlFor="as-kategorie">Kategorie</label>
         <select id="as-kategorie" value={f.kategorie} onChange={set("kategorie")}>
           <option value="">Automatisch ({automatisch})</option>
           {KATEGORIEN.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
-        <label className="feld" htmlFor="as-notiz">Notiz</label>
-        <textarea id="as-notiz" rows={2} value={f.notiz} placeholder="z. B. Bio, laktosefrei, die große Packung" onChange={set("notiz")} />
         {artikel.quellen && artikel.quellen.length > 0 && (
           <p className="klein ton" style={{ margin: "10px 0 0" }}>Aus: {artikel.quellen.join(", ")}</p>
         )}
@@ -1464,26 +1732,49 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
   );
 }
 
-function ArtikelKachel({ a, abhaken, bearbeiten }) {
-  const menge = mengeText(a);
+/* Ein Eintrag, je nach Einstellung der Liste als Kachel (Tippen hakt ab, keine Checkbox)
+   oder als Zeile mit Checkbox. */
+function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
+  const zusatz = zusatzText(a);
+  const stift = (
+    <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
+      <Icon name="stift" />
+    </button>
+  );
+  if (!alsKachel) return (
+    <div className={"shopitem artikel zeilenartikel" + (a.checked ? " done" : "")}>
+      <label className="zhaupt">
+        <input type="checkbox" className="haken" checked={!!a.checked} onChange={abhaken} />
+        {icon && <span className="zicon" aria-hidden="true">{icon}</span>}
+        <span className="name">
+          {a.name}
+          {zusatz && <span className="zzusatz">{zusatz}</span>}
+          {a.quellen && a.quellen.length > 1 && <span className="quelle">aus {a.quellen.length} Rezepten</span>}
+        </span>
+      </label>
+      {stift}
+    </div>
+  );
   return (
     <div className={"kachel" + (a.checked ? " done" : "")}>
       <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked}
-        aria-label={(a.checked ? "Erledigt: " : "") + [menge, a.name].filter(Boolean).join(" ")}>
-        <span className="kreis" aria-hidden="true" />
+        aria-label={(a.checked ? "Erledigt: " : "") + [a.name, zusatz].filter(Boolean).join(", ")}>
+        {(icon || a.checked) && (
+          <span className="kkopf" aria-hidden="true">
+            {a.checked && <span className="kreis" />}
+            {icon && <span className="kicon">{icon}</span>}
+          </span>
+        )}
         <span className="kname">{a.name}</span>
-        {menge && <span className="kmenge">{menge}</span>}
-        {a.notiz && <span className="knotiz">{a.notiz}</span>}
+        {zusatz && <span className="kmenge">{zusatz}</span>}
         {a.quellen && a.quellen.length > 1 && <span className="kquelle">aus {a.quellen.length} Rezepten</span>}
       </button>
-      <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
-        <Icon name="stift" />
-      </button>
+      {stift}
     </div>
   );
 }
 
-/* Eine Liste zum Einkaufen: nur die Einträge als Kacheln, alles andere unter „Liste verwalten“ */
+/* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere unter „Liste verwalten“ */
 function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
   const [eingabe, setEingabe] = useState("");
   const [bearbeite, setBearbeite] = useState(null);
@@ -1500,7 +1791,9 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const hinzufuegen = () => {
     const p = parseArtikelEingabe(eingabe);
     if (!p.name) return;
-    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: p.einheit, menge: p.menge, notiz: "", checked: false, quellen: [] } }]);
+    // „500 g Mehl“: Mehl mit der Notiz „500 g“
+    const notiz = [fmtMenge(p.menge), p.einheit].filter(Boolean).join(" ");
+    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: "", menge: null, notiz, checked: false, quellen: [] } }]);
     setEingabe("");
   };
   const namenSpeichern = () => {
@@ -1534,10 +1827,14 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
     catch (e) { melde("Code der Liste: " + s.listeId); }
   };
 
-  const kacheln = (liste) => (
-    <div className="kacheln">
-      {liste.map(a => (
-        <ArtikelKachel key={a.key} a={a}
+  // Darstellung pro Liste, nur auf diesem Gerät (wird nicht synchronisiert)
+  const alsKachel = liste.ansicht !== "liste";
+  const mitIcons = liste.icons !== false;
+  const einstellen = (felder) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, ...felder })));
+  const kacheln = (eintraege) => (
+    <div className={alsKachel ? "kacheln" : "zeilen"}>
+      {eintraege.map(a => (
+        <ArtikelEintrag key={a.key} a={a} alsKachel={alsKachel} icon={mitIcons ? emojiVon(a, nachschlagen) : null}
           abhaken={() => mutiere([{ typ: "haken", key: a.key, checked: !a.checked }])}
           bearbeiten={() => setBearbeite(a.key)} />
       ))}
@@ -1579,7 +1876,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
       {!artikel.length && (
         <div className="leer" style={{ padding: "36px 16px" }}>
           <p>Die Liste ist noch leer.</p>
-          <p className="klein">Tipp oben ein, was du brauchst – „500 g Mehl“ wird zu Menge, Einheit und Name.</p>
+          <p className="klein">Tipp oben ein, was du brauchst – bei „500 g Mehl“ landet „500 g“ in der Notiz.</p>
         </div>
       )}
       {nachKategorien(offen, nachschlagen).map(g => (
@@ -1603,6 +1900,15 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
           {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
           <button className="btn leise" onClick={() => setName(liste.name)}>Umbenennen</button>
         </div>
+        <h3 style={{ marginTop: 18 }}>Darstellung</h3>
+        <div className="schalter" role="group" aria-label="Darstellung der Einträge">
+          <button className={alsKachel ? "on" : ""} aria-pressed={alsKachel} onClick={() => einstellen({ ansicht: "kacheln" })}>Kacheln</button>
+          <button className={!alsKachel ? "on" : ""} aria-pressed={!alsKachel} onClick={() => einstellen({ ansicht: "liste" })}>Liste</button>
+        </div>
+        <label className="umschalter">
+          <input type="checkbox" checked={mitIcons} onChange={e => einstellen({ icons: e.target.checked })} />
+          <span>Icons anzeigen</span>
+        </label>
         <h3 style={{ marginTop: 18 }}>Gemeinsam einkaufen (live)</h3>
         {!s ? (
           <>
@@ -1808,7 +2114,9 @@ export default function App() {
   const [rezepte, setRezepte] = useState([]);
   const [kategorien, setKategorien] = useState([]);
   const [einkauf, setEinkaufState] = useState({ listen: [] });
-  const [view, setView] = useState({ name: "liste" });
+  const [view, setView] = useState({ name: "start" });
+  const [start, setStart] = useState({ ids: [], tags: [], anzahl: 1, wurf: 0 });
+  const [zuletzt, setZuletzt] = useState(ladeZuletzt);
   const [busy, setBusy] = useState(null);
   const [toast, setToast] = useState(null);
   const [apiKey, setApiKey] = useState(ladeApiKey());
@@ -1836,6 +2144,15 @@ export default function App() {
     mq.addEventListener("change", neu);
     return () => mq.removeEventListener("change", neu);
   }, [theme]);
+  useEffect(() => {
+    // Verlauf für „Zuletzt angesehen“ auf der Startseite
+    if (view.name !== "detail" || !view.id) return;
+    setZuletzt(prev => {
+      const neu = zuletztMerken(prev, view.id);
+      sichereZuletzt(neu);
+      return neu;
+    });
+  }, [view.name, view.id]);
   useEffect(() => {
     // Einladungslink einer gemeinsamen Liste (#liste=ID) direkt oeffnen
     const m = (window.location.hash || "").match(/#liste=([A-Za-z0-9_-]+)/);
@@ -2007,6 +2324,7 @@ export default function App() {
   );
   const nav = () => (
     <nav className="tabs" aria-label="Hauptnavigation">
+      {navKnopf("start", view.name === "start", "Start", "haus")}
       {navKnopf("liste", view.name === "liste" || view.name === "detail", "Rezepte", "buch")}
       {navKnopf("einkauf", imEinkauf, "Einkauf", "korb", { zahl: offenAnzahl })}
       {navKnopf("neu", view.name === "neu", <><span className="kurz">Neu</span><span className="lang">Rezept</span></>, "plus", { cls: "cta", aria: "Neues Rezept" })}
@@ -2020,7 +2338,9 @@ export default function App() {
       <style>{CSS}</style>
       <header className="hdr">
         <div className="wrap">
-          <span className="brand"><span aria-hidden="true">🥕</span>Rezeptkiste</span>
+          <button type="button" className="brand" onClick={() => setView({ name: "start" })} aria-label="Rezeptkiste, zur Startseite">
+            <span aria-hidden="true">🥕</span>Rezeptkiste
+          </button>
           {nav()}
         </div>
       </header>
@@ -2033,6 +2353,13 @@ export default function App() {
       <main className="wrap">
         {!geladen ? (
           <div className="leer"><div className="spinner" /><p>Rezepte werden geladen …</p></div>
+        ) : view.name === "start" ? (
+          <StartView rezepte={rezepte} start={start} setStart={setStart} einkauf={einkauf} zuletzt={zuletzt}
+            oeffnen={(id) => { setView({ name: "detail", id }); window.scrollTo(0, 0); }}
+            zurListe={() => setView({ name: "liste" })}
+            neu={() => setView({ name: "neu" })}
+            importieren={() => setView({ name: "import" })}
+            zumEinkauf={(listeId) => { setView(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" }); window.scrollTo(0, 0); }} />
         ) : view.name === "liste" ? (
           <ListeView rezepte={rezepte}
             oeffnen={(id) => setView({ name: "detail", id })}

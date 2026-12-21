@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  KATEGORIEN, kategorieRaten, kategorieVon, nachKategorien, kategorieAusOpenFoodFacts, opsAnwenden,
+  KATEGORIEN, kategorieRaten, kategorieVon, nachKategorien, kategorieAusOpenFoodFacts, opsAnwenden, emojiVon,
 } from "../src/logik.mjs";
 
 test("Wortliste: typische Einträge landen in der richtigen Kategorie", () => {
@@ -69,4 +69,24 @@ test("Eine gewählte Kategorie wird per Ändern-Operation gesetzt und wieder auf
   assert.equal(kategorieVon(l[0]), "suesses");
   l = opsAnwenden(l, [{ typ: "aendern", key: "a", felder: { kategorie: "" } }]);
   assert.equal(kategorieVon(l[0]), "sonstiges");
+});
+
+test("Icons: Emoji zum Wort, sonst das Emoji der Kategorie", () => {
+  const e = (name, kategorie) => emojiVon({ name, kategorie });
+  assert.equal(e("Äpfel"), "🍎");
+  assert.equal(e("Bio-Möhren"), "🥕");
+  assert.equal(e("Tomatenmark"), "🍅");
+  assert.equal(e("Kokosmilch"), "🥥", "längerer Treffer gewinnt vor „milch“");
+  assert.equal(e("Paprikapulver"), "🧂");
+  assert.equal(e("Eier"), "🥚");
+  assert.equal(e("Iglo Fischstäbchen"), "🐟");
+  assert.equal(e("Klopapier"), "🧻");
+  // ohne eigenes Emoji: Kategorie-Emoji
+  assert.equal(e("Grünkohl TK"), "🥬");
+  assert.equal(e("Rosenkohl"), "🥬");
+  assert.equal(e("Speisestärke"), "🥫");
+  assert.equal(e("Duplo", "suesses"), "🍫");
+  assert.equal(emojiVon({ name: "Duplo" }, () => "suesses"), "🍫");
+  assert.equal(e("Dingsbums"), "🛒");
+  assert.equal(e(""), "🛒");
 });
