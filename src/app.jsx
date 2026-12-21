@@ -201,6 +201,23 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .kkopf{display:flex;align-items:center;gap:8px;}
 .kicon{font-size:24px;line-height:1;margin-bottom:4px;}
 .kachel.done .kicon{opacity:.45;filter:grayscale(1);}
+.zeilen{margin-top:6px;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:0 6px 0 12px;}
+.zeilenartikel{gap:4px;padding:0;}
+.zeilenartikel .zhaupt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;}
+.zeilenartikel .kachel-edit{position:static;flex:none;}
+.zicon{font-size:22px;line-height:1;width:28px;text-align:center;flex:none;}
+.zeilenartikel.done .zicon{opacity:.45;filter:grayscale(1);}
+.schalter{display:inline-flex;background:#E7EBDD;border-radius:12px;padding:3px;margin-top:8px;}
+.schalter button{border:none;background:transparent;font:inherit;font-weight:600;font-size:15px;color:var(--ton);
+  min-height:40px;padding:0 18px;border-radius:9px;cursor:pointer;}
+.schalter button.on{background:#fff;color:var(--gruen2);box-shadow:0 1px 3px rgba(35,40,32,.15);}
+.umschalter{display:flex;align-items:center;gap:10px;margin-top:12px;cursor:pointer;font-weight:500;}
+.umschalter input{appearance:none;-webkit-appearance:none;width:46px;height:28px;min-height:0;padding:0;border-radius:999px;
+  background:#C9CFBD;border:none;position:relative;cursor:pointer;transition:background-color .15s ease;flex:none;}
+.umschalter input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s ease;}
+.umschalter input:checked{background:var(--gruen);}
+.umschalter input:checked::after{transform:translateX(18px);}
 .kname{font-size:16.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;hyphens:auto;}
 .kmenge{font-weight:700;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;}
 .knotiz{font-size:13px;color:var(--ton);line-height:1.35;overflow-wrap:anywhere;}
@@ -1394,26 +1411,51 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
   );
 }
 
-function ArtikelKachel({ a, nachschlagen, abhaken, bearbeiten }) {
+/* Ein Eintrag, je nach Einstellung der Liste als Kachel (Tippen hakt ab, keine Checkbox)
+   oder als Zeile mit Checkbox. */
+function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
   const menge = mengeText(a);
+  const stift = (
+    <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
+      <Icon name="stift" />
+    </button>
+  );
+  if (!alsKachel) return (
+    <div className={"shopitem artikel zeilenartikel" + (a.checked ? " done" : "")}>
+      <label className="zhaupt">
+        <input type="checkbox" className="haken" checked={!!a.checked} onChange={abhaken} />
+        {icon && <span className="zicon" aria-hidden="true">{icon}</span>}
+        <span className="menge">{menge}</span>
+        <span className="name">
+          {a.name}
+          {a.notiz && <span className="quelle">{a.notiz}</span>}
+          {a.quellen && a.quellen.length > 1 && <span className="quelle">aus {a.quellen.length} Rezepten</span>}
+        </span>
+      </label>
+      {stift}
+    </div>
+  );
   return (
     <div className={"kachel" + (a.checked ? " done" : "")}>
       <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked}
         aria-label={(a.checked ? "Erledigt: " : "") + [menge, a.name].filter(Boolean).join(" ")}>
-        <span className="kkopf" aria-hidden="true"><span className="kreis" /><span className="kicon">{emojiVon(a, nachschlagen)}</span></span>
+        {(icon || a.checked) && (
+          <span className="kkopf" aria-hidden="true">
+            {a.checked && <span className="kreis" />}
+            {icon && <span className="kicon">{icon}</span>}
+          </span>
+        )}
         <span className="kname">{a.name}</span>
         {menge && <span className="kmenge">{menge}</span>}
         {a.notiz && <span className="knotiz">{a.notiz}</span>}
         {a.quellen && a.quellen.length > 1 && <span className="kquelle">aus {a.quellen.length} Rezepten</span>}
       </button>
-      <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
-        <Icon name="stift" />
-      </button>
+      {stift}
     </div>
   );
 }
 
-/* Eine Liste zum Einkaufen: nur die Einträge als Kacheln, alles andere unter „Liste verwalten“ */
+/* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere unter „Liste verwalten“ */
 function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
   const [eingabe, setEingabe] = useState("");
   const [bearbeite, setBearbeite] = useState(null);
@@ -1464,10 +1506,14 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
     catch (e) { melde("Code der Liste: " + s.listeId); }
   };
 
-  const kacheln = (liste) => (
-    <div className="kacheln">
-      {liste.map(a => (
-        <ArtikelKachel key={a.key} a={a} nachschlagen={nachschlagen}
+  // Darstellung pro Liste, nur auf diesem Gerät (wird nicht synchronisiert)
+  const alsKachel = liste.ansicht !== "liste";
+  const mitIcons = liste.icons !== false;
+  const einstellen = (felder) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, ...felder })));
+  const kacheln = (eintraege) => (
+    <div className={alsKachel ? "kacheln" : "zeilen"}>
+      {eintraege.map(a => (
+        <ArtikelEintrag key={a.key} a={a} alsKachel={alsKachel} icon={mitIcons ? emojiVon(a, nachschlagen) : null}
           abhaken={() => mutiere([{ typ: "haken", key: a.key, checked: !a.checked }])}
           bearbeiten={() => setBearbeite(a.key)} />
       ))}
@@ -1533,6 +1579,15 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
           {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
           <button className="btn leise" onClick={() => setName(liste.name)}>Umbenennen</button>
         </div>
+        <h3 style={{ marginTop: 18 }}>Darstellung</h3>
+        <div className="schalter" role="group" aria-label="Darstellung der Einträge">
+          <button className={alsKachel ? "on" : ""} aria-pressed={alsKachel} onClick={() => einstellen({ ansicht: "kacheln" })}>Kacheln</button>
+          <button className={!alsKachel ? "on" : ""} aria-pressed={!alsKachel} onClick={() => einstellen({ ansicht: "liste" })}>Liste</button>
+        </div>
+        <label className="umschalter">
+          <input type="checkbox" checked={mitIcons} onChange={e => einstellen({ icons: e.target.checked })} />
+          <span>Icons anzeigen</span>
+        </label>
         <h3 style={{ marginTop: 18 }}>Gemeinsam einkaufen (live)</h3>
         {!s ? (
           <>
