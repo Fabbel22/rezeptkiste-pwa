@@ -1,19 +1,16 @@
 /* Rezeptkiste Sync als Cloudflare Worker – die eigentliche Logik, ohne Cloudflare-Importe,
    damit sie auch in Node testbar ist. Einstieg für Cloudflare ist index.mjs.
-   Gleiche API wie server/rezeptkiste-sync.mjs.
+   Gleiche API wie server/rezeptkiste-sync.mjs, aber nur für angemeldete Konten
+   (Authorization: Bearer <Sitzung>, geprüft über die D1-Datenbank in konto.mjs).
    Jede gemeinsame Liste ist ein eigenes Durable Object (SQLite-basiert, läuft im
    kostenlosen Workers-Plan). Das Objekt verarbeitet Anfragen nacheinander, gleichzeitige
    Änderungen mehrerer Geräte können sich also nicht gegenseitig überschreiben.
    Nach 90 Tagen ohne Änderung löscht ein Alarm die Liste. */
 import {
-  AUFBEWAHRUNG_MS, CORS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern,
+  AUFBEWAHRUNG_MS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern,
   neueListe, neueListeId, parseBody,
 } from "../server/kern.mjs";
-import { bearbeiteKonto, kontoZurAnfrage } from "./konto.mjs";
-
-const json = (status, obj) => new Response(JSON.stringify(obj), {
-  status, headers: { "Content-Type": "application/json; charset=utf-8", ...CORS },
-});
+import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
 
 async function leseBody(request) {
   const laenge = Number(request.headers.get("Content-Length") || 0);
@@ -21,26 +18,37 @@ async function leseBody(request) {
   return parseBody(await request.text());
 }
 
-/** Einstieg des Workers; env.LISTEN ist der Durable-Object-Namespace, env.DB (optional) die Konten-Datenbank. */
+/** Einstieg des Workers; env.LISTEN ist der Durable-Object-Namespace, env.DB die Konten-Datenbank. */
 export async function bearbeiteAnfrage(request, env) {
   const url = new URL(request.url);
   const teile = url.pathname.split("/").filter(Boolean); // ["api","listen",id?,"ops"?]
 
-  // Konten haben eigene, strengere CORS-Regeln und eine eigene Datenbank (siehe konto.mjs)
+  // Konten haben eine eigene Datenbank und eigene Endpunkte (siehe konto.mjs)
   if (teile[0] === "api" && teile[1] === "konto") return bearbeiteKonto(request, env);
 
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  // Listen: dieselben CORS-Regeln wie für Konten (nur die App-Adresse und localhost)
+  const cors = corsHeader(request, env);
+  const json = (status, obj) => new Response(JSON.stringify(obj), {
+    status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors },
+  });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
   try {
     if (teile[0] !== "api" || teile[1] !== "listen") return json(404, { fehler: "unbekannter Pfad" });
 
+    // Listen gibt es nur noch für angemeldete Konten. Die Listen-ID bleibt der Schlüssel zur Liste.
+    if (!env.DB) return json(503, { fehler: "Konten nicht eingerichtet" });
+    let konto;
+    try { konto = await kontoZurAnfrage(request, env, Date.now(), { strikt: true }); }
+    catch { return json(503, { fehler: "Konten gerade nicht erreichbar" }); }
+    if (!konto) return json(401, { fehler: "Anmeldung nötig" });
+
     let id, aktion, daten;
-    // Wer ändert: geprüftes Konto (Bearer-Sitzung) oder ungeprüfter Gerätename aus dem Body.
-    // Nur ausgewählte Felder gehen ans Durable Object – ein mitgeschicktes "akteur" wird ignoriert.
+    // Wer ändert, ist immer das angemeldete Konto. Nur ausgewählte Felder gehen ans
+    // Durable Object – ein mitgeschicktes "akteur" oder "geraet" wird ignoriert.
     const aenderung = async () => {
       const b = await leseBody(request);
-      const akteur = bestimmeAkteur({ konto: await kontoZurAnfrage(request, env), geraet: b.geraet });
-      return { artikel: b.artikel, ops: b.ops, akteur };
+      return { artikel: b.artikel, ops: b.ops, akteur: bestimmeAkteur({ konto }) };
     };
     if (request.method === "POST" && teile.length === 2) {
       id = neueListeId(); aktion = "erstellen"; daten = await aenderung();

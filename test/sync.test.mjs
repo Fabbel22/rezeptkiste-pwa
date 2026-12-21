@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { opsAnwenden, abgleichUebernehmen, zutatenHinzufuegenOps } from "../src/logik.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
+import { kontoUmgebung } from "./d1-attrappe.mjs";
 import { AUFBEWAHRUNG_MS } from "../server/kern.mjs";
 
 const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, notiz: "", kategorie: "", checked, quellen: [] });
@@ -145,6 +146,9 @@ function cloudflareAttrappe() {
   return { env, objekt, objekte };
 }
 
+const mitSitzung = (url, init = {}, token) =>
+  new Request(url, { ...init, headers: { ...(init.headers || {}), Authorization: "Bearer " + token } });
+
 const backends = {
   "Node-Server": async () => {
     const ordner = await mkdtemp(path.join(tmpdir(), "rezeptkiste-sync-"));
@@ -154,9 +158,12 @@ const backends = {
       stop: async () => { prozess.kill(); await rm(ordner, { recursive: true, force: true }); },
     };
   },
+  // Der Worker verlangt eine Sitzung; der Test meldet sich vorher an und schickt sie immer mit
   "Cloudflare-Worker": async () => {
     const { env } = cloudflareAttrappe();
-    return { fetch: (pfad, init) => bearbeiteAnfrage(new Request("https://sync.test" + pfad, init), env), stop: async () => {} };
+    const k = await kontoUmgebung();
+    Object.assign(env, { DB: k.DB });
+    return { fetch: (pfad, init) => bearbeiteAnfrage(mitSitzung("https://sync.test" + pfad, init, k.sitzung), env), stop: async () => {} };
   },
 };
 // Optional gegen einen laufenden Server, z. B. `npx wrangler dev` oder den Live-Worker:
@@ -284,11 +291,13 @@ for (const [name, starte] of Object.entries(backends)) {
     });
 
     test("Server: CORS erlaubt Anfragen aus der PWA", async () => {
-      const res = await backend.fetch("/api/listen", { method: "OPTIONS" });
+      // Node-Server: alle Herkünfte ("*"); Worker: nur die App-Adresse und localhost
+      const origin = "http://localhost:5173";
+      const res = await backend.fetch("/api/listen", { method: "OPTIONS", headers: { Origin: origin } });
       assert.equal(res.status, 204);
-      assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
-      const { headers } = await anfrage("/api/listen/gibtsnicht");
-      assert.equal(headers.get("Access-Control-Allow-Origin"), "*");
+      assert.ok(["*", origin].includes(res.headers.get("Access-Control-Allow-Origin")));
+      const r2 = await backend.fetch("/api/listen/gibtsnicht", { headers: { Origin: origin } });
+      assert.ok(["*", origin].includes(r2.headers.get("Access-Control-Allow-Origin")));
     });
   });
 }
@@ -296,9 +305,11 @@ for (const [name, starte] of Object.entries(backends)) {
 /* ---------- Besonderheiten der beiden Server ---------- */
 test("Cloudflare-Worker: Alarm löscht Listen nach 90 Tagen ohne Änderung", async () => {
   const cf = cloudflareAttrappe();
-  const res = await bearbeiteAnfrage(new Request("https://sync.test/api/listen", {
+  const k = await kontoUmgebung();
+  cf.env.DB = k.DB;
+  const res = await bearbeiteAnfrage(mitSitzung("https://sync.test/api/listen", {
     method: "POST", body: JSON.stringify({ artikel: [art("a", "Milch")] }),
-  }), cf.env);
+  }, k.sitzung), cf.env);
   const { id } = await res.json();
   const { storage, logik } = cf.objekt(id);
   assert.ok(storage.alarm > Date.now() + AUFBEWAHRUNG_MS - 60_000, "Alarm liegt 90 Tage in der Zukunft");
@@ -310,7 +321,7 @@ test("Cloudflare-Worker: Alarm löscht Listen nach 90 Tagen ohne Änderung", asy
   await storage.put("liste", { ...alt, aktualisiert: Date.now() - AUFBEWAHRUNG_MS - 1000 });
   await logik.alarm();
   assert.equal(await storage.get("liste"), undefined);
-  const nachher = await bearbeiteAnfrage(new Request(`https://sync.test/api/listen/${id}`), cf.env);
+  const nachher = await bearbeiteAnfrage(mitSitzung(`https://sync.test/api/listen/${id}`, {}, k.sitzung), cf.env);
   assert.equal(nachher.status, 404);
 });
 

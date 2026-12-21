@@ -13,7 +13,7 @@ import {
 } from "../server/kern.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { bearbeiteKonto } from "../worker/konto.mjs";
-import { d1, ladeMigration } from "./d1-attrappe.mjs";
+import { d1, ladeMigration, kontoUmgebung } from "./d1-attrappe.mjs";
 import {
   verlaufZeile, verlaufNachTagen, verlaufTag, verlaufUhrzeit, bereinigeGeraetename, opsAnwenden as opsClient,
 } from "../src/logik.mjs";
@@ -170,14 +170,27 @@ async function starteNodeServer(datei) {
 }
 
 const backends = {
+  // Node-Server: keine Konten, Akteur ist der ungeprüfte Gerätename
   "Node-Server": async () => {
     const ordner = await mkdtemp(path.join(tmpdir(), "rezeptkiste-historie-"));
     const { basis, prozess } = await starteNodeServer(path.join(ordner, "listen.json"));
-    return { fetch: (p, init) => fetch(basis + p, init), stop: async () => { prozess.kill(); await rm(ordner, { recursive: true, force: true }); } };
+    return {
+      fetch: (p, init) => fetch(basis + p, init), stop: async () => { prozess.kill(); await rm(ordner, { recursive: true, force: true }); },
+      akteur: (geraet) => (geraet ? { art: "geraet", name: geraet, geprueft: false } : { art: "unbekannt" }),
+    };
   },
+  // Worker: nur angemeldet; Akteur ist immer das Konto, Gerätename und erfundener Akteur zählen nicht
   "Cloudflare-Worker": async () => {
-    const env = cloudflareAttrappe();
-    return { fetch: (p, init) => bearbeiteAnfrage(new Request("https://sync.test" + p, init), env), stop: async () => {} };
+    const k = await kontoUmgebung("Anna");
+    const env = cloudflareAttrappe({ DB: k.DB });
+    const anna = { art: "konto", nutzer_id: k.nutzer.id, name: "Anna", geprueft: true };
+    return {
+      fetch: (p, init = {}) => bearbeiteAnfrage(new Request("https://sync.test" + p, {
+        ...init, headers: { ...(init.headers || {}), Authorization: "Bearer " + k.sitzung },
+      }), env),
+      stop: async () => {},
+      akteur: () => anna,
+    };
   },
 };
 
@@ -195,20 +208,20 @@ for (const [name, starte] of Object.entries(backends)) {
       return { status: res.status, json: await res.json() };
     };
 
-    test("Änderungen mit Gerätename landen im Verlauf, Liste selbst bleibt ohne Historie", async () => {
+    test("Änderungen landen mit Akteur im Verlauf, Liste selbst bleibt ohne Historie", async () => {
       const neu = await post("/api/listen", { artikel: [art("milch", "Milch")], geraet: "Handy" });
       await post(`/api/listen/${neu.id}/ops`, { ops: [{ typ: "haken", key: "milch", checked: true }], geraet: "Laptop" });
-      // ohne Gerätename, mit erfundenem Akteur und fremdem Token: alles ignoriert
+      // ohne Gerätename und mit erfundenem Akteur: der erfundene Akteur wird ignoriert
       await post(`/api/listen/${neu.id}/ops`, {
         ops: [{ typ: "ergaenzen", artikel: art("brot", "Brot") }], akteur: { art: "konto", name: "Admin" },
-      }, { Authorization: "Bearer erfunden" });
+      });
 
       const { status, json } = await get(`/api/listen/${neu.id}/historie`);
       assert.equal(status, 200);
       assert.deepEqual(json.eintraege.map((e) => [e.typ, e.name ?? null, e.akteur]), [
-        ["ergaenzen", "Brot", { art: "unbekannt" }],
-        ["haken", "Milch", { art: "geraet", name: "Laptop", geprueft: false }],
-        ["erstellen", null, { art: "geraet", name: "Handy", geprueft: false }],
+        ["ergaenzen", "Brot", backend.akteur()],
+        ["haken", "Milch", backend.akteur("Laptop")],
+        ["erstellen", null, backend.akteur("Handy")],
       ]);
       assert.equal(json.mehr, false);
       const liste = await get(`/api/listen/${neu.id}`);
@@ -238,37 +251,27 @@ for (const [name, starte] of Object.entries(backends)) {
 
 /* ---------- Worker mit Konten: angemeldete Änderungen ---------- */
 
-test("Worker: gültige Sitzung → Konto im Verlauf; abgemeldet → Gerätename", async () => {
-  const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(await ladeMigration());
-  const env = cloudflareAttrappe({ DB: d1(sqlite), ADMIN_TOKEN: "admin-test" });
-  const konto = async (methode, p, { token, body } = {}) => {
-    const headers = { "Content-Type": "application/json" };
-    if (token) headers.Authorization = "Bearer " + token;
-    const res = await bearbeiteKonto(new Request("https://sync.test/api/konto" + p, {
-      method: methode, headers, body: body ? JSON.stringify(body) : undefined,
-    }), env);
-    return res.json();
-  };
-  const { einladung } = await konto("POST", "/einladungen", { token: "admin-test", body: {} });
-  const anna = await konto("POST", "/registrieren", { body: { einladung, anzeigename: "Anna" } });
-
+test("Worker: Konto im Verlauf; nach dem Abmelden 401 statt Gerätename", async () => {
+  const k = await kontoUmgebung("Anna");
+  const env = cloudflareAttrappe({ DB: k.DB });
   const anfrage = async (p, body, token) => {
     const headers = { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
-    const res = await bearbeiteAnfrage(new Request("https://sync.test" + p, body ? { method: "POST", headers, body: JSON.stringify(body) } : {}), env);
-    return res.json();
+    const res = await bearbeiteAnfrage(new Request("https://sync.test" + p, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers }), env);
+    return { status: res.status, json: await res.json() };
   };
-  const neu = await anfrage("/api/listen", { artikel: [art("milch", "Milch")], geraet: "Handy" }, anna.sitzung);
-  await anfrage(`/api/listen/${neu.id}/ops`, { ops: [{ typ: "haken", key: "milch", checked: true }], geraet: "Handy" }, anna.sitzung);
-  await konto("POST", "/abmelden", { token: anna.sitzung });
-  await anfrage(`/api/listen/${neu.id}/ops`, { ops: [{ typ: "haken", key: "milch", checked: false }], geraet: "Handy" }, anna.sitzung);
+  const { json: neu } = await anfrage("/api/listen", { artikel: [art("milch", "Milch")], geraet: "Handy" }, k.sitzung);
+  await anfrage(`/api/listen/${neu.id}/ops`, { ops: [{ typ: "haken", key: "milch", checked: true }], geraet: "Handy" }, k.sitzung);
+  await k.konto("POST", "/abmelden", { token: k.sitzung });
+  const danach = await anfrage(`/api/listen/${neu.id}/ops`, { ops: [{ typ: "haken", key: "milch", checked: false }], geraet: "Handy" }, k.sitzung);
+  assert.equal(danach.status, 401);
 
-  const { eintraege } = await anfrage(`/api/listen/${neu.id}/historie`);
-  const annaKonto = { art: "konto", nutzer_id: anna.nutzer.id, name: "Anna", geprueft: true };
-  assert.deepEqual(eintraege.map((e) => e.akteur), [{ art: "geraet", name: "Handy", geprueft: false }, annaKonto, annaKonto]);
+  const ben = await k.neuesKonto("Ben");
+  const { json } = await anfrage(`/api/listen/${neu.id}/historie`, undefined, ben.sitzung);
+  const annaKonto = { art: "konto", nutzer_id: k.nutzer.id, name: "Anna", geprueft: true };
+  assert.deepEqual(json.eintraege.map((e) => e.akteur), [annaKonto, annaKonto]);
   // Keine Tokens im Verlauf
-  assert.ok(!JSON.stringify(eintraege).includes(anna.sitzung));
+  assert.ok(!JSON.stringify(json.eintraege).includes(k.sitzung));
 });
 
 /* ---------- Textbausteine der App ---------- */

@@ -125,13 +125,24 @@ Schlagwörter aus der XML werden übernommen, fehlende lassen sich im Rezept per
 ## Gemeinsame Einkaufsliste (Live-Sync)
 
 Mehrere Leute nutzen dieselbe Liste gleichzeitig – einer hakt im Laden ab,
-ein anderer ergänzt von zu Hause. Dafür läuft ein kleiner Sync-Server:
+ein anderer ergänzt von zu Hause. Dafür läuft ein kleiner Sync-Server.
+
+**Nur mit Anmeldung:** Der Worker beantwortet `/api/listen…` nur mit gültiger Sitzung
+(`Authorization: Bearer <Sitzung>`, siehe [Konten](#konten-entwurf)), sonst 401 „Anmeldung nötig“,
+ohne Konten-Datenbank 503. Die Listen-ID bleibt der Schlüssel zur Liste. In der App gehen lokale
+Listen weiter ohne Konto; Teilen, Beitreten und Synchronisieren verlangen eine Anmeldung. Wer über
+den Link einer geteilten Liste kommt und kein Konto hat, sieht, dass er eine Einladung braucht; nach
+dem Anmelden tritt die App der Liste automatisch bei. Antwortet der Server mit 401, verwirft die App
+die Sitzung und pausiert den Abgleich – ausstehende Änderungen bleiben gespeichert und gehen nach
+dem nächsten Anmelden raus.
 
 1. **Server einrichten**, eine der beiden Varianten:
    - **Cloudflare Worker (empfohlen, kostenlos, kein eigener Server):** siehe
      [Sync-Server bei Cloudflare](#sync-server-bei-cloudflare) unten. HTTPS ist automatisch dabei.
-   - **Eigener Server:** `node server/rezeptkiste-sync.mjs` (Node 20+, keine Abhängigkeiten,
-     speichert in `listen.json`, Port über `PORT`). Läuft auf jedem VPS, Raspberry Pi oder NAS.
+   - **Eigener Server (nur lokale Entwicklung):** `node server/rezeptkiste-sync.mjs` (Node 20+,
+     keine Abhängigkeiten, speichert in `listen.json`, Port über `PORT`). Er kennt **keine Konten
+     und prüft keine Anmeldung** – also nur im eigenen Netz oder zum Entwickeln nutzen. Die App
+     verlangt trotzdem eine Anmeldung (am Konten-Worker), bevor sie Listen teilt.
      **Wichtig:** hinter HTTPS betreiben (Reverse Proxy wie Caddy, oder Cloudflare Tunnel),
      sonst blockt der Browser die Anfragen aus der PWA (Mixed Content). Plattformen ohne
      dauerhaften Speicher (z. B. Render Free) verlieren dort die Listen bei jedem Neustart.
@@ -147,9 +158,9 @@ Aktivität werden nach 90 Tagen serverseitig gelöscht.
 
 **Verlauf:** Für geteilte Listen merkt sich der Server, wer wann was hinzugefügt, geändert,
 entfernt oder abgehakt hat (⚙ der Liste → „Verlauf“; letzte 500 Änderungen der vergangenen
-90 Tage, wird mit der Liste gelöscht). Als Urheber steht dort das angemeldete Konto (nur Worker
-mit Konten, per `Authorization: Bearer <Sitzung>`) oder sonst der Gerätename aus den
-Einstellungen – der ist ungeprüft und wird im Verlauf als „Gerät“ markiert. Abruf:
+90 Tage, wird mit der Liste gelöscht). Als Urheber steht dort das angemeldete Konto. Ältere
+Einträge (vor der Anmeldepflicht) oder Einträge vom Node-Server tragen ggf. einen ungeprüften
+Gerätenamen und sind im Verlauf als „Gerät“ markiert. Abruf:
 `GET /api/listen/<id>/historie?limit=50&vor=<nr>` (neueste zuerst; zum Nachladen die `nr` des
 letzten Eintrags als `vor` übergeben).
 
@@ -173,7 +184,8 @@ reicht für rund 100 Stunden offene Liste auf einem Gerät pro Tag). Einmalig ei
 
 Updates: nach Änderungen an `worker/` oder `server/kern.mjs` erneut `npx wrangler deploy`.
 Lokal ausprobieren mit `npx wrangler dev`; die Sync-Tests laufen mit
-`SYNC_TEST_URL=http://localhost:8787 npm test` auch gegen diesen (oder den echten) Worker.
+`SYNC_TEST_URL=http://localhost:8787 npm test` auch gegen den Node-Server (der Worker verlangt
+seit der Anmeldepflicht eine Sitzung, dafür gibt es `test/listen-anmeldung.test.mjs`).
 Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
 
 ### Konten (Entwurf)
@@ -183,7 +195,7 @@ D1-Datenbank). Konten gibt es nur per Einladung; angemeldet wird per Passkey ode
 einmaligem Wiederherstellungscode, danach gilt ein Sitzungs-Token
 (`Authorization: Bearer …`, 90 Tage, verlängert sich bei Nutzung). Tokens und Codes stehen
 nur als SHA-256-Hash in der Datenbank. Ohne Datenbank antwortet `/api/konto…` mit 503
-„Konten nicht eingerichtet“; der Listen-Sync ist davon nicht betroffen.
+„Konten nicht eingerichtet“ – und weil Listen eine Anmeldung brauchen, dann auch `/api/listen…`.
 
 Einrichten (einmalig, im Ordner `worker/`):
 
