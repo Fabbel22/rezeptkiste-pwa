@@ -7,11 +7,11 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { opsAnwenden, abgleichUebernehmen } from "../src/logik.mjs";
+import { opsAnwenden, abgleichUebernehmen, zutatenHinzufuegenOps } from "../src/logik.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { AUFBEWAHRUNG_MS } from "../server/kern.mjs";
 
-const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, checked, quellen: [] });
+const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, notiz: "", kategorie: "", checked, quellen: [] });
 
 /* ---------- Operationen ---------- */
 test("opsAnwenden: abhaken, ergänzen, entfernen, setzen, leeren", () => {
@@ -27,9 +27,35 @@ test("opsAnwenden: abhaken, ergänzen, entfernen, setzen, leeren", () => {
   assert.deepEqual(opsAnwenden(l, [{ typ: "leeren" }]), []);
 });
 
-test("opsAnwenden: Ergänzen mit vorhandenem Key ersetzt statt zu verdoppeln", () => {
-  const l = opsAnwenden([art("a", "Milch")], [{ typ: "ergaenzen", artikel: art("a", "Hafermilch") }]);
-  assert.deepEqual(l.map((a) => a.name), ["Hafermilch"]);
+test("opsAnwenden: Ergänzen mit vorhandenem Key ersetzt an gleicher Stelle statt zu verdoppeln", () => {
+  const l = opsAnwenden([art("a", "Milch"), art("b", "Brot")], [{ typ: "ergaenzen", artikel: art("a", "Hafermilch") }]);
+  assert.deepEqual(l.map((a) => a.name), ["Hafermilch", "Brot"]);
+});
+
+test("opsAnwenden: Ändern setzt nur Name, Menge, Einheit, Notiz und Quellen", () => {
+  const l = opsAnwenden([art("a", "Mehl", true)], [{ typ: "aendern", key: "a", felder: {
+    menge: 500, einheit: "g", notiz: "Type 550", key: "hack", checked: false,
+  } }]);
+  assert.deepEqual(l, [{ ...art("a", "Mehl", true), menge: 500, einheit: "g", notiz: "Type 550" }]);
+  // Leerer Name wird nicht übernommen, unbekannter Key ändert nichts
+  assert.deepEqual(opsAnwenden(l, [{ typ: "aendern", key: "a", felder: { name: "" } }]), l);
+  assert.deepEqual(opsAnwenden(l, [{ typ: "aendern", key: "x", felder: { name: "Zucker" } }]), l);
+  assert.deepEqual(opsAnwenden(l, [{ typ: "aendern", key: "a" }]), l);
+});
+
+test("zutatenHinzufuegenOps: gleiche Zutat wird aufaddiert und wieder offen, neue ergänzt", () => {
+  const liste = [{ ...art("mehl|g", "Mehl", true), einheit: "g", menge: 200, quellen: ["Brot"] }, art("salz|", "Salz")];
+  const neue = [
+    { ...art("mehl|g", "Mehl"), einheit: "g", menge: 300, quellen: ["Kuchen"] },
+    { ...art("salz|", "Salz"), quellen: ["Kuchen"] },
+    { ...art("eier|", "Eier"), menge: 3, quellen: ["Kuchen"] },
+  ];
+  const ergebnis = opsAnwenden(liste, zutatenHinzufuegenOps(liste, neue));
+  assert.deepEqual(ergebnis.map((a) => [a.key, a.menge, a.checked, a.quellen]), [
+    ["mehl|g", 500, false, ["Brot", "Kuchen"]],
+    ["salz|", null, false, ["Kuchen"]],
+    ["eier|", 3, false, ["Kuchen"]],
+  ]);
 });
 
 test("opsAnwenden: unbekannte oder kaputte Operationen ändern nichts", () => {
@@ -219,10 +245,26 @@ for (const [name, starte] of Object.entries(backends)) {
         { typ: "entfernen", key: "b" },
         { typ: "ergaenzen", artikel: art("a", "Hafermilch") },
         { typ: "haken", key: "c", checked: true },
+        { typ: "aendern", key: "c", felder: { menge: 200, einheit: "g", notiz: "am Stück" } },
+        { typ: "aendern", key: "a", felder: { name: "Milch 1,5 %", quellen: ["Kuchen"] } },
       ];
       const { json: neu } = await anfrage("/api/listen", { artikel: start });
       const { json } = await anfrage(`/api/listen/${neu.id}/ops`, { ops });
       assert.deepEqual(json.artikel, opsAnwenden(start, ops));
+    });
+
+    test("Server: Notizen bleiben erhalten, kaputte Änderungen werden bereinigt", async () => {
+      const { json: neu } = await anfrage("/api/listen", { artikel: [{ ...art("a", "Mehl"), notiz: "Bio" }] });
+      assert.equal(neu.artikel[0].notiz, "Bio");
+      const { json } = await anfrage(`/api/listen/${neu.id}/ops`, { ops: [
+        { typ: "aendern", key: "a", felder: { menge: "viel", notiz: "x".repeat(400), checked: true } },
+        { typ: "aendern", key: "a", felder: { name: "" } },
+      ] });
+      const [a] = json.artikel;
+      assert.equal(a.name, "Mehl");
+      assert.equal(a.menge, null);
+      assert.equal(a.notiz.length, 300);
+      assert.equal(a.checked, false);
     });
 
     test("Server: unbekannte Liste antwortet 404, die App behält ihren Stand", async () => {

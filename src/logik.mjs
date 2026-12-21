@@ -46,7 +46,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const textListe = (a) => (Array.isArray(a) ? a.filter((x) => x !== null && x !== undefined).map(String) : []);
 
 /* ---------- Schema & Migration ---------- */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export function normalisiereRezept(r) {
   if (!istObjekt(r)) r = {};
@@ -75,9 +75,92 @@ export function normalisiereRezept(r) {
   return x;
 }
 
-function normalisiereEinkauf(e) {
-  if (!istObjekt(e) || !Array.isArray(e.artikel)) return { artikel: [] };
-  return { ...e, artikel: e.artikel.filter((a) => istObjekt(a) && a.name) };
+/* ---------- Einkaufslisten ----------
+   Schema 3: mehrere Listen, { listen: [{ id, name, artikel, sync, erstellt, geaendert }] }.
+   Bis Schema 2 gab es genau eine Liste { artikel, sync } – sie wird zur ersten Liste. */
+export const ALTE_LISTE_ID = "einkauf";
+
+const bereinigeArtikelListe = (a) => (Array.isArray(a) ? a : []).filter((x) => istObjekt(x) && x.name);
+
+export function normalisiereListe(l) {
+  if (!istObjekt(l)) l = {};
+  return {
+    ...l,
+    id: l.id ? String(l.id) : uid(),
+    name: String(l.name || "").trim() || "Einkaufsliste",
+    artikel: bereinigeArtikelListe(l.artikel),
+    sync: istObjekt(l.sync) && l.sync.listeId ? l.sync : null,
+    erstellt: Number(l.erstellt) || 0,
+    geaendert: Number(l.geaendert) || 0,
+  };
+}
+
+export const neueEinkaufsliste = (name, extra = {}) => {
+  const jetzt = Date.now();
+  return normalisiereListe({ id: uid(), name, artikel: [], sync: null, erstellt: jetzt, geaendert: jetzt, ...extra });
+};
+
+export function normalisiereEinkauf(e) {
+  if (!istObjekt(e)) return { listen: [] };
+  if (Array.isArray(e.listen)) {
+    const gesehen = new Set();
+    const listen = e.listen.filter(istObjekt).map(normalisiereListe).filter((l) => {
+      if (gesehen.has(l.id)) return false;
+      gesehen.add(l.id);
+      return true;
+    });
+    return { listen };
+  }
+  // Altes Format (eine Liste): nur übernehmen, wenn sie Inhalt hat oder geteilt ist
+  const artikel = bereinigeArtikelListe(e.artikel);
+  if (!artikel.length && !(istObjekt(e.sync) && e.sync.listeId)) return { listen: [] };
+  return { listen: [normalisiereListe({ ...e, id: ALTE_LISTE_ID, name: "Einkaufsliste", artikel })] };
+}
+
+/** Wendet eine Funktion auf genau eine Liste an, die übrigen bleiben dieselben Objekte. */
+export function listeAktualisieren(einkauf, id, fn) {
+  const listen = (einkauf && einkauf.listen) || [];
+  return { ...einkauf, listen: listen.map((l) => (l.id === id ? fn(l) : l)) };
+}
+
+export const offeneArtikel = (einkauf) =>
+  ((einkauf && einkauf.listen) || []).reduce((n, l) => n + l.artikel.filter((a) => !a.checked).length, 0);
+
+const EINHEITEN = "kg|g|mg|ml|cl|dl|l|liter|el|tl|stk\\.?|stück|pck\\.?|pkg\\.?|packung(?:en)?|päckchen|dose(?:n)?|bund|prise(?:n)?|becher|glas|gläser|flasche(?:n)?|beutel|scheibe(?:n)?|zehe(?:n)?|kopf|köpfe|netz|tüte(?:n)?|schale(?:n)?|rolle(?:n)?";
+const ZAHL = "\\d+\\s+\\d+\\s*\\/\\s*\\d+|\\d+\\s*\\/\\s*\\d+|\\d*[½⅓⅔¼¾⅛]|\\d+(?:[.,]\\d+)?";
+const EINGABE = new RegExp("^(" + ZAHL + ")(?:\\s*(" + EINHEITEN + ")\\s+|\\s+)(.+)$", "i");
+
+/**
+ * Liest eine Schnelleingabe wie „500 g Mehl“, „2 Zwiebeln“ oder „Milch“.
+ * Ohne erkennbare Menge bleibt der ganze Text der Name.
+ */
+export function parseArtikelEingabe(text) {
+  const t = String(text || "").trim().replace(/\s+/g, " ");
+  const m = t.match(EINGABE);
+  if (m && m[3].trim()) {
+    return { menge: parseNum(m[1]), einheit: m[2] || "", name: m[3].trim() };
+  }
+  return { menge: null, einheit: "", name: t };
+}
+
+/**
+ * Operationen, um Zutaten (aus fasseZusammen) in eine bestehende Liste zu übernehmen:
+ * gleiche Zutat mit gleicher Einheit wird aufaddiert (und wieder offen), alles andere ergänzt.
+ */
+export function zutatenHinzufuegenOps(bestehend, neue) {
+  const ops = [];
+  const nachKey = new Map((bestehend || []).map((a) => [a.key, a]));
+  for (const n of neue || []) {
+    const alt = nachKey.get(n.key);
+    if (!alt) { ops.push({ typ: "ergaenzen", artikel: n }); continue; }
+    const menge = alt.menge === null || alt.menge === undefined
+      ? n.menge
+      : (n.menge === null || n.menge === undefined ? alt.menge : Number(alt.menge) + Number(n.menge));
+    const quellen = [...new Set([...(alt.quellen || []), ...(n.quellen || [])])];
+    ops.push({ typ: "aendern", key: alt.key, felder: { menge, quellen } });
+    if (alt.checked) ops.push({ typ: "haken", key: alt.key, checked: false });
+  }
+  return ops;
 }
 
 /**
@@ -87,7 +170,7 @@ function normalisiereEinkauf(e) {
  * der Aufrufer sichert deren Rohtext, bevor er etwas überschreibt.
  */
 export function migriereDaten(roh) {
-  const daten = { rezepte: [], kategorien: [], einkauf: { artikel: [] } };
+  const daten = { rezepte: [], kategorien: [], einkauf: { listen: [] } };
   const unlesbar = [];
   for (const key of Object.keys(daten)) {
     const text = roh ? roh[key] : null;
@@ -201,6 +284,15 @@ export function fasseZusammen(auswahl) {
 }
 
 /* ---------- Gemeinsame Liste (Live-Sync) ---------- */
+// Felder, die eine "aendern"-Operation setzen darf (Key und Haken bleiben)
+export const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "kategorie", "quellen"];
+
+function artikelAendern(a, felder) {
+  const neu = { ...a };
+  for (const f of AENDERBARE_FELDER) if (f in felder) neu[f] = felder[f];
+  return neu.name ? neu : a;
+}
+
 export function opsAnwenden(artikel, ops) {
   let neu = Array.isArray(artikel) ? [...artikel] : [];
   for (const op of ops || []) {
@@ -208,7 +300,11 @@ export function opsAnwenden(artikel, ops) {
     if (op.typ === "setzen" && Array.isArray(op.artikel)) neu = [...op.artikel];
     else if (op.typ === "leeren") neu = [];
     else if (op.typ === "ergaenzen" && op.artikel && op.artikel.name)
-      neu = [...neu.filter((a) => a.key !== op.artikel.key), op.artikel];
+      neu = neu.some((a) => a.key === op.artikel.key)
+        ? neu.map((a) => (a.key === op.artikel.key ? op.artikel : a))
+        : [...neu, op.artikel];
+    else if (op.typ === "aendern" && op.felder && typeof op.felder === "object")
+      neu = neu.map((a) => (a.key === op.key ? artikelAendern(a, op.felder) : a));
     else if (op.typ === "haken")
       neu = neu.map((a) => a.key === op.key ? { ...a, checked: !!op.checked } : a);
     else if (op.typ === "entfernen") neu = neu.filter((a) => a.key !== op.key);
@@ -242,8 +338,8 @@ export function leseBackup(j) {
 /**
  * Führt ein Backup mit dem vorhandenen Bestand zusammen. Nichts Vorhandenes
  * verschwindet: Rezepte mit gleicher ID werden durch die Backup-Fassung ersetzt,
- * alle anderen bleiben. Kategorien werden vereinigt. Die Einkaufsliste wird nur
- * übernommen, wenn lokal noch keine existiert.
+ * alle anderen bleiben. Kategorien werden vereinigt. Einkaufslisten aus dem Backup
+ * kommen dazu, sofern es lokal keine Liste mit derselben ID gibt.
  */
 export function backupZusammenfuehren(bestand, backup) {
   const importiert = backup.rezepte.map(normalisiereRezept);
@@ -252,15 +348,143 @@ export function backupZusammenfuehren(bestand, backup) {
   const ergebnis = {
     rezepte: [...map.values()],
     kategorien: bestand.kategorien || [],
-    einkauf: bestand.einkauf || { artikel: [] },
+    einkauf: bestand.einkauf || { listen: [] },
     anzahl: importiert.length,
   };
   if (Array.isArray(backup.kategorien)) {
     ergebnis.kategorien = [...new Set([...ergebnis.kategorien, ...textListe(backup.kategorien)])];
   }
-  const ek = backup.einkauf;
-  if (istObjekt(ek) && Array.isArray(ek.artikel) && ek.artikel.length && !(ergebnis.einkauf.artikel || []).length) {
-    ergebnis.einkauf = normalisiereEinkauf(ek);
-  }
+  const lokal = ergebnis.einkauf.listen || [];
+  const vorhanden = new Set(lokal.map((l) => l.id));
+  const syncVorhanden = new Set(lokal.filter((l) => l.sync).map((l) => l.sync.listeId));
+  const neu = normalisiereEinkauf(backup.einkauf).listen
+    .filter((l) => (l.artikel.length || l.sync) && !vorhanden.has(l.id) && !(l.sync && syncVorhanden.has(l.sync.listeId)))
+    .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l));
+  if (neu.length) ergebnis.einkauf = { ...ergebnis.einkauf, listen: [...lokal, ...neu] };
   return ergebnis;
+}
+
+/* ---------- Kategorien der Einkaufsliste ----------
+   Reihenfolge = typischer Weg durch den Supermarkt. Eine Kategorie wird zuerst
+   über die eigene Wortliste geraten (offline), Unbekanntes optional über
+   Open Food Facts (siehe kategorieAusOpenFoodFacts). */
+export const KATEGORIEN = [
+  { id: "obst", name: "Obst" },
+  { id: "gemuese", name: "Gemüse & Kräuter" },
+  { id: "brot", name: "Brot & Backwaren" },
+  { id: "milch", name: "Milch, Käse & Eier" },
+  { id: "fleisch", name: "Fleisch, Wurst & Fisch" },
+  { id: "tk", name: "Tiefkühl" },
+  { id: "vorrat", name: "Vorrat & Konserven" },
+  { id: "wuerzen", name: "Gewürze, Öl & Saucen" },
+  { id: "suesses", name: "Süßes & Snacks" },
+  { id: "getraenke", name: "Getränke" },
+  { id: "drogerie", name: "Drogerie & Haushalt" },
+  { id: "sonstiges", name: "Sonstiges" },
+];
+const KATEGORIE_IDS = new Set(KATEGORIEN.map((k) => k.id));
+export const istKategorie = (id) => KATEGORIE_IDS.has(id);
+
+// Wortstämme je Kategorie. "=" vorne heißt: nur als ganzes Wort (sonst trifft "ei" auch "Brei").
+const WOERTER = {
+  obst: "apfel äpfel birne banane orange mandarine clementine zitrone limette grapefruit kiwi mango ananas traube trauben erdbeere himbeere heidelbeere blaubeere brombeere johannisbeere stachelbeere kirsche pflaume zwetschge aprikose pfirsich nektarine melone wassermelone feige granatapfel papaya maracuja passionsfrucht litschi physalis rhabarber beeren obst avocado datteln",
+  gemuese: "tomate tomaten kartoffel kartoffeln zwiebel zwiebeln schalotte knoblauch karotte möhre möhren rüebli paprika gurke zucchini aubergine brokkoli broccoli blumenkohl kohl kohlrabi rotkohl weißkohl spitzkohl wirsing grünkohl rosenkohl spinat salat rucola feldsalat eisberg lauch porree sellerie fenchel spargel pilze champignon champignons pfifferling kürbis rote_bete bete radieschen rettich ingwer chili peperoni mais erbsen bohnen zuckerschoten pastinake süßkartoffel rübe frühlingszwiebel lauchzwiebel petersilie schnittlauch basilikum koriander dill minze thymian rosmarin salbei oregano kräuter kresse gemüse artischocke okra mangold",
+  brot: "brot brötchen semmel toast baguette ciabatta croissant brezel laugenbrezel bagel wrap tortilla fladenbrot knäckebrot zwieback kuchen torte muffin hefezopf",
+  milch: "milch vollmilch joghurt jogurt quark skyr sahne schmand crème_fraîche creme_fraiche saure_sahne butter margarine käse gouda emmentaler mozzarella parmesan feta hirtenkäse frischkäse mascarpone ricotta camembert brie halloumi bergkäse cheddar reibekäse =ei =eier buttermilch kefir pudding milchreis schlagsahne kochsahne",
+  fleisch: "fleisch hackfleisch hack rind rinder schwein hähnchen huhn hühnchen pute putenbrust ente lamm kalb gulasch schnitzel steak filet braten wurst würstchen bratwurst salami schinken speck bacon chorizo leberwurst aufschnitt lachs thunfisch fisch forelle kabeljau seelachs garnelen shrimps krabben muscheln hering =hähnchenbrust",
+  tk: "=tk tiefkühl tiefgekühlt tiefgefroren gefroren fischstäbchen eis eiscreme pommes kroketten tiefkühlpizza rahmspinat",
+  vorrat: "nudeln pasta spaghetti penne fusilli tagliatelle lasagne makkaroni reis basmati risotto couscous bulgur quinoa linsen kichererbsen haferflocken müsli cornflakes mehl zucker puderzucker backpulver hefe trockenhefe vanillezucker stärke speisestärke grieß dose konserve tomatenmark passierte_tomaten dosentomaten kokosmilch brühe gemüsebrühe fond paniermehl semmelbrösel honig marmelade konfitüre nutella erdnussbutter nüsse mandeln walnüsse haselnüsse cashew sonnenblumenkerne kerne rosinen trockenobst",
+  wuerzen: "salz pfeffer gewürz paprikapulver curry kurkuma zimt muskat kreuzkümmel kümmel oregano_getrocknet chiliflocken öl olivenöl rapsöl sonnenblumenöl sesamöl essig balsamico senf ketchup mayo mayonnaise sojasauce sojasoße sauce soße pesto dressing sambal sriracha tahini worcestershire",
+  suesses: "schokolade schoki keks kekse plätzchen chips gummibärchen bonbons süßigkeiten riegel müsliriegel popcorn salzstangen cracker erdnüsse lakritz praline",
+  getraenke: "wasser mineralwasser sprudel saft apfelsaft orangensaft schorle limo limonade cola bier wein sekt prosecco kaffee espresso tee kakao smoothie eistee energy",
+  drogerie: "spülmittel spültabs geschirrspüler waschmittel weichspüler klopapier toilettenpapier küchenrolle küchenpapier taschentücher zahnpasta zahnbürste zahnseide shampoo duschgel seife deo deodorant creme sonnencreme rasierer windeln tampons binden wattepads müllbeutel mülltüten alufolie frischhaltefolie backpapier gefrierbeutel schwamm putzmittel reiniger allzweckreiniger glasreiniger entkalker batterien glühbirne kerzen servietten",
+};
+const STAEMME = Object.entries(WOERTER).flatMap(([kat, s]) => s.split(/\s+/).filter(Boolean).map((w) => ({
+  kat, ganz: w.startsWith("="), wort: w.replace(/^=/, "").replace(/_/g, " "),
+})));
+const ENDUNGEN = ["", "n", "en", "e", "s", "es", "er", "nen", "chen"];
+
+/** Rät die Kategorie eines Eintrags aus seinem Namen. Gibt null zurück, wenn nichts passt. */
+export function kategorieRaten(name) {
+  const text = " " + String(name || "").toLowerCase().replace(/[()[\],.;:/+&!?"„“-]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  if (!text.trim()) return null;
+  const woerter = text.trim().split(" ");
+  let beste = null, punkte = 0;
+  for (const s of STAEMME) {
+    let p = 0;
+    if (s.wort.includes(" ")) {
+      if (text.includes(" " + s.wort)) p = 200 + s.wort.length; // Wortgruppen wie "passierte tomaten"
+    } else if (s.ganz) {
+      if (woerter.includes(s.wort)) p = 150 + s.wort.length;
+    } else {
+      for (const w of woerter) {
+        const i = w.lastIndexOf(s.wort);
+        if (i < 0) continue;
+        // Am Wortende (deutsches Kompositum: das letzte Glied bestimmt die Sache) zählt mehr als am Anfang
+        const rest = w.slice(i + s.wort.length);
+        if (ENDUNGEN.includes(rest)) p = Math.max(p, 100 + s.wort.length + (i === 0 ? 1 : 0));
+        else if (i === 0 && s.wort.length >= 4) p = Math.max(p, s.wort.length);
+      }
+    }
+    // Tiefkühl-Kennzeichen schlagen alles andere ("Spinat TK", "TK-Erbsen")
+    if (p && s.kat === "tk" && (s.ganz || /tiefk|gefro|tiefge/.test(s.wort))) p += 1000;
+    if (p > punkte) { punkte = p; beste = s.kat; }
+  }
+  return beste;
+}
+
+/** Kategorie, unter der ein Eintrag angezeigt wird: eigene Wahl, sonst Wortliste,
+    sonst nachgeschlagen (Open-Food-Facts-Cache), sonst "sonstiges". */
+export const kategorieVon = (a, nachschlagen) =>
+  (a && istKategorie(a.kategorie) ? a.kategorie
+    : kategorieRaten(a && a.name) || (nachschlagen && a && nachschlagen(a.name))) || "sonstiges";
+
+/** Offene Einträge nach Kategorien gruppiert, in Laden-Reihenfolge; leere Gruppen fallen weg. */
+export function nachKategorien(artikel, nachschlagen) {
+  const gruppen = new Map(KATEGORIEN.map((k) => [k.id, []]));
+  for (const a of artikel || []) gruppen.get(kategorieVon(a, nachschlagen)).push(a);
+  return KATEGORIEN.map((k) => ({ ...k, artikel: gruppen.get(k.id) })).filter((g) => g.artikel.length);
+}
+
+// Open-Food-Facts-Kategorien → unsere Kategorien. Reihenfolge zählt: "Tiefkühl" vor "Gemüse",
+// Getränke vor Obst (Saft), Konserven vor Gemüse (Dosenmais).
+const OFF_REGELN = [
+  ["tk", ["en:frozen-foods", "en:frozen-desserts", "en:ice-creams", "en:frozen-vegetables", "en:frozen-fishes", "en:frozen-pizzas"]],
+  ["getraenke", ["en:beverages", "en:waters", "en:soft-drinks", "en:coffees", "en:teas", "en:alcoholic-beverages", "en:juices-and-nectars"]],
+  ["vorrat", ["en:canned-foods", "en:pastas", "en:rices", "en:legumes", "en:flours", "en:sugars", "en:breakfast-cereals",
+    "en:cereals-and-their-products", "en:spreads", "en:honeys", "en:jams", "en:nuts", "en:dried-fruits", "en:broths"]],
+  ["milch", ["en:dairies", "en:cheeses", "en:yogurts", "en:milks", "en:butters", "en:creams", "en:eggs", "en:dairy-desserts"]],
+  ["fleisch", ["en:meats", "en:prepared-meats", "en:sausages", "en:hams", "en:poultries", "en:fishes", "en:seafood", "en:fishes-and-their-products"]],
+  ["brot", ["en:breads", "en:pastries", "en:viennoiseries", "en:cakes", "en:crackers-appetizers"]],
+  ["suesses", ["en:sweet-snacks", "en:salty-snacks", "en:chocolates", "en:confectioneries", "en:biscuits", "en:candies", "en:chips-and-fries", "en:snacks", "en:cocoa-and-its-products"]],
+  ["wuerzen", ["en:condiments", "en:sauces", "en:spices", "en:vegetable-oils", "en:fats", "en:vinegars", "en:salts", "en:mustards", "en:ketchup"]],
+  ["obst", ["en:fruits", "en:fresh-fruits", "en:tropical-fruits"]],
+  ["gemuese", ["en:vegetables", "en:fresh-vegetables", "en:potatoes", "en:herbs", "en:mushrooms"]],
+];
+
+/** Kategorie eines Open-Food-Facts-Produkts (Feld "categories" bzw. "categories_tags"), oder null. */
+export function kategorieAusTags(tags) {
+  const t = new Set(Array.isArray(tags) ? tags : []);
+  for (const [kat, liste] of OFF_REGELN) if (liste.some((x) => t.has(x))) return kat;
+  return null;
+}
+
+/**
+ * Wertet eine Suchantwort von Open Food Facts aus (search.openfoodfacts.org: "hits",
+ * world.openfoodfacts.org: "products"). Die häufigste Kategorie der Treffer gewinnt,
+ * aber nur, wenn sie mindestens 40 % der zuordenbaren Treffer stellt.
+ */
+export function kategorieAusOpenFoodFacts(antwort) {
+  const produkte = (antwort && (antwort.hits || antwort.products)) || [];
+  const zaehler = new Map();
+  let gesamt = 0;
+  for (const p of produkte) {
+    const k = kategorieAusTags(p && (p.categories || p.categories_tags));
+    if (!k) continue;
+    gesamt++;
+    zaehler.set(k, (zaehler.get(k) || 0) + 1);
+  }
+  let beste = null, n = 0;
+  for (const [k, c] of zaehler) if (c > n) { beste = k; n = c; }
+  return beste && n / gesamt >= 0.4 ? beste : null;
 }

@@ -2,13 +2,16 @@
 // Hier darf nie ein Rezept verloren gehen und der Start darf nie abbrechen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { migriereDaten, normalisiereRezept, parseNum } from "../src/logik.mjs";
+import {
+  migriereDaten, normalisiereRezept, parseNum, ALTE_LISTE_ID, neueEinkaufsliste, listeAktualisieren,
+  offeneArtikel, parseArtikelEingabe,
+} from "../src/logik.mjs";
 
 const roh = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, JSON.stringify(v)]));
 
 test("Leerer Speicher (Erststart) ergibt leere Daten", () => {
   const { daten, unlesbar } = migriereDaten({ rezepte: null, kategorien: null, einkauf: null });
-  assert.deepEqual(daten, { rezepte: [], kategorien: [], einkauf: { artikel: [] } });
+  assert.deepEqual(daten, { rezepte: [], kategorien: [], einkauf: { listen: [] } });
   assert.deepEqual(unlesbar, []);
 });
 
@@ -79,7 +82,7 @@ test("Unlesbares JSON wird gemeldet, damit der Rohtext gesichert werden kann", (
   assert.deepEqual(unlesbar, ["rezepte", "einkauf"]);
   assert.deepEqual(daten.rezepte, []);
   assert.deepEqual(daten.kategorien, ["Kuchen"]);
-  assert.deepEqual(daten.einkauf, { artikel: [] });
+  assert.deepEqual(daten.einkauf, { listen: [] });
 });
 
 test("Falsche Typen für Kategorien und Einkauf werden aufgefangen", () => {
@@ -90,8 +93,9 @@ test("Falsche Typen für Kategorien und Einkauf werden aufgefangen", () => {
   }));
   assert.deepEqual(daten.rezepte, []);
   assert.deepEqual(daten.kategorien, ["Kuchen", "7"]);
-  assert.deepEqual(daten.einkauf.artikel, [{ key: "a", name: "Milch" }]);
-  assert.deepEqual(daten.einkauf.sync, { listeId: "x", version: 3, ausstehend: [] }, "Sync-Status bleibt erhalten");
+  assert.equal(daten.einkauf.listen.length, 1);
+  assert.deepEqual(daten.einkauf.listen[0].artikel, [{ key: "a", name: "Milch" }]);
+  assert.deepEqual(daten.einkauf.listen[0].sync, { listeId: "x", version: 3, ausstehend: [] }, "Sync-Status bleibt erhalten");
 });
 
 test("normalisiereRezept verträgt null und Nicht-Objekte", () => {
@@ -118,4 +122,71 @@ test("parseNum liest deutsche Kommazahlen, Brüche und Bereiche", () => {
   assert.equal(parseNum("etwas"), null);
   assert.equal(parseNum("1/0"), 1);
   assert.equal(parseNum(NaN), null);
+});
+
+/* ---------- Schema 3: mehrere Einkaufslisten ---------- */
+test("Die eine Einkaufsliste aus Schema 2 wird zur ersten Liste, mit Sync und Haken", () => {
+  const alt = {
+    artikel: [{ key: "mehl|g", name: "Mehl", einheit: "g", menge: 500, checked: true, quellen: ["Brot"] }],
+    sync: { listeId: "abc", version: 7, ausstehend: [{ typ: "haken", key: "mehl|g", checked: true }] },
+  };
+  const { daten } = migriereDaten(roh({ einkauf: alt }));
+  const [l] = daten.einkauf.listen;
+  assert.equal(l.id, ALTE_LISTE_ID);
+  assert.equal(l.name, "Einkaufsliste");
+  assert.deepEqual(l.artikel, alt.artikel);
+  assert.deepEqual(l.sync, alt.sync, "ausstehende Änderungen gehen nicht verloren");
+});
+
+test("Eine leere, nicht geteilte alte Liste ergibt keine Liste", () => {
+  const { daten } = migriereDaten(roh({ einkauf: { artikel: [] } }));
+  assert.deepEqual(daten.einkauf, { listen: [] });
+});
+
+test("Mehrere Listen: Migration ist idempotent, kaputte Listen und doppelte IDs fliegen raus", () => {
+  const { daten: einmal } = migriereDaten(roh({ einkauf: { artikel: [{ key: "a", name: "Milch" }] } }));
+  const { daten: zweimal } = migriereDaten(roh({ einkauf: einmal.einkauf }));
+  assert.deepEqual(zweimal.einkauf, einmal.einkauf);
+
+  const { daten } = migriereDaten(roh({ einkauf: { listen: [
+    { id: "w", name: "Woche", artikel: [{ key: "a", name: "Milch", notiz: "laktosefrei" }, null] },
+    null, "Müll",
+    { id: "w", name: "Doppelt", artikel: [] },
+    { name: "", artikel: "nein", sync: { version: 1 } },
+  ] } }));
+  assert.deepEqual(daten.einkauf.listen.map((l) => l.name), ["Woche", "Einkaufsliste"]);
+  assert.deepEqual(daten.einkauf.listen[0].artikel, [{ key: "a", name: "Milch", notiz: "laktosefrei" }]);
+  assert.equal(daten.einkauf.listen[1].sync, null, "Sync ohne Listen-ID gilt nicht");
+  assert.ok(daten.einkauf.listen[1].id);
+});
+
+test("listeAktualisieren ändert nur die gemeinte Liste", () => {
+  const a = neueEinkaufsliste("A"), b = neueEinkaufsliste("B");
+  const neu = listeAktualisieren({ listen: [a, b] }, b.id, (l) => ({ ...l, name: "B2" }));
+  assert.equal(neu.listen[0], a);
+  assert.equal(neu.listen[1].name, "B2");
+});
+
+test("offeneArtikel zählt über alle Listen", () => {
+  const e = { listen: [
+    { ...neueEinkaufsliste("A"), artikel: [{ key: "1", name: "x" }, { key: "2", name: "y", checked: true }] },
+    { ...neueEinkaufsliste("B"), artikel: [{ key: "3", name: "z" }] },
+  ] };
+  assert.equal(offeneArtikel(e), 2);
+  assert.equal(offeneArtikel(null), 0);
+});
+
+test("parseArtikelEingabe liest Menge und Einheit aus der Schnelleingabe", () => {
+  const p = parseArtikelEingabe;
+  assert.deepEqual(p("500 g Mehl"), { menge: 500, einheit: "g", name: "Mehl" });
+  assert.deepEqual(p("500g Mehl"), { menge: 500, einheit: "g", name: "Mehl" });
+  assert.deepEqual(p("1,5 l Milch"), { menge: 1.5, einheit: "l", name: "Milch" });
+  assert.deepEqual(p("1 1/2 kg Kartoffeln"), { menge: 1.5, einheit: "kg", name: "Kartoffeln" });
+  assert.deepEqual(p("½ Bund Dill"), { menge: 0.5, einheit: "Bund", name: "Dill" });
+  assert.deepEqual(p("3 EL Öl"), { menge: 3, einheit: "EL", name: "Öl" });
+  assert.deepEqual(p("2 Zwiebeln"), { menge: 2, einheit: "", name: "Zwiebeln" });
+  assert.deepEqual(p("2 Lauch"), { menge: 2, einheit: "", name: "Lauch" });
+  assert.deepEqual(p("  Milch  "), { menge: null, einheit: "", name: "Milch" });
+  assert.deepEqual(p("7up"), { menge: null, einheit: "", name: "7up" });
+  assert.deepEqual(p(""), { menge: null, einheit: "", name: "" });
 });
