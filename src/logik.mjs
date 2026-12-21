@@ -964,7 +964,8 @@ const NEUTRAL_FAMILIE = ["--bg", "--tinte", "--ton", "--linie", "--feldrand", "-
 
 /** Farben, die man einzeln anpassen kann (Schlüssel = CSS-Variable). */
 export const EINZELFARBEN = [
-  ["--kopf", "Kopfleiste"],
+  ["--kopf", "Kopfleiste (sonst hell)"],
+  ["--wuerfel", "„Was koche ich heute?“"],
   ["--gruen", "Knöpfe & Auswahl"],
   ["--honig", "Akzent (Hinweise, Zähler)"],
   ["--bg", "Hintergrund"],
@@ -1075,8 +1076,17 @@ export function farbPalette(wahl, modus = "hell") {
   }
   Object.assign(p, einzeln[modus === "dunkel" ? "dunkel" : "hell"]);
   p["--kopf-text"] = modus === "dunkel" && !einzeln.dunkel["--kopf"] ? basis["--kopf-text"] : textAuf(p["--kopf"]);
+  // Die Kopfleiste ist normalerweise hell und durchscheinend; nur eine eigene Kopffarbe macht sie farbig
+  const eigenerKopf = einzeln[modus === "dunkel" ? "dunkel" : "hell"]["--kopf"];
+  if (eigenerKopf) { p["--kopf-bg"] = eigenerKopf; p["--kopf-fg"] = textAuf(eigenerKopf); }
   p["--auf-gruen"] = textAuf(p["--gruen"]);
   return p;
+}
+
+/** Farbe der Browser-/Statusleiste: eigene Kopffarbe, sonst die Kartenfarbe (Kopf ist hell). */
+export function statusleistenFarbe(wahl, modus = "hell") {
+  const p = farbPalette(wahl, modus);
+  return p["--kopf-bg"] || p["--karte"];
 }
 
 /**

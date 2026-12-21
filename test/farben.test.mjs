@@ -77,3 +77,14 @@ test("textAuf wählt die besser lesbare Schrift", () => {
   assert.equal(textAuf("#111111"), "#FFFFFF");
   assert.notEqual(textAuf("#fafafa"), "#FFFFFF");
 });
+
+test("Kopfleiste ist ohne eigene Kopffarbe hell, mit eigener farbig mit passender Schrift", async () => {
+  const { statusleistenFarbe } = await import("../src/logik.mjs");
+  const ohne = farbPalette({ haupt: "#2F5D7C" }, "hell");
+  assert.equal(ohne["--kopf-bg"], undefined);
+  assert.equal(statusleistenFarbe({ haupt: "#2F5D7C" }, "hell").toLowerCase(), "#ffffff");
+  const mit = farbPalette({ haupt: "#2F5D7C", einzeln: { hell: { "--kopf": "#1f6b68" } } }, "hell");
+  assert.equal(mit["--kopf-bg"], "#1f6b68");
+  assert.equal(mit["--kopf-fg"], "#FFFFFF");
+  assert.equal(statusleistenFarbe({ haupt: "#2F5D7C", einzeln: { hell: { "--kopf": "#1f6b68" } } }, "hell"), "#1f6b68");
+});
