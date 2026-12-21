@@ -26,6 +26,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Tests
+        run: npm test
+
       - name: App bauen
         run: npm run build -- --dist
 
