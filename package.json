@@ -1,0 +1,17 @@
+{
+  "name": "rezeptkiste-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Rezepte speichern, kochen, einkaufen – offline nutzbare PWA",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "serve": "npx --yes serve ."
+  },
+  "dependencies": {
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
