@@ -5,7 +5,8 @@ import {
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
-  aktiveEinkaufsliste, alleTagsVon, istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
+  aktiveEinkaufsliste, alleTagsVon, verlaufZeile, verlaufNachTagen, verlaufUhrzeit, bereinigeGeraetename,
+  istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
 } from "./logik.mjs";
@@ -306,6 +307,16 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .sheet{background:var(--karte);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
   max-height:92vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.2);}
 @media (min-width:720px){ .sheet-hg{align-items:center;} .sheet{border-radius:16px;} }
+/* Verlauf einer geteilten Liste */
+.verlauf-tag{margin:16px 0 4px;font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ton);}
+.verlauf-liste{list-style:none;margin:0;padding:0;}
+.verlauf-liste li{display:flex;align-items:baseline;gap:10px;padding:9px 0;border-bottom:1px solid var(--linie);}
+.verlauf-liste li:last-child{border-bottom:0;}
+.verlauf-text{flex:1;min-width:0;line-height:1.4;overflow-wrap:anywhere;}
+.verlauf-zeit{flex:none;font-variant-numeric:tabular-nums;}
+.verlauf-geraet{font-weight:600;color:var(--ton);}
+.verlauf-marke{display:inline-block;margin-left:5px;padding:1px 6px;border:1px solid var(--linie);border-radius:999px;
+  font-size:11px;font-weight:600;color:var(--ton);vertical-align:1px;}
 /* Startseite: Begrüßung, Zufallsrezept, Schnellzugriff */
 .gruss{margin-top:22px;}
 .gruss .datum{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ton);}
@@ -446,6 +457,11 @@ function ladeAnbieter() { try { return localStorage.getItem(P + "kiprovider") ==
 function sichereAnbieter(a) { try { localStorage.setItem(P + "kiprovider", a === "openai" ? "openai" : "anthropic"); } catch (e) {} }
 function ladeSyncUrl() { try { return localStorage.getItem(P + "syncurl") || ""; } catch (e) { return ""; } }
 function sichereSyncUrl(u) { try { localStorage.setItem(P + "syncurl", u); } catch (e) {} }
+/* Gerätename für den Verlauf geteilter Listen (ungeprüft, nur Anzeige) */
+function ladeGeraetename() { try { return localStorage.getItem(P + "geraetename") || ""; } catch (e) { return ""; } }
+function sichereGeraetename(n) { try { localStorage.setItem(P + "geraetename", bereinigeGeraetename(n)); } catch (e) {} }
+/* Sitzungs-Token eines Kontos – wird gesetzt, sobald es eine Anmeldung gibt (noch keine Oberfläche dafür) */
+function ladeSitzung() { try { return localStorage.getItem(P + "sitzung") || ""; } catch (e) { return ""; } }
 function ladeZuletzt() {
   try { const j = JSON.parse(localStorage.getItem(P + "zuletzt") || "[]"); return Array.isArray(j) ? j.map(String) : []; }
   catch (e) { return []; }
@@ -622,18 +638,27 @@ async function extrahiereAusXml(file) {
 function syncBasis(url) { return String(url || "").trim().replace(/\/+$/, ""); }
 
 async function syncAnfrage(url, pfad, options) {
-  const res = await fetch(syncBasis(url) + pfad, {
-    headers: { "Content-Type": "application/json" }, ...options,
-  });
+  const headers = { "Content-Type": "application/json" };
+  // Angemeldet: der Server trägt das Konto als Urheber in den Verlauf ein
+  const sitzung = ladeSitzung();
+  if (sitzung) headers.Authorization = "Bearer " + sitzung;
+  const res = await fetch(syncBasis(url) + pfad, { headers, ...options });
   if (!res.ok) throw new Error("Server antwortet mit Status " + res.status);
   return res.json();
 }
+// Gerätename geht mit jeder Änderung mit, damit der Verlauf zeigen kann, wer es war
+const mitGeraet = (daten) => {
+  const geraet = ladeGeraetename();
+  return JSON.stringify(geraet ? { ...daten, geraet } : daten);
+};
 const erstelleListe = (url, artikel) =>
-  syncAnfrage(url, "/api/listen", { method: "POST", body: JSON.stringify({ artikel }) });
+  syncAnfrage(url, "/api/listen", { method: "POST", body: mitGeraet({ artikel }) });
 const holeListe = (url, id) =>
   syncAnfrage(url, "/api/listen/" + encodeURIComponent(id));
 const sendeOps = (url, id, ops) =>
-  syncAnfrage(url, "/api/listen/" + encodeURIComponent(id) + "/ops", { method: "POST", body: JSON.stringify({ ops }) });
+  syncAnfrage(url, "/api/listen/" + encodeURIComponent(id) + "/ops", { method: "POST", body: mitGeraet({ ops }) });
+const holeVerlauf = (url, id, vor) =>
+  syncAnfrage(url, "/api/listen/" + encodeURIComponent(id) + "/historie?limit=50" + (vor ? "&vor=" + encodeURIComponent(vor) : ""));
 
 /* ---------- Titelbild verkleinern ----------
    Foto (oft mehrere MB) -> JPEG mit höchstens BILD_MAX_KANTE px an der längsten Kante.
@@ -2107,6 +2132,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const [name, setName] = useState(null);
   const [sicher, setSicher] = useState(null);
   const [menue, setMenue] = useState(false);
+  const [verlauf, setVerlauf] = useState(false);
   useEffect(() => {
     if (!menue) return;
     const esc = (e) => { if (e.key === "Escape") setMenue(false); };
@@ -2240,6 +2266,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
         <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
           {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
           <button className="btn leise" onClick={() => { setMenue(false); setName(liste.name); }}>Umbenennen</button>
+          <button className="btn leise" onClick={() => { setMenue(false); setVerlauf(true); }}>Verlauf</button>
         </div>
         <h3 style={{ marginTop: 18 }}>Darstellung</h3>
         <div className="schalter" role="group" aria-label="Darstellung der Einträge">
@@ -2290,12 +2317,98 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
       </div>
       )}
 
+      {verlauf && <VerlaufSheet liste={liste} syncUrl={syncUrl} schliessen={() => setVerlauf(false)} />}
+
       {aktuellBearbeitet && (
         <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet} nachschlagen={nachschlagen}
           schliessen={() => setBearbeite(null)}
           speichern={(felder) => { mutiere([{ typ: "aendern", key: aktuellBearbeitet.key, felder }]); setBearbeite(null); }}
           entfernen={() => { mutiere([{ typ: "entfernen", key: aktuellBearbeitet.key }]); setBearbeite(null); }} />
       )}
+    </div>
+  );
+}
+
+/* Verlauf einer geteilten Liste: wer hat wann was hinzugefügt, geändert oder abgehakt.
+   Kommt vom Sync-Server, daher nur online und nur für geteilte Listen. */
+function VerlaufSheet({ liste, syncUrl, schliessen }) {
+  const s = liste.sync;
+  const [eintraege, setEintraege] = useState([]);
+  const [mehr, setMehr] = useState(false);
+  const [status, setStatus] = useState(s && syncUrl ? "laedt" : "fertig");
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") schliessen(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  const laden = async (vor) => {
+    if (!s || !syncUrl) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) { setStatus("offline"); return; }
+    setStatus("laedt");
+    try {
+      const res = await holeVerlauf(syncUrl, s.listeId, vor);
+      const neu = Array.isArray(res.eintraege) ? res.eintraege : [];
+      setEintraege(prev => vor ? [...prev, ...neu] : neu);
+      setMehr(!!res.mehr && neu.length > 0);
+      setStatus("fertig");
+    } catch (e) {
+      setStatus(typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "fehler");
+    }
+  };
+  useEffect(() => { laden(); }, []);
+  const gruppen = verlaufNachTagen(eintraege);
+
+  return (
+    <div className="sheet-hg" onClick={schliessen}>
+      <div className="sheet verlauf" role="dialog" aria-modal="true" aria-label={"Verlauf von " + liste.name} onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2>Verlauf</h2>
+          <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
+        {!s ? (
+          <p className="klein ton">Den Verlauf gibt es nur bei geteilten Listen. Starte unter „Gemeinsam einkaufen“ eine
+            gemeinsame Liste – ab dann siehst du hier, wer was hinzugefügt, geändert oder abgehakt hat.</p>
+        ) : !syncUrl ? (
+          <p className="klein ton">Für den Verlauf braucht die App die Sync-Server-URL (Mehr → Einstellungen).</p>
+        ) : <>
+          {status === "offline" && <p className="klein ton">Verlauf nur online – sobald du wieder verbunden bist, kannst du ihn hier sehen.</p>}
+          {status === "fehler" && (
+            <p className="klein ton">Der Verlauf konnte nicht geladen werden.{" "}
+              <button className="btn leise klein" onClick={() => laden(eintraege.length ? eintraege[eintraege.length - 1].nr : undefined)}>Erneut versuchen</button></p>
+          )}
+          {status === "fertig" && !eintraege.length && <p className="klein ton">Noch nichts passiert.</p>}
+          {gruppen.map(g => (
+            <section key={g.tag} aria-label={g.tag}>
+              <h3 className="verlauf-tag">{g.tag}</h3>
+              <ul className="verlauf-liste">
+                {g.eintraege.map(e => {
+                  const z = verlaufZeile(e);
+                  const [vorher, nachher] = z.was.split("{a}");
+                  return (
+                    <li key={e.nr}>
+                      <span className="verlauf-text">
+                        <b className={z.geraet ? "verlauf-geraet" : ""}>{z.wer}</b>
+                        {z.geraet && <span className="verlauf-marke" title="Gerätename, keine Anmeldung">Gerät</span>}
+                        {" "}{vorher}{nachher !== undefined && <><b>{z.artikel}</b>{nachher}</>}
+                      </span>
+                      <span className="klein ton verlauf-zeit">{verlaufUhrzeit(e.zeit)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+          {status === "laedt" && <p style={{ textAlign: "center" }}><span className="spinner" style={{ display: "inline-block" }} /></p>}
+          {mehr && status === "fertig" && (
+            <button className="btn leise" style={{ width: "100%", marginTop: 8 }}
+              onClick={() => laden(eintraege[eintraege.length - 1].nr)}>Mehr laden</button>
+          )}
+          <p className="klein ton" style={{ marginTop: 12 }}>
+            Der Server hebt die letzten 500 Änderungen der vergangenen 90 Tage auf. Mit „Gerät“ markierte Namen
+            hat das jeweilige Gerät selbst eingetragen (Einstellungen → Gerätename).
+          </p>
+        </>}
+      </div>
     </div>
   );
 }
@@ -2369,6 +2482,8 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
   const backupRef = useRef(null);
   const [syncWert, setSyncWert] = useState(syncUrl);
   const [syncGespeichert, setSyncGespeichert] = useState(false);
+  const [geraet, setGeraet] = useState(ladeGeraetename);
+  const [geraetGespeichert, setGeraetGespeichert] = useState(false);
   const [wert, setWert] = useState(apiKey);
   const [oaWert, setOaWert] = useState(openAiKey);
   const [zeigen, setZeigen] = useState(false);
@@ -2437,6 +2552,18 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
           <button className="btn primaer" onClick={() => { speichernSyncUrl(syncWert.trim()); setSyncGespeichert(true); }}>URL speichern</button>
           {syncGespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
         </div>
+        <h3 style={{ marginTop: 18 }}>Gerätename</h3>
+        <p className="klein ton" style={{ maxWidth: 560 }}>
+          Erscheint im Verlauf geteilter Listen, z. B. „Handy hat Brot abgehakt“. Wird mit jeder Änderung an
+          den Sync-Server geschickt; leer lassen, wenn dort „Jemand“ stehen soll.
+        </p>
+        <div className="zeile" style={{ maxWidth: 560, marginTop: 10 }}>
+          <input value={geraet} placeholder="z. B. Handy" maxLength={40} autoComplete="off" aria-label="Gerätename"
+            onChange={e => { setGeraet(e.target.value); setGeraetGespeichert(false); }} />
+          <button className="btn primaer" style={{ whiteSpace: "nowrap" }}
+            onClick={() => { sichereGeraetename(geraet); setGeraet(bereinigeGeraetename(geraet)); setGeraetGespeichert(true); }}>Speichern</button>
+        </div>
+        {geraetGespeichert && <p className="klein" style={{ color: "var(--gruen)", fontWeight: 600, margin: "6px 0 0" }}>✓ Gespeichert</p>}
       </div>
       <div className="panel">
         <h3>Daten, Backup & Gerätewechsel</h3>

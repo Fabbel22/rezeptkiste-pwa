@@ -116,6 +116,14 @@ gemachte Änderungen werden automatisch nachgereicht. Der Listen-Code ist
 zugleich der Zugriffsschlüssel – nur mit Vertrauten teilen; Listen ohne
 Aktivität werden nach 90 Tagen serverseitig gelöscht.
 
+**Verlauf:** Für geteilte Listen merkt sich der Server, wer wann was hinzugefügt, geändert,
+entfernt oder abgehakt hat (⚙ der Liste → „Verlauf“; letzte 500 Änderungen der vergangenen
+90 Tage, wird mit der Liste gelöscht). Als Urheber steht dort das angemeldete Konto (nur Worker
+mit Konten, per `Authorization: Bearer <Sitzung>`) oder sonst der Gerätename aus den
+Einstellungen – der ist ungeprüft und wird im Verlauf als „Gerät“ markiert. Abruf:
+`GET /api/listen/<id>/historie?limit=50&vor=<nr>` (neueste zuerst; zum Nachladen die `nr` des
+letzten Eintrags als `vor` übergeben).
+
 ### Sync-Server bei Cloudflare
 
 Der Worker in `worker/` bietet dieselbe API wie der Node-Server. Jede gemeinsame Liste ist ein

@@ -8,7 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CORS, MAX_BODY, istAbgelaufen, istGueltigeListeId, listeAendern, neueListe, neueListeId, parseBody,
+  CORS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern, neueListe, neueListeId,
+  parseBody,
 } from "./kern.mjs";
 
 const PORT = process.env.PORT || 8787;
@@ -81,7 +82,8 @@ http.createServer(async (req, res) => {
     if (req.method === "POST" && teile.length === 2) {
       const b = await body(req);
       const id = neueListeId();
-      listen[id] = neueListe(b.artikel);
+      // Der Node-Server kennt keine Konten: Akteur ist nur der (ungeprüfte) Gerätename
+      listen[id] = neueListe(b.artikel, Date.now(), bestimmeAkteur({ geraet: b.geraet }));
       persistieren();
       return json(res, 200, { id, version: 1, artikel: listen[id].artikel });
     }
@@ -95,10 +97,15 @@ http.createServer(async (req, res) => {
       return json(res, 200, { version: liste.version, artikel: liste.artikel });
     }
 
+    // Verlauf der Liste, neueste zuerst
+    if (req.method === "GET" && teile[3] === "historie" && teile.length === 4) {
+      return json(res, 200, historieSeite(liste, { vor: url.searchParams.get("vor"), limit: url.searchParams.get("limit") }));
+    }
+
     // Änderungen (Operationen) anwenden
     if (req.method === "POST" && teile[3] === "ops" && teile.length === 4) {
       const b = await body(req);
-      listen[id] = listeAendern(liste, b.ops);
+      listen[id] = listeAendern(liste, b.ops, Date.now(), bestimmeAkteur({ geraet: b.geraet }));
       persistieren();
       return json(res, 200, { version: listen[id].version, artikel: listen[id].artikel });
     }

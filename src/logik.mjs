@@ -783,3 +783,66 @@ export function sortiereRezepte(rezepte, sort = "neu") {
   }[sort] || ((a, b) => (b.erstellt || 0) - (a.erstellt || 0));
   return [...(rezepte || [])].sort(vergleich);
 }
+
+/* ---------- Verlauf einer geteilten Liste ---------- */
+const FELD_LABEL = { name: "Name", menge: "Menge", einheit: "Einheit", notiz: "Notiz", kategorie: "Kategorie", quellen: "Rezepte" };
+const eintraegeText = (n) => n === 1 ? "1 Eintrag" : (n || 0) + " Einträge";
+
+/** Ein Historien-Eintrag vom Sync-Server als Text: { wer, geraet, was, artikel }.
+    geraet = true heißt: nur ein ungeprüfter Gerätename, kein angemeldetes Konto. */
+export function verlaufZeile(e) {
+  const a = (e && e.akteur) || {};
+  const wer = a.art === "konto" || a.art === "geraet" ? String(a.name || "").trim() || "Jemand" : "Jemand";
+  const artikel = String((e && e.name) || "");
+  let was;
+  switch (e && e.typ) {
+    case "erstellen": was = "hat die Liste geteilt (" + eintraegeText(e.anzahl) + ")"; break;
+    case "ergaenzen": was = e.vorhanden ? "hat {a} ergänzt" : "hat {a} hinzugefügt"; break;
+    case "aendern": was = "hat {a} geändert" + (Array.isArray(e.felder) && e.felder.length
+      ? " (" + e.felder.map(f => FELD_LABEL[f] || f).join(", ") + ")" : ""); break;
+    case "haken": was = e.checked ? "hat {a} abgehakt" : "hat den Haken bei {a} entfernt"; break;
+    case "entfernen": was = "hat {a} entfernt"; break;
+    case "leeren": was = "hat die Liste geleert (" + eintraegeText(e.anzahl) + ")"; break;
+    case "setzen": was = "hat die Liste ersetzt (" + eintraegeText(e.anzahl) + ")"; break;
+    default: was = "hat die Liste geändert";
+  }
+  return { wer, geraet: a.art === "geraet", was, artikel };
+}
+
+const WOCHENTAGE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+const MONATE = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."];
+const tagSchluessel = (d) => d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+
+/** Überschrift für einen Tag (lokale Zeit): „Heute“, „Gestern“ oder „Mo, 14. Dez.“ (mit Jahr, wenn nicht dieses). */
+export function verlaufTag(zeit, jetzt = Date.now()) {
+  const d = new Date(zeit), heute = new Date(jetzt);
+  const gestern = new Date(heute.getFullYear(), heute.getMonth(), heute.getDate() - 1);
+  if (tagSchluessel(d) === tagSchluessel(heute)) return "Heute";
+  if (tagSchluessel(d) === tagSchluessel(gestern)) return "Gestern";
+  return WOCHENTAGE[d.getDay()] + ", " + d.getDate() + ". " + MONATE[d.getMonth()]
+    + (d.getFullYear() !== heute.getFullYear() ? " " + d.getFullYear() : "");
+}
+
+/** Uhrzeit „14:05“ in lokaler Zeit. */
+export function verlaufUhrzeit(zeit) {
+  const d = new Date(zeit);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+/** Einträge (neueste zuerst) nach Tagen gruppieren: [{ tag, eintraege }]. */
+export function verlaufNachTagen(eintraege, jetzt = Date.now()) {
+  const gruppen = [];
+  for (const e of eintraege || []) {
+    const tag = verlaufTag(e.zeit, jetzt);
+    const letzte = gruppen[gruppen.length - 1];
+    if (letzte && letzte.tag === tag) letzte.eintraege.push(e);
+    else gruppen.push({ tag, eintraege: [e] });
+  }
+  return gruppen;
+}
+
+/** Gerätename für den Verlauf: wie der Server ihn bereinigt (ohne Steuerzeichen, max. 40 Zeichen). */
+export function bereinigeGeraetename(name) {
+  return String(name || "").replace(/\s+/g, " ").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, "")
+    .replace(/ +/g, " ").trim().slice(0, 40).trim();
+}
