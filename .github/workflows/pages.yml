@@ -32,10 +32,11 @@ jobs:
       - name: App bauen
         run: npm run build -- --dist
 
-      - name: Eingecheckte index.html ist aktuell
+      - name: Eingecheckte index.html und sw.js sind aktuell
         run: |
-          if ! git diff --quiet -- index.html; then
-            echo "::error file=index.html::index.html passt nicht zu src/. Bitte 'npm run build' ausführen und index.html mit committen."
+          if ! git diff --quiet -- index.html sw.js; then
+            echo "::error::index.html oder sw.js passt nicht zu src/. Bitte 'npm run build' ausführen und beide Dateien mit committen."
+            git diff --stat -- index.html sw.js
             exit 1
           fi
 

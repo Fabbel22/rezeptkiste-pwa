@@ -1,17 +1,34 @@
-/* Rezeptkiste Service Worker – macht die App offline nutzbar */
-const CACHE = "rezeptkiste-v5";
+/* Rezeptkiste Service Worker – macht die App offline nutzbar
+ *
+ * Vorlage: Diese Datei liegt in src/. "npm run build" ersetzt 7761572dad90
+ * durch einen Hash über alle ausgelieferten Dateien und schreibt das Ergebnis
+ * nach sw.js. Ändert sich irgendetwas an der App, ändert sich damit auch sw.js,
+ * der Browser installiert den neuen Service Worker und die App zeigt
+ * "Neue Version verfügbar" an.
+ */
+const CACHE = "rezeptkiste-7761572dad90";
 const DATEIEN = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN)));
-  self.skipWaiting();
+  // cache: "reload" umgeht den HTTP-Cache, sonst landet evtl. die alte index.html im neuen Cache
+  e.waitUntil(
+    caches.open(CACHE).then((c) => c.addAll(DATEIEN.map((d) => new Request(d, { cache: "reload" }))))
+  );
+  // Kein skipWaiting() hier: der neue Service Worker wartet, bis die App
+  // "Neu laden" sendet (oder alle Tabs geschlossen sind).
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches
+      .keys()
+      .then((ks) => Promise.all(ks.filter((k) => k.startsWith("rezeptkiste-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (e) => {
@@ -24,8 +41,10 @@ self.addEventListener("fetch", (e) => {
         treffer ||
         fetch(e.request)
           .then((res) => {
-            const kopie = res.clone();
-            caches.open(CACHE).then((c) => c.put(e.request, kopie));
+            if (res.ok) {
+              const kopie = res.clone();
+              caches.open(CACHE).then((c) => c.put(e.request, kopie));
+            }
             return res;
           })
           .catch(() => caches.match("./index.html"))
