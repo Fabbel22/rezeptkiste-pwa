@@ -544,3 +544,64 @@ export function kategorieAusOpenFoodFacts(antwort) {
   for (const [k, c] of zaehler) if (c > n) { beste = k; n = c; }
   return beste && n / gesamt >= 0.4 ? beste : null;
 }
+
+/* ---------- Startseite: Zufallsauswahl, zuletzt angesehen, Begrüßung ---------- */
+
+/** Alle Schlagwörter eines Rezepts (eigene Kategorien, Kategorie- und Zutaten-Tags). */
+export const alleTagsVon = (r) => [...(r.kategorien || []), ...(r.kategorieTags || []), ...(r.zutatenTags || [])];
+
+/**
+ * Wählt zufällig `anzahl` verschiedene Rezepte aus, die alle gewählten Schlagwörter tragen.
+ * Rezepte aus `ausser` (z. B. der aktuelle Vorschlag) kommen nur dran, wenn sonst zu wenige übrig sind,
+ * damit „Neu würfeln“ wirklich etwas anderes zeigt. `zufall` ist für Tests austauschbar.
+ */
+export function zufallsRezepte(rezepte, { anzahl = 1, tags = [], ausser = [], zufall = Math.random } = {}) {
+  const passend = (rezepte || []).filter((r) => r && r.id && tags.every((t) => alleTagsVon(r).includes(t)));
+  const raus = new Set(ausser);
+  const frisch = passend.filter((r) => !raus.has(r.id));
+  const ziehen = (topf, n) => {
+    const a = [...topf];
+    const k = Math.min(n, a.length);
+    for (let i = 0; i < k; i++) {
+      const j = i + Math.floor(zufall() * (a.length - i));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a.slice(0, k);
+  };
+  const auswahl = ziehen(frisch, anzahl);
+  if (auswahl.length < anzahl) {
+    auswahl.push(...ziehen(passend.filter((r) => raus.has(r.id)), anzahl - auswahl.length));
+  }
+  return auswahl;
+}
+
+/** Die häufigsten Schlagwörter über alle Rezepte, für die Filter-Chips der Startseite. */
+export function haeufigeTags(rezepte, max = 8) {
+  const zaehler = new Map();
+  for (const r of rezepte || []) {
+    for (const t of new Set(alleTagsVon(r))) zaehler.set(t, (zaehler.get(t) || 0) + 1);
+  }
+  return [...zaehler]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "de"))
+    .slice(0, max)
+    .map(([t]) => t);
+}
+
+/** Setzt ein gerade geöffnetes Rezept an den Anfang der Verlaufsliste (ohne Doppelte). */
+export const zuletztMerken = (liste, id, max = 8) =>
+  id ? [id, ...(Array.isArray(liste) ? liste : []).filter((x) => x !== id)].slice(0, max) : liste;
+
+/** Begrüßung und passende Frage zur Tageszeit (Stunde 0–23). */
+export function begruessung(stunde) {
+  if (stunde >= 5 && stunde < 11) return { gruss: "Guten Morgen", frage: "Worauf hast du heute Lust?" };
+  if (stunde >= 11 && stunde < 14) return { gruss: "Mahlzeit", frage: "Was kommt heute Mittag auf den Tisch?" };
+  if (stunde >= 14 && stunde < 18) return { gruss: "Hallo", frage: "Schon eine Idee fürs Abendessen?" };
+  if (stunde >= 18 && stunde < 23) return { gruss: "Guten Abend", frage: "Was kochst du heute Abend?" };
+  return { gruss: "Noch wach?", frage: "Wie wär's mit einer Idee für morgen?" };
+}
+
+/** Die Einkaufsliste für den Schnellzugriff: zuletzt geänderte Liste mit offenen Artikeln. */
+export function aktiveEinkaufsliste(einkauf) {
+  const listen = ((einkauf && einkauf.listen) || []).filter((l) => l.artikel.some((a) => !a.checked));
+  return listen.sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0] || null;
+}
