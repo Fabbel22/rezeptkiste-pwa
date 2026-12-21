@@ -19,14 +19,46 @@ const CSS = `
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 .app{min-height:100vh;background:var(--bg);color:var(--tinte);
   font:16px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding-bottom:56px;}
+.app{--tab-h:64px;}
 .wrap{max-width:880px;margin:0 auto;padding:0 16px;}
-.hdr{position:sticky;top:0;z-index:20;background:var(--gruen);color:#fff;box-shadow:0 2px 10px rgba(35,40,32,.18);}
-.hdr .wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px;}
-.brand{font-family:'Fraunces',serif;font-weight:700;font-size:22px;margin-right:auto;letter-spacing:.3px;}
-.navbtn{background:transparent;border:1px solid rgba(255,255,255,.38);color:#fff;border-radius:999px;
-  padding:7px 13px;font-size:13.5px;cursor:pointer;white-space:nowrap;}
+.hdr{position:sticky;top:0;z-index:20;background:var(--gruen);color:#fff;box-shadow:0 2px 10px rgba(35,40,32,.18);
+  padding-top:env(safe-area-inset-top);}
+.hdr .wrap{display:flex;align-items:center;gap:8px;padding-top:10px;padding-bottom:10px;min-height:56px;}
+.brand{font-family:'Fraunces',serif;font-weight:700;font-size:22px;margin-right:auto;letter-spacing:.3px;
+  display:inline-flex;align-items:center;gap:8px;}
+.tabs{display:flex;align-items:center;gap:6px;}
+.navbtn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid rgba(255,255,255,.38);
+  color:#fff;border-radius:999px;padding:0 14px;min-height:38px;font-size:14px;cursor:pointer;white-space:nowrap;position:relative;}
+.navbtn svg{width:18px;height:18px;flex:none;}
 .navbtn.on{background:#fff;color:var(--gruen2);border-color:#fff;font-weight:600;}
 .navbtn.cta{background:var(--honig);border-color:var(--honig);color:#2B2005;font-weight:700;}
+.navbtn.nurIcon{padding:0 10px;}
+.navbtn .zahl{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;
+  background:var(--honig);color:#2B2005;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;}
+.navbtn.on .zahl{background:var(--gruen);color:#fff;}
+/* Handy: Navigation als Tab-Leiste unten, in Daumenreichweite */
+@media (max-width:719px){
+  .app{padding-bottom:calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));}
+  .hdr .wrap{min-height:52px;padding-top:8px;padding-bottom:8px;}
+  .brand{font-size:21px;}
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(5,1fr);gap:0;
+    background:#fff;border-top:1px solid var(--linie);box-shadow:0 -4px 16px rgba(35,40,32,.08);
+    padding:0 4px env(safe-area-inset-bottom);}
+  .navbtn,.navbtn.nurIcon{flex-direction:column;justify-content:center;gap:3px;height:var(--tab-h);min-height:0;padding:6px 2px 4px;
+    border:none;border-radius:0;background:transparent;color:var(--ton);font-size:11.5px;font-weight:600;}
+  .navbtn svg{width:24px;height:24px;}
+  .navbtn.on{background:transparent;color:var(--gruen2);}
+  .navbtn.on::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--gruen);}
+  .navbtn.cta{background:transparent;color:var(--tinte);}
+  .navbtn.cta svg{width:40px;height:40px;padding:8px;margin:-6px 0 -3px;border-radius:14px;background:var(--honig);color:#2B2005;
+    box-shadow:0 3px 8px rgba(217,154,27,.35);}
+  .navbtn .zahl{position:absolute;top:6px;left:calc(50% + 6px);min-width:18px;height:18px;font-size:11px;padding:0 5px;
+    background:var(--rot);color:#fff;}
+  .navbtn.on .zahl{background:var(--rot);color:#fff;}
+  .navbtn .lang{display:none;}
+  .toast{bottom:calc(var(--tab-h) + 14px + env(safe-area-inset-bottom));}
+}
+@media (min-width:720px){ .navbtn .kurz{display:none;} }
 h1,h2,h3{font-family:'Fraunces',serif;font-weight:600;line-height:1.25;margin:0;}
 h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .ton{color:var(--ton);} .klein{font-size:13.5px;}
@@ -38,22 +70,25 @@ h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
   border:1px solid var(--linie);border-bottom:none;border-radius:7px 7px 0 0;}
 .panel{background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:18px;margin-top:16px;}
 .tag{display:inline-flex;align-items:center;gap:6px;background:#EDF1E4;border:1px solid var(--linie);color:#43503D;
-  border-radius:6px;padding:2px 8px;font-size:11.5px;letter-spacing:.045em;text-transform:uppercase;font-weight:600;}
+  border-radius:999px;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.5;}
 .tag.zutat{background:#FBF3DF;border-color:#EBDDB4;color:#7A5A10;}
 .tag.eigene{background:#E7ECE9;border-color:#CFD9D2;color:#33534A;}
-.tag button{border:none;background:none;color:inherit;cursor:pointer;font-size:13px;padding:0;line-height:1;}
-.chip{border:1px solid var(--linie);background:#fff;color:var(--tinte);border-radius:999px;padding:6px 12px;
-  font-size:13px;cursor:pointer;}
+.tag button{border:none;background:none;color:inherit;cursor:pointer;font-size:17px;padding:0 2px;margin:-4px -6px -4px 0;
+  line-height:1;min-width:26px;min-height:26px;}
+.chip{border:1px solid var(--linie);background:#fff;color:var(--tinte);border-radius:999px;padding:0 14px;min-height:36px;
+  font-size:14px;cursor:pointer;}
 .chip.on{background:var(--gruen);border-color:var(--gruen);color:#fff;font-weight:600;}
-.btn{border:none;border-radius:10px;padding:11px 16px;font-size:15px;font-weight:600;cursor:pointer;
-  background:#E7EBDD;color:var(--tinte);}
+.btn{border:none;border-radius:10px;padding:0 16px;min-height:44px;font-size:15px;font-weight:600;cursor:pointer;
+  background:#E7EBDD;color:var(--tinte);display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+.btn:active:not(:disabled){transform:scale(.98);}
 .btn.primaer{background:var(--gruen);color:#fff;}
 .btn.honig{background:var(--honig);color:#2B2005;}
 .btn.gefahr{background:transparent;color:var(--rot);border:1px solid #E0C4BB;}
-.btn.leise{background:transparent;border:1px solid var(--linie);}
+.btn.leise{background:#fff;border:1px solid var(--linie);}
 .btn:disabled{opacity:.55;cursor:default;}
-input,textarea,select{font:inherit;color:inherit;background:#fff;border:1px solid var(--linie);
-  border-radius:9px;padding:9px 11px;width:100%;}
+input,textarea,select{font:inherit;color:inherit;background:#fff;border:1px solid #CFD6C4;
+  border-radius:10px;padding:9px 12px;width:100%;min-height:44px;}
+input::placeholder,textarea::placeholder{color:#99A08F;}
 textarea{resize:vertical;}
 input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid var(--honig);outline-offset:1px;}
 label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:14px 0 5px;}
@@ -64,7 +99,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .sterne.klein button{font-size:15px;cursor:default;}
 .leer{text-align:center;padding:52px 20px;color:var(--ton);}
 .leer .icon{font-size:40px;margin-bottom:10px;}
-.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--tinte);color:#fff;
+.toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--tinte);color:#fff;
   padding:11px 18px;border-radius:10px;font-size:14px;z-index:80;max-width:90vw;box-shadow:0 6px 20px rgba(0,0,0,.25);}
 .busy{position:fixed;inset:0;background:rgba(35,40,32,.55);z-index:70;display:flex;align-items:center;justify-content:center;}
 .busy .box{background:#fff;border-radius:14px;padding:26px 30px;text-align:center;max-width:320px;}
@@ -74,7 +109,11 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .cook{position:fixed;inset:0;background:var(--gruen2);color:#F4F6EC;z-index:50;display:flex;flex-direction:column;}
 .cook .balken{height:5px;background:rgba(255,255,255,.18);}
 .cook .balken i{display:block;height:100%;background:var(--honig);transition:width .25s ease;}
-.cook .kopf{display:flex;align-items:center;gap:10px;padding:12px 18px;}
+.cook .kopf{display:flex;align-items:center;gap:10px;padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));}
+.cook .kopf strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cook .fuss button:disabled{opacity:.4;}
+.cook .beenden{flex:none;background:transparent;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;
+  padding:0 14px;min-height:40px;font-size:14px;cursor:pointer;white-space:nowrap;}
 .cook .num{font-family:'Fraunces',serif;font-weight:700;font-size:110px;line-height:1;opacity:.16;
   position:absolute;top:14px;right:22px;pointer-events:none;user-select:none;}
 .cook .inhalt{flex:1;overflow:auto;padding:12px 22px 22px;max-width:760px;margin:0 auto;width:100%;position:relative;}
@@ -85,17 +124,33 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .cook ul.mise li{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.14);display:flex;gap:12px;font-size:17px;}
 .cook ul.mise b{min-width:96px;color:#F2CE79;font-variant-numeric:tabular-nums;}
 .portion{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;}
-.portion button{width:32px;height:32px;border-radius:50%;border:none;background:rgba(255,255,255,.16);
+.portion button{width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,.16);
   color:inherit;font-size:18px;cursor:pointer;font-weight:700;}
 .portion span{min-width:74px;text-align:center;font-size:14px;font-weight:600;}
-.shopitem{display:flex;align-items:center;gap:12px;padding:11px 4px;border-bottom:1px solid var(--linie);}
-.shopitem input[type=checkbox]{width:21px;height:21px;accent-color:var(--gruen);flex:none;}
-.shopitem.done{opacity:.45;text-decoration:line-through;}
-.shopitem b{font-variant-numeric:tabular-nums;min-width:88px;font-weight:600;}
-.zutzeile{display:grid;grid-template-columns:78px 88px 1fr 36px;gap:7px;margin-bottom:7px;}
-.schrittzeile{display:grid;grid-template-columns:28px 1fr 36px;gap:8px;margin-bottom:8px;align-items:start;}
+.shopitem{display:flex;align-items:center;gap:12px;padding:8px 4px;min-height:56px;border-bottom:1px solid var(--linie);}
+.shopitem:last-child{border-bottom:none;}
+.haken{appearance:none;-webkit-appearance:none;width:28px;height:28px;min-height:0;padding:0;margin:0;flex:none;cursor:pointer;
+  border:2px solid #B9C2AC;border-radius:8px;background:#fff center/18px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
+.haken:checked{background-color:var(--gruen);border-color:var(--gruen);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");}
+.artikel{cursor:pointer;user-select:none;}
+.artikel .menge{font-variant-numeric:tabular-nums;min-width:76px;font-weight:700;color:var(--gruen2);}
+.artikel .name{flex:1;font-size:17px;line-height:1.35;}
+.artikel.done .menge,.artikel.done .name{color:#9AA290;text-decoration:line-through;text-decoration-thickness:1.5px;}
+.artikel .quelle{display:block;font-size:12.5px;color:var(--ton);text-decoration:none;}
+.fortschritt{height:6px;border-radius:999px;background:#E7EBDD;overflow:hidden;margin:10px 0 4px;}
+.fortschritt i{display:block;height:100%;background:var(--gruen);border-radius:999px;transition:width .25s ease;}
+.aktionen{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;}
+@media (max-width:560px){
+  .aktionen{display:grid;grid-template-columns:1fr 1fr;}
+  .aktionen .gross{grid-column:1/-1;min-height:52px;font-size:16.5px;}
+  .panel{padding:16px 14px;border-radius:14px;}
+  .wrap{padding:0 12px;}
+}
+.zutzeile{display:grid;grid-template-columns:78px 88px 1fr 44px;gap:7px;margin-bottom:7px;}
+.schrittzeile{display:grid;grid-template-columns:28px 1fr 44px;gap:8px;margin-bottom:8px;align-items:start;}
 .schrittzeile .nr{font-family:'Fraunces',serif;font-weight:700;color:var(--ton);padding-top:9px;text-align:right;}
-.xbtn{border:1px solid var(--linie);background:#fff;color:var(--rot);border-radius:9px;cursor:pointer;font-size:16px;}
+.xbtn{border:1px solid var(--linie);background:#fff;color:var(--rot);border-radius:10px;cursor:pointer;font-size:20px;min-height:44px;}
 .tabelle{width:100%;border-collapse:collapse;margin-top:8px;}
 .tabelle td{padding:8px 6px;border-bottom:1px solid var(--linie);vertical-align:top;}
 .tabelle td:first-child{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;width:120px;}
@@ -108,7 +163,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .tabelle.nwt td+td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;width:110px;}
 .tabelle.nwt th{font-size:12px;color:var(--ton);padding:6px;font-weight:700;text-align:right;
   text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--linie);}
-@media (max-width:560px){ .zutzeile{grid-template-columns:64px 70px 1fr 34px;} }
+@media (max-width:560px){ .zutzeile{grid-template-columns:60px 58px 1fr 44px;gap:6px;} .zutzeile input{padding:9px 8px;} }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
 `;
 
@@ -358,6 +413,21 @@ function TagListe({ rezept, entfernbar, onEntfernen }) {
         </span>
       )))}
     </div>
+  );
+}
+
+/* ---------- Icons (Strichzeichnungen, erben die Textfarbe) ---------- */
+const ICONS = {
+  buch: "M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 7.5h8M8 11h5",
+  korb: "M3 9h18l-1.8 10.2a2 2 0 0 1-2 1.8H6.8a2 2 0 0 1-2-1.8zM8 9l3.5-6M16 9l-3.5-6M9 13.5v3.5M15 13.5v3.5",
+  plus: "M12 5v14M5 12h14",
+  import: "M12 3v12M7 10l5 5 5-5M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17",
+  zahnrad: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.4 7.4 0 0 1-1.8 1l-.3 2h-4l-.3-2a7.4 7.4 0 0 1-1.8-1l-1.9.7-2-3.4 1.6-1.2a7.6 7.6 0 0 1 0-3L3 9.3l2-3.4 1.9.7a7.4 7.4 0 0 1 1.8-1l.3-2h4l.3 2a7.4 7.4 0 0 1 1.8 1l1.9-.7 2 3.4-1.6 1.2a7.6 7.6 0 0 1 0 3z",
+};
+function Icon({ name }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"
+      strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={ICONS[name]} /></svg>
   );
 }
 
@@ -676,8 +746,8 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
         </div>
       </div>
 
-      <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
-        <button className="btn honig" onClick={kochen}>▶ Kochmodus starten</button>
+      <div className="aktionen">
+        <button className="btn honig gross" onClick={kochen}>▶ Kochmodus starten</button>
         <button className="btn" onClick={zurEinkaufsliste}>Zur Einkaufsliste</button>
         <button className="btn leise" onClick={teilen}>Teilen</button>
         <button className="btn leise" onClick={bearbeiten}>Bearbeiten</button>
@@ -861,7 +931,7 @@ function KochModus({ rezept, schliessen }) {
           <span>{portionen} Port.</span>
           <button onClick={() => setPortionen(p => p + 1)} aria-label="Mehr Portionen">+</button>
         </span>
-        <button className="navbtn" onClick={schliessen} style={{ borderColor: "rgba(255,255,255,.4)" }}>✕ Beenden</button>
+        <button className="beenden" onClick={schliessen}>✕ Beenden</button>
       </div>
 
       <div className="inhalt">
@@ -1041,70 +1111,86 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, vorauswahl, teilenListe, me
   const offen = artikel.filter(a => !a.checked).length;
   const ausstehend = sync ? (sync.ausstehend || []).length : 0;
 
+  // Im Laden zählt die Liste: ist sie gefüllt, steht sie oben
+  const listePanel = (
+    <div className="panel">
+      <div className="zeile" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
+        <h2>Deine Liste</h2>
+        <span className="klein" style={{ fontWeight: 600 }}>
+          {sync && <span style={{ marginRight: 10, color: verbunden ? "var(--gruen)" : "var(--rot)" }}>
+            <span className="punkt" style={{ background: verbunden ? "var(--gruen)" : "var(--rot)" }} />{verbunden ? "live" : "getrennt"}
+          </span>}
+          {artikel.length > 0 && <span className="ton">{offen ? offen + " offen" : "alles erledigt"}</span>}
+        </span>
+      </div>
+      {artikel.length > 0 && (
+        <div className="fortschritt" role="progressbar" aria-label="Erledigt" aria-valuemin={0}
+          aria-valuemax={artikel.length} aria-valuenow={artikel.length - offen}>
+          <i style={{ width: ((artikel.length - offen) / artikel.length * 100) + "%" }} />
+        </div>
+      )}
+      <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
+        onChange={e => { geteilteListeLaden(e.target.files[0]); e.target.value = ""; }} />
+      {!artikel.length ? (
+        <p className="klein ton">Noch leer. Wähle Rezepte aus und erstelle die Liste – gleiche Zutaten werden automatisch zusammengefasst.</p>
+      ) : (
+        <div style={{ marginTop: 4 }}>
+          {sortiert.map(a => (
+            <label key={a.key} className={"shopitem artikel" + (a.checked ? " done" : "")}>
+              <input type="checkbox" className="haken" checked={a.checked} onChange={() => abhaken(a)} />
+              <span className="menge">{[fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ")}</span>
+              <span className="name">
+                {a.name}
+                {a.quellen && a.quellen.length > 1 && <span className="quelle">aus {a.quellen.length} Rezepten</span>}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="zeile" style={{ marginTop: 12 }}>
+        <input value={neuArtikel} placeholder="Artikel ergänzen …" enterKeyHint="done"
+          onChange={e => setNeuArtikel(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") eigenerArtikel(); }} />
+        <button className="btn primaer" onClick={eigenerArtikel} disabled={!neuArtikel.trim()}
+          style={{ whiteSpace: "nowrap" }} aria-label="Artikel hinzufügen">+ Dazu</button>
+      </div>
+      <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
+        {artikel.length > 0 && <button className="btn" onClick={teilenListe}>Teilen</button>}
+        <button className="btn leise" onClick={() => dateiRef.current && dateiRef.current.click()}>Geteilte Liste laden</button>
+        {artikel.length > 0 && <button className="btn gefahr" onClick={() => mutiere([{ typ: "leeren" }])}>Liste leeren</button>}
+      </div>
+    </div>
+  );
+  const auswahlPanel = (
+    <div className="panel">
+      <h3>{artikel.length ? "Neue Liste aus Rezepten" : "Rezepte auswählen"}</h3>
+      {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an – dann kannst du hier auswählen.</p>}
+      {rezepte.map(r => (
+        <div key={r.id} className="shopitem">
+          <input type="checkbox" className="haken" checked={!!auswahl[r.id]} onChange={() => toggle(r)} id={"ek-" + r.id} />
+          <label htmlFor={"ek-" + r.id} style={{ flex: 1, cursor: "pointer" }}>{r.titel}</label>
+          {!!auswahl[r.id] && (
+            <span className="portion" style={{ background: "#EDF1E4" }}>
+              <button style={hellerKnopf} onClick={() => portionen(r, -1)} aria-label="Weniger Portionen">−</button>
+              <span style={{ color: "var(--tinte)" }}>{auswahl[r.id]} Port.</span>
+              <button style={hellerKnopf} onClick={() => portionen(r, 1)} aria-label="Mehr Portionen">+</button>
+            </span>
+          )}
+        </div>
+      ))}
+      <button className="btn primaer" style={{ marginTop: 14 }}
+        disabled={!Object.keys(auswahl).length} onClick={erstellen}>
+        Einkaufsliste erstellen ({Object.keys(auswahl).length} {Object.keys(auswahl).length === 1 ? "Rezept" : "Rezepte"})
+      </button>
+      {artikel.length > 0 && <p className="klein ton" style={{ marginTop: 8 }}>Hinweis: „Erstellen“ ersetzt die aktuelle Liste oben{sync ? " – auch bei allen Verbundenen" : ""}.</p>}
+    </div>
+  );
+
   return (
     <div style={{ marginTop: 18 }}>
       <h1>Einkaufsliste</h1>
 
-      <div className="panel">
-        <h3>1 · Rezepte auswählen</h3>
-        {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an – dann kannst du hier auswählen.</p>}
-        {rezepte.map(r => (
-          <div key={r.id} className="shopitem" style={{ borderBottom: "1px solid var(--linie)" }}>
-            <input type="checkbox" checked={!!auswahl[r.id]} onChange={() => toggle(r)} id={"ek-" + r.id} />
-            <label htmlFor={"ek-" + r.id} style={{ flex: 1, cursor: "pointer" }}>{r.titel}</label>
-            {!!auswahl[r.id] && (
-              <span className="portion" style={{ background: "#EDF1E4" }}>
-                <button style={hellerKnopf} onClick={() => portionen(r, -1)} aria-label="Weniger Portionen">−</button>
-                <span style={{ color: "var(--tinte)" }}>{auswahl[r.id]} Port.</span>
-                <button style={hellerKnopf} onClick={() => portionen(r, 1)} aria-label="Mehr Portionen">+</button>
-              </span>
-            )}
-          </div>
-        ))}
-        <button className="btn primaer" style={{ marginTop: 14 }}
-          disabled={!Object.keys(auswahl).length} onClick={erstellen}>
-          Einkaufsliste erstellen ({Object.keys(auswahl).length} {Object.keys(auswahl).length === 1 ? "Rezept" : "Rezepte"})
-        </button>
-        {artikel.length > 0 && <p className="klein ton" style={{ marginTop: 8 }}>Hinweis: „Erstellen“ ersetzt die aktuelle Liste unten{sync ? " – auch bei allen Verbundenen" : ""}.</p>}
-      </div>
-
-      <div className="panel">
-        <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-          <h3>
-            2 · Deine Liste {artikel.length > 0 && <span className="klein ton">({offen} offen)</span>}
-            {sync && <span className="klein" style={{ marginLeft: 8, color: verbunden ? "var(--gruen)" : "var(--rot)", fontWeight: 700 }}>● live</span>}
-          </h3>
-          <div className="zeile" style={{ flexWrap: "wrap" }}>
-            {artikel.length > 0 && <button className="btn" onClick={teilenListe}>Teilen</button>}
-            <button className="btn leise" onClick={() => dateiRef.current && dateiRef.current.click()}>Geteilte Liste laden</button>
-            {artikel.length > 0 && <button className="btn gefahr" onClick={() => mutiere([{ typ: "leeren" }])}>Liste leeren</button>}
-          </div>
-        </div>
-        <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
-          onChange={e => { geteilteListeLaden(e.target.files[0]); e.target.value = ""; }} />
-        {!artikel.length ? (
-          <p className="klein ton">Noch leer. Wähle oben Rezepte aus und erstelle die Liste – gleiche Zutaten werden automatisch zusammengefasst.</p>
-        ) : (
-          <div style={{ marginTop: 8 }}>
-            {sortiert.map(a => (
-              <div key={a.key} className={"shopitem" + (a.checked ? " done" : "")}>
-                <input type="checkbox" checked={a.checked} onChange={() => abhaken(a)} id={"art-" + a.key} />
-                <b>{[fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ")}</b>
-                <label htmlFor={"art-" + a.key} style={{ flex: 1, cursor: "pointer" }}>
-                  {a.name}
-                  {a.quellen && a.quellen.length > 1 && <span className="klein ton"> · {a.quellen.length} Rezepte</span>}
-                </label>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="zeile" style={{ marginTop: 14, maxWidth: 420 }}>
-          <input value={neuArtikel} placeholder="Eigenen Artikel ergänzen …"
-            onChange={e => setNeuArtikel(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") eigenerArtikel(); }} />
-          <button className="btn leise" onClick={eigenerArtikel} style={{ whiteSpace: "nowrap" }}>+ Dazu</button>
-        </div>
-      </div>
+      {artikel.length ? <>{listePanel}{auswahlPanel}</> : <>{auswahlPanel}{listePanel}</>}
 
       <div className="panel">
         <h3>Gemeinsam einkaufen (live)</h3>
@@ -1469,20 +1555,24 @@ export default function App() {
 
   const aktuelles = view.id ? rezepte.find(r => r.id === view.id) : null;
 
+  const offenAnzahl = (einkauf.artikel || []).filter(a => !a.checked).length;
+  const navKnopf = (name, aktiv, label, icon, extra = {}) => (
+    <button key={name} className={"navbtn" + (aktiv ? " on" : "") + (extra.cls ? " " + extra.cls : "")}
+      aria-current={aktiv ? "page" : undefined} aria-label={extra.aria} title={extra.aria}
+      onClick={() => setView({ name })}>
+      <Icon name={icon} />
+      {label}
+      {extra.zahl > 0 && <span className="zahl" aria-label={extra.zahl + " offen"}>{extra.zahl}</span>}
+    </button>
+  );
   const nav = () => (
-    <>
-      <button className={"navbtn" + (view.name === "liste" || view.name === "detail" ? " on" : "")}
-        onClick={() => setView({ name: "liste" })}>Rezepte</button>
-      <button className={"navbtn" + (view.name === "einkauf" ? " on" : "")}
-        onClick={() => setView({ name: "einkauf" })}>
-        Einkauf{(einkauf.artikel || []).filter(a => !a.checked).length > 0 ? " · " + einkauf.artikel.filter(a => !a.checked).length : ""}
-      </button>
-      <button className={"navbtn" + (view.name === "import" ? " on" : "")}
-        onClick={() => setView({ name: "import" })}>Import</button>
-      <button className="navbtn cta" onClick={() => setView({ name: "neu" })}>+ Rezept</button>
-      <button className={"navbtn" + (view.name === "einstellungen" ? " on" : "")} aria-label="Einstellungen"
-        title="Einstellungen" onClick={() => setView({ name: "einstellungen" })}>⚙</button>
-    </>
+    <nav className="tabs" aria-label="Hauptnavigation">
+      {navKnopf("liste", view.name === "liste" || view.name === "detail", "Rezepte", "buch")}
+      {navKnopf("einkauf", view.name === "einkauf", "Einkauf", "korb", { zahl: offenAnzahl })}
+      {navKnopf("neu", view.name === "neu", <><span className="kurz">Neu</span><span className="lang">Rezept</span></>, "plus", { cls: "cta", aria: "Neues Rezept" })}
+      {navKnopf("import", view.name === "import" || view.name === "importVorschau", "Import", "import")}
+      {navKnopf("einstellungen", view.name === "einstellungen", <span className="kurz">Mehr</span>, "zahnrad", { cls: "nurIcon", aria: "Einstellungen" })}
+    </nav>
   );
 
   return (
@@ -1490,7 +1580,7 @@ export default function App() {
       <style>{CSS}</style>
       <header className="hdr">
         <div className="wrap">
-          <span className="brand">🥕 Rezeptkiste</span>
+          <span className="brand"><span aria-hidden="true">🥕</span>Rezeptkiste</span>
           {nav()}
         </div>
       </header>

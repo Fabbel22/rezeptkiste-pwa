@@ -109,7 +109,7 @@ reicht für rund 100 Stunden offene Liste auf einem Gerät pro Tag). Einmalig ei
    npx wrangler deploy
    ```
    Beim ersten Deploy fragt Wrangler nach einer kostenlosen `workers.dev`-Subdomain.
-   Am Ende steht die Adresse, z. B. `https://rezeptkiste-sync.<name>.workers.dev`.
+   Am Ende steht die Adresse, z. B. `https://rezeptkiste-pwa.<name>.workers.dev`.
 3. Diese Adresse in der App unter ⚙ Einstellungen als Sync-Server-URL eintragen.
 
 Updates: nach Änderungen an `worker/` oder `server/kern.mjs` erneut `npx wrangler deploy`.
