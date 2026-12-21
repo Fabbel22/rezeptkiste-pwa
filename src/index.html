@@ -5,14 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rezeptkiste</title>
 <meta name="description" content="Rezepte speichern, kochen, einkaufen – offline nutzbar">
-<meta name="theme-color" content="#3D5A3E">
+<meta name="theme-color" content="#FFFFFF">
 <script>
 // Gewähltes Farbschema sofort setzen, bevor die App startet (sonst blitzt kurz das falsche auf)
 try {
   var t = localStorage.getItem("rezeptkiste-theme");
   if (t === "hell" || t === "dunkel") document.documentElement.setAttribute("data-theme", t);
   var dunkel = t === "dunkel" || (t !== "hell" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
-  if (dunkel) document.querySelector('meta[name="theme-color"]').setAttribute("content", "#1F2D20");
+  var kopf = JSON.parse(localStorage.getItem("rezeptkiste-farben-kopf") || "null");
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (kopf) meta.setAttribute("content", dunkel ? kopf.dunkel : kopf.hell);
+  else if (dunkel) meta.setAttribute("content", "#1D221B");
+  // Eigene Hauptfarbe / eigene Farben (in der App unter Einstellungen → Darstellung gewählt)
+  var farben = localStorage.getItem("rezeptkiste-farben-css");
+  if (farben) {
+    var st = document.createElement("style");
+    st.id = "rezeptkiste-farben";
+    st.textContent = farben + "body{background:var(--bg);}";
+    document.head.appendChild(st);
+  }
 } catch (e) {}
 </script>
 <style>
@@ -25,7 +36,7 @@ html[data-theme="dunkel"] body{background:#141813;}
 <link rel="apple-touch-icon" href="./icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Rezeptkiste">
 </head>
 <body>

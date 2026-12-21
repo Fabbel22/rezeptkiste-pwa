@@ -932,3 +932,172 @@ export function bereinigeGeraetename(name) {
   return String(name || "").replace(/\s+/g, " ").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, "")
     .replace(/ +/g, " ").trim().slice(0, 40).trim();
 }
+
+/* ---------- Farben: eine Hauptfarbe für alles, einzelne Farben überschreibbar ---------- */
+
+/** Standardfarben (müssen zu :root und DUNKEL in app.jsx passen). */
+export const STANDARD_FARBEN = {
+  hell: {
+    "--bg": "#F3F5EE", "--karte": "#FFFFFF", "--tinte": "#232820", "--ton": "#6C7463",
+    "--gruen": "#3D5A3E", "--gruen2": "#2E462F", "--gruen-tief": "#2E462F", "--honig": "#D99A1B", "--linie": "#DEE3D4", "--rot": "#A8442E",
+    "--feld": "#FFFFFF", "--feldrand": "#CFD6C4", "--knopf": "#E7EBDD", "--gedimmt": "#9AA290", "--stern-aus": "#C9CFBD", "--haken-rand": "#B9C2AC",
+    "--erledigt": "#F1F3EC", "--rot-rand": "#E0C4BB", "--kopf": "#3D5A3E", "--koch": "#2E462F", "--wuerfel": "#3D5A3E", "--kopf-text": "#FFFFFF",
+    "--tag-bg": "#EDF1E4", "--tag-text": "#43503D", "--zutat-bg": "#FBF3DF", "--zutat-rand": "#EBDDB4", "--zutat-text": "#7A5A10",
+    "--eigene-bg": "#E7ECE9", "--eigene-rand": "#CFD9D2", "--eigene-text": "#33534A",
+  },
+  dunkel: {
+    "--bg": "#141813", "--karte": "#1D221B", "--tinte": "#E4E9DB", "--ton": "#A0A994",
+    "--gruen": "#4A774C", "--gruen2": "#A9CFA3", "--gruen-tief": "#2E462F", "--honig": "#E0A83A", "--linie": "#2F372C", "--rot": "#D0664D",
+    "--feld": "#232920", "--feldrand": "#3A4436", "--knopf": "#2A3127", "--gedimmt": "#6F7867", "--stern-aus": "#454E41", "--haken-rand": "#5A6553",
+    "--erledigt": "#181D17", "--rot-rand": "#5A3329", "--kopf": "#1F2D20", "--koch": "#16241A", "--wuerfel": "#2F4A31", "--kopf-text": "#E9EFE1",
+    "--tag-bg": "#263024", "--tag-text": "#C3D2B9", "--zutat-bg": "#33291A", "--zutat-rand": "#4D3E20", "--zutat-text": "#E6C67E",
+    "--eigene-bg": "#1F2C29", "--eigene-rand": "#34463F", "--eigene-text": "#A9CBBE",
+  },
+};
+export const STANDARD_HAUPTFARBE = "#3D5A3E";
+
+/** Farben aus der Hauptfarbe: diese bekommen Farbton UND Sättigung der Hauptfarbe. */
+const HAUPT_FAMILIE = ["--gruen", "--gruen2", "--gruen-tief", "--kopf", "--koch", "--wuerfel"];
+/** Leicht getönte Grautöne: diese bekommen den Farbton der Hauptfarbe, behalten aber ihre zarte Sättigung (bei Grau werden sie neutral). */
+const NEUTRAL_FAMILIE = ["--bg", "--tinte", "--ton", "--linie", "--feldrand", "--knopf", "--gedimmt", "--stern-aus",
+  "--haken-rand", "--erledigt", "--tag-bg", "--tag-text", "--feld", "--karte"];
+
+/** Farben, die man einzeln anpassen kann (Schlüssel = CSS-Variable). */
+export const EINZELFARBEN = [
+  ["--kopf", "Kopfleiste (sonst hell)"],
+  ["--wuerfel", "„Was koche ich heute?“"],
+  ["--gruen", "Knöpfe & Auswahl"],
+  ["--honig", "Akzent (Hinweise, Zähler)"],
+  ["--bg", "Hintergrund"],
+  ["--karte", "Karten & Flächen"],
+  ["--rot", "Löschen & Warnungen"],
+];
+
+/** Vorschläge für die Hauptfarbe. */
+export const FARB_VORSCHLAEGE = [
+  ["#3D5A3E", "Salbei (Standard)"], ["#2F5D7C", "Blau"], ["#1F6B68", "Petrol"], ["#7A2E3B", "Bordeaux"],
+  ["#5B4485", "Lila"], ["#A0522D", "Terrakotta"], ["#8A6A12", "Senf"], ["#4A4F55", "Schiefer"],
+];
+
+const HEX = /^#[0-9a-f]{6}$/i;
+/** "#abc" / "#AABBCC" -> "#aabbcc" oder null. */
+export function normalisiereHex(wert) {
+  let s = String(wert || "").trim();
+  if (/^#[0-9a-f]{3}$/i.test(s)) s = "#" + s.slice(1).split("").map(c => c + c).join("");
+  return HEX.test(s) ? s.toLowerCase() : null;
+}
+function hexZuRgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function rgbZuHex(r, g, b) { return "#" + [r, g, b].map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join(""); }
+export function hexZuHsl(hex) {
+  const [r, g, b] = hexZuRgb(hex).map(v => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min, s = l > .5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+export function hslZuHex(h, s, l) {
+  h = ((h % 360) + 360) % 360; s = Math.min(1, Math.max(0, s)); l = Math.min(1, Math.max(0, l));
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return rgbZuHex(f(0) * 255, f(8) * 255, f(4) * 255);
+}
+/** Relative Helligkeit nach WCAG. */
+function luminanz(hex) {
+  return hexZuRgb(hex).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; })
+    .reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+}
+/** Kontrastverhältnis zweier Farben (1 bis 21). */
+export function kontrast(a, b) {
+  const [x, y] = [luminanz(a), luminanz(b)].sort((p, q) => q - p);
+  return (x + .05) / (y + .05);
+}
+/** Farbe so lange abdunkeln bzw. aufhellen (je nach Grund), bis sie auf `grund` den Kontrast `min` erreicht. */
+export function lesbarAuf(hex, grund, min = 4.5) {
+  const [h, s, l0] = hexZuHsl(hex);
+  const richtung = luminanz(grund) > .5 ? -1 : 1;
+  let l = l0, f = hex;
+  while (kontrast(f, grund) < min && l > 0 && l < 1) { l += richtung * .01; f = hslZuHex(h, s, l); }
+  return f;
+}
+/** Gut lesbare Textfarbe (weiß oder dunkel) auf einem Hintergrund. */
+export function textAuf(hex, dunkel = "#1B1F18") {
+  return kontrast(hex, "#ffffff") >= kontrast(hex, dunkel) ? "#FFFFFF" : dunkel;
+}
+
+/** Gespeicherte Farbwahl bereinigen: { haupt, einzeln: { hell: {var: hex}, dunkel: {…} } }. */
+export function normalisiereFarbwahl(w) {
+  const haupt = normalisiereHex(w && w.haupt) || STANDARD_HAUPTFARBE.toLowerCase();
+  const einzeln = { hell: {}, dunkel: {} };
+  for (const modus of ["hell", "dunkel"]) {
+    const quelle = (w && w.einzeln && w.einzeln[modus]) || {};
+    for (const [v] of EINZELFARBEN) { const h = normalisiereHex(quelle[v]); if (h) einzeln[modus][v] = h; }
+  }
+  return { haupt, einzeln };
+}
+/** true, wenn nichts von den Standardfarben abweicht. */
+export function istStandardFarbwahl(w) {
+  const f = normalisiereFarbwahl(w);
+  return f.haupt === STANDARD_HAUPTFARBE.toLowerCase()
+    && !Object.keys(f.einzeln.hell).length && !Object.keys(f.einzeln.dunkel).length;
+}
+
+/**
+ * Alle Farben für einen Modus ("hell"/"dunkel") aus der Farbwahl berechnen.
+ * Die Helligkeit bleibt die der Standardfarben, damit Text überall lesbar bleibt;
+ * Farbton und Sättigung kommen aus der Hauptfarbe. Ist die Hauptfarbe selbst gut
+ * lesbar (hell: Helligkeit 18–42 %), wird sie im hellen Modus genau so verwendet.
+ */
+export function farbPalette(wahl, modus = "hell") {
+  const { haupt, einzeln } = normalisiereFarbwahl(wahl);
+  const basis = STANDARD_FARBEN[modus === "dunkel" ? "dunkel" : "hell"];
+  const [h0, s0, l0] = hexZuHsl(STANDARD_HAUPTFARBE);
+  const [h, s, l] = hexZuHsl(haupt);
+  const k = s / s0;                                       // Sättigung relativ zum Standard-Grün
+  const dl = modus === "dunkel" ? 0 : Math.min(.42, Math.max(.18, l)) - l0;
+  const p = { ...basis };
+  if (haupt !== STANDARD_HAUPTFARBE.toLowerCase()) {
+    for (const v of HAUPT_FAMILIE) {
+      const [hv, sv, lv] = hexZuHsl(basis[v]);
+      p[v] = hslZuHex(h + (hv - h0), Math.min(sv * k, .78), lv + dl);
+    }
+    if (modus !== "dunkel") {
+      // Kopf, Knöpfe und Würfel: genau die Hauptfarbe, notfalls so weit abgedunkelt, dass weiße Schrift lesbar ist
+      p["--gruen"] = p["--kopf"] = p["--wuerfel"] = lesbarAuf(hslZuHex(h, Math.min(s, .78), l0 + dl), "#ffffff", 4.5);
+      p["--gruen2"] = p["--gruen-tief"] = p["--koch"] = lesbarAuf(p["--gruen2"], "#ffffff", 7);
+    } else {
+      p["--gruen2"] = lesbarAuf(p["--gruen2"], basis["--karte"], 7);   // Schrift/Links auf dunklem Grund
+    }
+    for (const v of NEUTRAL_FAMILIE) {
+      const [, sv, lv] = hexZuHsl(basis[v]);
+      if (sv === 0) continue;                             // Weiß bleibt weiß
+      p[v] = hslZuHex(h, sv * Math.min(1, k), lv);
+    }
+  }
+  Object.assign(p, einzeln[modus === "dunkel" ? "dunkel" : "hell"]);
+  p["--kopf-text"] = modus === "dunkel" && !einzeln.dunkel["--kopf"] ? basis["--kopf-text"] : textAuf(p["--kopf"]);
+  // Die Kopfleiste ist normalerweise hell und durchscheinend; nur eine eigene Kopffarbe macht sie farbig
+  const eigenerKopf = einzeln[modus === "dunkel" ? "dunkel" : "hell"]["--kopf"];
+  if (eigenerKopf) { p["--kopf-bg"] = eigenerKopf; p["--kopf-fg"] = textAuf(eigenerKopf); }
+  p["--auf-gruen"] = textAuf(p["--gruen"]);
+  return p;
+}
+
+/** Farbe der Browser-/Statusleiste: eigene Kopffarbe, sonst die Kartenfarbe (Kopf ist hell). */
+export function statusleistenFarbe(wahl, modus = "hell") {
+  const p = farbPalette(wahl, modus);
+  return p["--kopf-bg"] || p["--karte"];
+}
+
+/**
+ * CSS, das die Standardfarben ersetzt (leer, wenn alles Standard ist).
+ * Die Selektoren sind spezifischer als die in app.jsx, damit sie immer gewinnen.
+ */
+export function farbCss(wahl) {
+  if (istStandardFarbwahl(wahl)) return "";
+  const block = p => Object.entries(p).map(([k, v]) => `${k}:${v};`).join("");
+  const hell = block(farbPalette(wahl, "hell")), dunkel = block(farbPalette(wahl, "dunkel"));
+  return `:root:root{${hell}}`
+    + `:root:root[data-theme="dunkel"]{${dunkel}}`
+    + `@media (prefers-color-scheme:dark){:root:root:not([data-theme="hell"]){${dunkel}}}`;
+}
