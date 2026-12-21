@@ -54,12 +54,24 @@ Erkannt wird u.a. dieses Format (Mengen als Attribute, Schritte mit Titel):
     <schritt nr="1" titel="Gnocchi kochen">Gnocchi garen …</schritt>
   </zubereitung>
   <notizen>Optionaler Tipp …</notizen>
+  <!-- optional: -->
+  <schlagwoerter>
+    <kategorien><schlagwort>vegetarisch</schlagwort></kategorien>
+    <hauptzutaten><schlagwort>Gnocchi</schlagwort></hauptzutaten>
+  </schlagwoerter>
+  <naehrwerte hinweis="geschätzt">
+    <naehrwert bezeichnung="Energie" pro_portion="780" einheit="kcal"/>
+    <naehrwert bezeichnung="Eiweiß" pro_portion="28" einheit="g"/>
+  </naehrwerte>
 </rezept>
 ```
 
 Alternativ funktionieren auch Kind-Elemente (`<menge>`, `<einheit>`, `<name>`)
 sowie englische Tags (`recipe/ingredient/step` mit `amount/unit`). Notizen
-werden als letzter Schritt übernommen. Passt eine Datei in keins der Muster
+werden als letzter Schritt übernommen. Schlagwörter (auch `categories/category`,
+`keywords/keyword`) und Nährwerte pro Portion (auch `nutrition/nutrient` mit
+`name`/`value`) sind optional. Sind sie dabei, werden beim Speichern keine
+KI-Schlagwörter erzeugt, und die Nährwerte stehen auch offline im Rezept. Passt eine Datei in keins der Muster
 und ein API-Key ist hinterlegt, springt online der KI-Import ein.
 
 ## Teilen

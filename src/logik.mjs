@@ -204,7 +204,29 @@ export function normalisiereImport(j) {
   if (!r.zutaten.length) r.zutaten = [leereZutat()];
   r.schritte = textListe(j.schritte).map((s) => s.trim()).filter(Boolean);
   if (!r.schritte.length) r.schritte = [""];
+  // Schlagwörter & Nährwerte, falls die Quelle sie mitliefert (z.B. XML-Import)
+  const tags = (a) => [...new Set(textListe(a).map((t) => t.trim()).filter(Boolean))];
+  r.zutatenTags = tags(j.zutatenTags);
+  r.kategorieTags = tags(j.kategorieTags);
+  if (istObjekt(j.naehrwerte) && istObjekt(j.naehrwerte.proPortion)) r.naehrwerte = j.naehrwerte;
   return r;
+}
+
+// Nährwert-Bezeichnung (z.B. "davon gesättigt") auf den internen Schlüssel abbilden.
+// Reihenfolge ist wichtig: "gesättigte Fettsäuren" enthält "fett", "Kohlenhydrate davon Zucker"
+// enthält "kohlenhydrat" – die spezielleren Begriffe also zuerst prüfen.
+export function nwSchluessel(bez) {
+  const s = String(bez || "").toLowerCase();
+  if (/\bkj\b/.test(s) && !s.includes("kcal")) return ""; // Kilojoule nicht als kcal übernehmen
+  if (s.includes("brennwert") || s.includes("energie") || s.includes("kcal") || s.includes("kalor") || s.includes("energy")) return "kcal";
+  if (s.includes("gesätt") || s.includes("gesaett") || s.includes("saturat")) return "gesaettigt";
+  if (s.includes("zucker") || s.includes("sugar")) return "zucker";
+  if (s.includes("kohlenhydrat") || s.includes("carb")) return "kohlenhydrate";
+  if (s.includes("eiweiß") || s.includes("eiweiss") || s.includes("protein")) return "eiweiss";
+  if (s.includes("ballaststoff") || s.includes("faser") || s.includes("fiber") || s.includes("fibre")) return "ballaststoffe";
+  if (s.includes("fett") || s.includes("fat")) return "fett";
+  if (s.includes("salz") || s.includes("salt") || s.includes("natrium")) return "salz";
+  return "";
 }
 
 // XML-Rezept lokal einlesen (ohne API). Gibt null zurück, wenn nichts erkannt wird.
@@ -255,8 +277,38 @@ export function parseXmlLokal(text, Parser = globalThis.DOMParser) {
     if (notizen) schritte.push("Notiz: " + notizen);
 
     const portionen = pick(["yield", "servings", "portionen", "portions"]);
+
+    // Schlagwörter (optional): Kategorien -> kategorieTags, Hauptzutaten -> zutatenTags
+    const liste = (sel) => [...doc.querySelectorAll(sel)].map(txt).filter(Boolean);
+    const kategorieTags = [
+      ...liste("schlagwoerter kategorien schlagwort"),
+      ...liste("categories category"),
+      ...liste("keywords keyword"),
+    ];
+    const zutatenTags = liste("schlagwoerter hauptzutaten schlagwort");
+
+    // Nährwerte (optional): <naehrwert bezeichnung="…" pro_portion="…" einheit="…"/>
+    let naehrwerte = null;
+    const nwEls = [...doc.querySelectorAll("naehrwerte naehrwert, nutrition nutrient")];
+    if (nwEls.length) {
+      const proPortion = {};
+      for (const el of nwEls) {
+        const bez = attr(el, "bezeichnung") || attr(el, "name") || txt(el.querySelector("bezeichnung, name"));
+        const k = nwSchluessel(bez);
+        if (!k) continue;
+        const wertEl = el.querySelector("pro_portion, wert, value");
+        const zahl = parseNum(attr(el, "pro_portion") || attr(el, "proPortion") || attr(el, "wert")
+          || attr(el, "value") || txt(wertEl) || eigenerText(el));
+        if (zahl !== null) proPortion[k] = zahl;
+      }
+      if (Object.keys(proPortion).length) {
+        const huelle = doc.querySelector("naehrwerte, nutrition");
+        naehrwerte = { proPortion, pro100g: null, hinweis: attr(huelle, "hinweis"), stand: Date.now(), quelle: "import" };
+      }
+    }
+
     if (!titel && !zutaten.length) return null;
-    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte });
+    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte });
   } catch (e) { return null; }
 }
 

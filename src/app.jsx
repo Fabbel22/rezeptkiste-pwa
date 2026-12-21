@@ -1080,7 +1080,7 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
 
       <div className="zeile" style={{ marginTop: 24, flexWrap: "wrap" }}>
         <button className="btn primaer" disabled={titelFehlt} onClick={() => speichern(r)}>
-          Speichern{modus !== "bearbeiten" ? " & Tags generieren" : ""}
+          Speichern{modus !== "bearbeiten" && !(r.zutatenTags || []).length && !(r.kategorieTags || []).length ? " & Tags generieren" : ""}
         </button>
         <button className="btn leise" onClick={abbrechen}>Abbrechen</button>
         {titelFehlt && <span className="klein ton">Gib dem Rezept noch einen Titel.</span>}
@@ -1229,10 +1229,12 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
             {nw ? "Neu berechnen (KI)" : "Berechnen (KI)"}
           </button>
         </div>
-        {!online ? (
-          <p className="klein ton">Die Nährwerttabelle ist nur online verfügbar.</p>
-        ) : !nw ? (
-          <p className="klein ton">Noch keine Nährwerte berechnet – ein Klick schätzt sie per KI aus den Zutaten.</p>
+        {!nw ? (
+          <p className="klein ton">
+            {online
+              ? "Noch keine Nährwerte hinterlegt – ein Klick schätzt sie per KI aus den Zutaten."
+              : "Noch keine Nährwerte hinterlegt. Die KI-Schätzung braucht eine Internetverbindung."}
+          </p>
         ) : (
           <>
             <table className="tabelle nwt">
@@ -1251,7 +1253,9 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
             </table>
             {nw.hinweis && <p className="klein ton" style={{ marginTop: 8 }}>{nw.hinweis}</p>}
             <p className="klein ton" style={{ marginTop: 8 }}>
-              KI-Schätzung auf Basis der Zutaten (Portion = 1 von {basisP} im Originalrezept) · Stand: {new Date(nw.stand).toLocaleDateString("de-DE")}
+              {nw.quelle === "import"
+                ? "Aus dem Import übernommen (pro Portion)"
+                : `KI-Schätzung auf Basis der Zutaten (Portion = 1 von ${basisP} im Originalrezept)`} · Stand: {new Date(nw.stand).toLocaleDateString("de-DE")}
             </p>
           </>
         )}
@@ -2264,7 +2268,9 @@ export default function App() {
     if (!rezept.schritte.length) { zeigeToast("Trag mindestens einen Zubereitungsschritt ein."); return; }
     let hinweis = "Rezept gespeichert.";
     if (modus !== "bearbeiten") {
-      if (online && apiKey) {
+      if (rezept.zutatenTags.length || rezept.kategorieTags.length) {
+        // Schlagwörter kamen schon mit dem Import – nicht per KI überschreiben
+      } else if (online && apiKey) {
         setBusy("Schlagwörter werden generiert …");
         try {
           const t = await generiereTags(rezept);
