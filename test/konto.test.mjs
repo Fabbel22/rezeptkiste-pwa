@@ -2,47 +2,14 @@
 // Wiederherstellungscodes, Passkeys, Drosselung und CORS. D1 wird durch node:sqlite ersetzt.
 import { test, describe, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
+import { d1, ladeMigration } from "./d1-attrappe.mjs";
 import { bearbeiteAnfrage } from "../worker/app.mjs";
 import {
   bearbeiteKonto, normalisiereCode, neuerCode, CHALLENGE_MS, EINLADUNG_MS, SITZUNG_MS, DROSSEL_MAX,
 } from "../worker/konto.mjs";
 
-const MIGRATION = await readFile(new URL("../worker/migrations/0001_konten.sql", import.meta.url), "utf8");
-
-/** Minimaler D1-Ersatz: prepare().bind().first()/all()/run() und batch() (als Transaktion). */
-function d1(sqlite) {
-  const umwandeln = (zeile) => (zeile ? { ...zeile } : null);
-  class Stmt {
-    constructor(sql, werte = []) { this.sql = sql; this.werte = werte; }
-    bind(...werte) { return new Stmt(this.sql, werte); }
-    async first(spalte) {
-      const z = umwandeln(sqlite.prepare(this.sql).get(...this.werte));
-      return spalte && z ? z[spalte] : z;
-    }
-    async all() { return { success: true, results: sqlite.prepare(this.sql).all(...this.werte).map(umwandeln), meta: {} }; }
-    async run() {
-      const r = sqlite.prepare(this.sql).run(...this.werte);
-      return { success: true, meta: { changes: Number(r.changes) } };
-    }
-  }
-  return {
-    prepare: (sql) => new Stmt(sql),
-    async batch(stmts) {
-      sqlite.exec("BEGIN");
-      try {
-        const ergebnisse = [];
-        for (const s of stmts) ergebnisse.push(await s.all());
-        sqlite.exec("COMMIT");
-        return ergebnisse;
-      } catch (e) {
-        sqlite.exec("ROLLBACK");
-        throw e;
-      }
-    },
-  };
-}
+const MIGRATION = await ladeMigration();
 
 const ADMIN_TOKEN = "geheimes-admin-token-fuer-tests";
 const APP = "https://fabbel22.github.io";

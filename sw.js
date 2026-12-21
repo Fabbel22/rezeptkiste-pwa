@@ -1,12 +1,12 @@
 /* Rezeptkiste Service Worker – macht die App offline nutzbar
  *
- * Vorlage: Diese Datei liegt in src/. "npm run build" ersetzt d3a987dd7814
+ * Vorlage: Diese Datei liegt in src/. "npm run build" ersetzt 3926cd0b9ad1
  * durch einen Hash über alle ausgelieferten Dateien und schreibt das Ergebnis
  * nach sw.js. Ändert sich irgendetwas an der App, ändert sich damit auch sw.js,
  * der Browser installiert den neuen Service Worker und die App zeigt
  * "Neue Version verfügbar" an.
  */
-const CACHE = "rezeptkiste-d3a987dd7814";
+const CACHE = "rezeptkiste-3926cd0b9ad1";
 const DATEIEN = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {

@@ -162,6 +162,24 @@ async function angemeldet(db, request, jetzt) {
   return { nutzer, sitzung: { tokenHash: token_hash, id: sitzung_id } };
 }
 
+/**
+ * Für andere Teile des Workers (z. B. die Listen-Historie): Konto zum Bearer-Token der Anfrage,
+ * nur lesend. Liefert { id, anzeigename } oder null – auch ohne DB oder bei einem Fehler.
+ */
+export async function kontoZurAnfrage(request, env, jetzt = Date.now()) {
+  const token = bearerToken(request);
+  if (!token || !env || !env.DB) return null;
+  try {
+    const zeile = await env.DB.prepare(
+      `SELECT n.id, n.anzeigename FROM sitzungen s JOIN nutzer n ON n.id = s.nutzer_id
+        WHERE s.token_hash = ? AND s.laeuft_ab > ? AND n.geloescht_am IS NULL`,
+    ).bind(await sha256(token), jetzt).first();
+    return zeile ? { id: zeile.id, anzeigename: zeile.anzeigename } : null;
+  } catch {
+    return null;
+  }
+}
+
 async function mussAngemeldetSein(db, request, jetzt) {
   const a = await angemeldet(db, request, jetzt);
   if (!a) throw new Fehler(401, "Nicht angemeldet");
