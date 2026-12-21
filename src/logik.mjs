@@ -39,8 +39,77 @@ export const leeresRezept = () => ({
   schritte: [""],
   zutatenTags: [], kategorieTags: [], kategorien: [],
   backform: { typ: "", mass: "" }, naehrwerte: null,
-  bewertung: 0, erstellt: Date.now(),
+  bewertung: 0, erstellt: Date.now(), bild: "",
+  zeiten: { gesamt: null, koch: null, arbeit: null },
 });
+
+/* ---------- Zeitangaben ----------
+   Gespeichert in Minuten: { gesamt, koch, arbeit }, jeweils Zahl oder null.
+   Eingaben wie "20", "20 Minuten", "1 Std. 30 Min.", "1,5 h", "1:30" oder ISO "PT1H30M". */
+export const ZEIT_FELDER = [["arbeit", "Arbeitszeit"], ["koch", "Koch-/Backzeit"], ["gesamt", "Gesamtdauer"]];
+
+export function parseDauer(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+  const t = String(v).trim().toLowerCase();
+  if (!t) return null;
+  const iso = t.match(/^p(?:\d+d)?t?(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:\d+(?:\.\d+)?s)?$/);
+  if (iso && (iso[1] || iso[2])) return Math.round((Number(iso[1] || 0) * 60) + Number(iso[2] || 0)) || null;
+  const uhr = t.match(/^(\d+):(\d{1,2})(?:\s*(?:h|std\.?|stunden?))?$/);
+  if (uhr) return (Number(uhr[1]) * 60 + Number(uhr[2])) || null;
+  const zahl = "(\\d+(?:[.,]\\d+)?|[½¼¾])";
+  const std = t.match(new RegExp(zahl + "\\s*(?:h\\b|std\\.?|stunden?)"));
+  const min = t.match(new RegExp(zahl + "\\s*(?:m\\b|min\\.?|minuten?)"));
+  if (std || min) {
+    // "1 Std. 10": die Zahl nach den Stunden ohne Einheit sind Minuten
+    const rest = std && !min ? t.slice(std.index + std[0].length).match(/^\s*(\d+)\s*$/) : null;
+    const m = (std ? parseNum(std[1]) * 60 : 0) + (min ? parseNum(min[1]) : rest ? Number(rest[1]) : 0);
+    return m > 0 ? Math.round(m) : null;
+  }
+  const nur = parseNum(t);
+  return nur && nur > 0 ? Math.round(nur) : null; // reine Zahl = Minuten
+}
+
+/** 45 -> "45 Min.", 90 -> "1 Std. 30 Min.", 120 -> "2 Std." */
+export function fmtDauer(min) {
+  const m = parseDauer(min);
+  if (!m) return "";
+  const h = Math.floor(m / 60), r = m % 60;
+  if (!h) return r + " Min.";
+  return h + " Std." + (r ? " " + r + " Min." : "");
+}
+
+export function normalisiereZeiten(z) {
+  const x = istObjekt(z) ? z : {};
+  return { gesamt: parseDauer(x.gesamt), koch: parseDauer(x.koch), arbeit: parseDauer(x.arbeit) };
+}
+
+/** Gesamtdauer: angegeben, sonst Arbeits- plus Kochzeit (falls bekannt). */
+export function gesamtDauer(r) {
+  const z = normalisiereZeiten(r && r.zeiten);
+  if (z.gesamt) return z.gesamt;
+  return (z.arbeit || 0) + (z.koch || 0) || null;
+}
+
+/* ---------- Titelbild ----------
+   Das Bild liegt als verkleinertes JPEG (Data-URL) direkt im Rezept, damit es
+   offline da ist und im Backup mitreist. localStorage fasst nur wenige MB,
+   deshalb wird beim Speichern verkleinert und komprimiert (siehe app.jsx). */
+export const BILD_MAX_KANTE = 960;
+export const BILD_MAX_ZEICHEN = 220_000; // ca. 160 KB Bilddaten pro Rezept
+
+/** Nur Data-URLs von Rasterbildern werden übernommen (kein SVG, keine fremden Links). */
+export function istBildDaten(s) {
+  return typeof s === "string" && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s);
+}
+
+/** Zielgröße beim Verkleinern: längste Kante höchstens `max`, nie vergrößern. */
+export function bildMasse(breite, hoehe, max = BILD_MAX_KANTE) {
+  const b = Math.max(1, Math.round(Number(breite) || 1));
+  const h = Math.max(1, Math.round(Number(hoehe) || 1));
+  const f = Math.min(1, max / Math.max(b, h));
+  return { breite: Math.max(1, Math.round(b * f)), hoehe: Math.max(1, Math.round(h * f)) };
+}
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const textListe = (a) => (Array.isArray(a) ? a.filter((x) => x !== null && x !== undefined).map(String) : []);
@@ -72,6 +141,8 @@ export function normalisiereRezept(r) {
   x.naehrwerte = istObjekt(r.naehrwerte) ? r.naehrwerte : null;
   x.bewertung = Number(r.bewertung) || 0;
   x.erstellt = Number(r.erstellt) || Date.now();
+  x.bild = istBildDaten(r.bild) ? r.bild : "";
+  x.zeiten = normalisiereZeiten(r.zeiten);
   return x;
 }
 
@@ -209,6 +280,9 @@ export function normalisiereImport(j) {
   r.zutatenTags = tags(j.zutatenTags);
   r.kategorieTags = tags(j.kategorieTags);
   if (istObjekt(j.naehrwerte) && istObjekt(j.naehrwerte.proPortion)) r.naehrwerte = j.naehrwerte;
+  // Titelbild aus einer geteilten Rezeptdatei
+  if (istBildDaten(j.bild)) r.bild = j.bild;
+  r.zeiten = normalisiereZeiten(j.zeiten);
   return r;
 }
 
@@ -278,6 +352,13 @@ export function parseXmlLokal(text, Parser = globalThis.DOMParser) {
 
     const portionen = pick(["yield", "servings", "portionen", "portions"]);
 
+    // Zeiten (optional). <zubereitungszeit> aus älteren Dateien gilt als Gesamtdauer.
+    const zeiten = {
+      gesamt: pick(["gesamtzeit", "gesamtdauer", "dauer", "totaltime", "totalTime", "total_time", "zubereitungszeit"]),
+      koch: pick(["kochzeit", "backzeit", "cooktime", "cookTime", "cook_time"]),
+      arbeit: pick(["arbeitszeit", "vorbereitungszeit", "preptime", "prepTime", "prep_time"]),
+    };
+
     // Schlagwörter (optional): Kategorien -> kategorieTags, Hauptzutaten -> zutatenTags
     const liste = (sel) => [...doc.querySelectorAll(sel)].map(txt).filter(Boolean);
     const kategorieTags = [
@@ -308,7 +389,7 @@ export function parseXmlLokal(text, Parser = globalThis.DOMParser) {
     }
 
     if (!titel && !zutaten.length) return null;
-    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte });
+    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte, zeiten });
   } catch (e) { return null; }
 }
 
@@ -656,4 +737,49 @@ export function begruessung(stunde) {
 export function aktiveEinkaufsliste(einkauf) {
   const listen = ((einkauf && einkauf.listen) || []).filter((l) => l.artikel.some((a) => !a.checked));
   return listen.sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0] || null;
+}
+
+/* ---------- Einstellungen der Rezeptliste ----------
+   Gelten nur auf diesem Gerät (localStorage), wie die Darstellung der Einkaufslisten. */
+export const REZEPT_SORTIERUNGEN = [
+  ["neu", "Neueste zuerst"],
+  ["alt", "Älteste zuerst"],
+  ["bewertung", "Beste Bewertung"],
+  ["az", "A–Z"],
+  ["za", "Z–A"],
+  ["dauer", "Schnellste zuerst"],
+];
+const SORT_IDS = new Set(REZEPT_SORTIERUNGEN.map(([id]) => id));
+
+export const STANDARD_REZEPTANSICHT = {
+  sort: "neu", ansicht: "kacheln", bilder: true, beschreibung: true, tags: true, zeiten: true,
+};
+
+/** Bereinigt gespeicherte Einstellungen; Unbekanntes fällt auf den Standard zurück. */
+export function normalisiereRezeptAnsicht(e) {
+  const x = istObjekt(e) ? e : {};
+  const bool = (k) => (typeof x[k] === "boolean" ? x[k] : STANDARD_REZEPTANSICHT[k]);
+  return {
+    sort: SORT_IDS.has(x.sort) ? x.sort : STANDARD_REZEPTANSICHT.sort,
+    ansicht: x.ansicht === "liste" ? "liste" : "kacheln",
+    bilder: bool("bilder"),
+    beschreibung: bool("beschreibung"),
+    tags: bool("tags"),
+    zeiten: bool("zeiten"),
+  };
+}
+
+/** Sortiert eine Kopie der Rezepte; bei Gleichstand entscheidet der Titel. */
+export function sortiereRezepte(rezepte, sort = "neu") {
+  const titel = (a, b) => (a.titel || "").localeCompare(b.titel || "", "de");
+  const vergleich = {
+    neu: (a, b) => (b.erstellt || 0) - (a.erstellt || 0) || titel(a, b),
+    alt: (a, b) => (a.erstellt || 0) - (b.erstellt || 0) || titel(a, b),
+    bewertung: (a, b) => (b.bewertung || 0) - (a.bewertung || 0) || titel(a, b),
+    az: titel,
+    za: (a, b) => titel(b, a),
+    // ohne Zeitangabe ans Ende
+    dauer: (a, b) => (gesamtDauer(a) || Infinity) - (gesamtDauer(b) || Infinity) || titel(a, b),
+  }[sort] || ((a, b) => (b.erstellt || 0) - (a.erstellt || 0));
+  return [...(rezepte || [])].sort(vergleich);
 }

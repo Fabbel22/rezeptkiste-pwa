@@ -60,6 +60,9 @@ Erkannt wird u.a. dieses Format (Mengen als Attribute, Schritte mit Titel):
   </zubereitung>
   <notizen>Optionaler Tipp …</notizen>
   <!-- optional: -->
+  <arbeitszeit>10 Minuten</arbeitszeit>
+  <kochzeit>10 Minuten</kochzeit>
+  <gesamtzeit>20 Minuten</gesamtzeit>
   <schlagwoerter>
     <kategorien><schlagwort>vegetarisch</schlagwort></kategorien>
     <hauptzutaten><schlagwort>Gnocchi</schlagwort></hauptzutaten>
@@ -75,7 +78,9 @@ Alternativ funktionieren auch Kind-Elemente (`<menge>`, `<einheit>`, `<name>`)
 sowie englische Tags (`recipe/ingredient/step` mit `amount/unit`). Notizen
 werden als letzter Schritt übernommen. Schlagwörter (auch `categories/category`,
 `keywords/keyword`) und Nährwerte pro Portion (auch `nutrition/nutrient` mit
-`name`/`value`) sind optional. Sind sie dabei, werden beim Speichern keine
+`name`/`value`) sind optional. Zeiten (`<arbeitszeit>`, `<kochzeit>`, `<gesamtzeit>`, auch
+`prepTime`/`cookTime`/`totalTime`) sind ebenfalls optional; Angaben wie „20“, „1 Std. 30 Min.“ oder
+`PT45M` werden erkannt. Das ältere `<zubereitungszeit>` zählt als Gesamtdauer. Sind sie dabei, werden beim Speichern keine
 KI-Schlagwörter erzeugt, und die Nährwerte stehen auch offline im Rezept. Passt eine Datei in keins der Muster
 und ein API-Key ist hinterlegt, springt online der KI-Import ein.
 

@@ -5,7 +5,9 @@ import {
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
-  aktiveEinkaufsliste, alleTagsVon,
+  aktiveEinkaufsliste, alleTagsVon, istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
+  REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
+  ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -89,6 +91,44 @@ h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .karte:hover{transform:translateY(-2px);box-shadow:0 6px 16px var(--schatten);}
 .karte::before{content:"";position:absolute;top:-9px;left:18px;width:46px;height:14px;background:var(--karte);
   border:1px solid var(--linie);border-bottom:none;border-radius:7px 7px 0 0;}
+/* Titelbilder: Kachel, Listenzeile, Detail, Formular */
+.karte.mitbild{padding-top:0;display:flex;flex-direction:column;align-items:stretch;}
+.kartenbild{display:block;width:calc(100% + 32px);margin:0 -16px 12px;aspect-ratio:16/9;object-fit:cover;
+  border-radius:11px 11px 0 0;background:var(--tag-bg);}
+.kartenbild.ohne,.zeilenbild.ohne{display:grid;place-items:center;font-size:34px;opacity:.55;}
+.rezeptzeilen{margin-top:14px;background:var(--karte);border:1px solid var(--linie);border-radius:14px;overflow:hidden;}
+.rezeptzeile{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:none;border-top:1px solid var(--linie);
+  background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:64px;}
+.rezeptzeile:first-child{border-top:none;}
+.rezeptzeile:hover{background:var(--bg);}
+.zeilenbild{flex:none;width:56px;height:56px;border-radius:10px;object-fit:cover;background:var(--tag-bg);}
+.zeilenbild.ohne{font-size:24px;}
+.rtext{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.rtitel{font-family:'Fraunces',serif;font-weight:600;font-size:17px;line-height:1.25;overflow-wrap:anywhere;}
+.rbeschr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rtags{margin-top:4px;}
+.rsterne{flex:none;align-self:flex-start;margin-top:2px;}
+@media (max-width:460px){ .rsterne{display:none;} }
+.titelbild{display:block;width:100%;max-height:340px;aspect-ratio:16/9;object-fit:cover;border-radius:14px;
+  margin-bottom:16px;background:var(--tag-bg);}
+.vorschlagbild{display:block;width:100%;aspect-ratio:16/9;max-height:220px;object-fit:cover;border-radius:10px;margin-bottom:12px;}
+.bildwahl{display:flex;flex-direction:column;gap:10px;align-items:flex-start;}
+.bildvorschau{width:220px;max-width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:10px;border:1px solid var(--linie);}
+.bildvorschau.leer{display:grid;place-items:center;background:var(--tag-bg);color:var(--gedimmt);}
+.bildvorschau.leer svg{width:40px;height:40px;}
+.btn svg{width:18px;height:18px;flex:none;}
+.sortwahl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.kartenmeta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;}
+.dauer{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;color:var(--ton);font-variant-numeric:tabular-nums;}
+.dauer svg{width:15px;height:15px;flex:none;}
+.zeitleiste{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;}
+.zeitleiste div{background:var(--karte);border:1px solid var(--linie);border-radius:10px;padding:6px 12px;min-width:96px;}
+.zeitleiste dt{font-size:12px;color:var(--ton);font-weight:600;}
+.zeitleiste dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;}
+.zeitfelder{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:440px;}
+.zeitfeld{display:flex;flex-direction:column;gap:3px;}
+.zeitfeld span:first-child{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.zeithinweis{font-size:12px;min-height:16px;}
 .panel{background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:18px;margin-top:16px;}
 .tag{display:inline-flex;align-items:center;gap:6px;background:var(--tag-bg);border:1px solid var(--linie);color:var(--tag-text);
   border-radius:999px;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.5;}
@@ -388,10 +428,16 @@ async function ladeAlles() {
   try { localStorage.setItem(P + "version", String(SCHEMA_VERSION)); } catch (e) {}
   return daten;
 }
-async function speichere(key, wert) {
-  try { localStorage.setItem(P + key, JSON.stringify(wert)); }
-  catch (e) { console.error("Speichern fehlgeschlagen:", e); }
+// Gibt false zurück, wenn localStorage voll ist (z. B. wegen vieler Titelbilder)
+function speichere(key, wert) {
+  try { localStorage.setItem(P + key, JSON.stringify(wert)); return true; }
+  catch (e) { console.error("Speichern fehlgeschlagen:", e); return false; }
 }
+function ladeRezeptAnsicht() {
+  try { return normalisiereRezeptAnsicht(JSON.parse(localStorage.getItem(P + "rezeptansicht"))); }
+  catch (e) { return normalisiereRezeptAnsicht(null); }
+}
+function sichereRezeptAnsicht(a) { try { localStorage.setItem(P + "rezeptansicht", JSON.stringify(a)); } catch (e) {} }
 function ladeApiKey() { try { return localStorage.getItem(P + "apikey") || ""; } catch (e) { return ""; } }
 function sichereApiKey(k) { try { localStorage.setItem(P + "apikey", k); } catch (e) {} }
 function ladeOpenAiKey() { try { return localStorage.getItem(P + "openaikey") || ""; } catch (e) { return ""; } }
@@ -532,12 +578,13 @@ async function berechneNaehrwerte(rezept) {
 
 const EXTRAKT_PROMPT =
   "Extrahiere das Rezept aus diesem Dokument. Antworte NUR mit JSON, ohne Markdown, exakt in diesem Format:\n" +
-  '{"titel":"...","beschreibung":"...","portionen":4,"zutaten":[{"menge":250,"einheit":"g","name":"Mehl"}],"schritte":["..."],"backform":{"typ":"","mass":""}}\n' +
+  '{"titel":"...","beschreibung":"...","portionen":4,"zutaten":[{"menge":250,"einheit":"g","name":"Mehl"}],"schritte":["..."],"backform":{"typ":"","mass":""},"zeiten":{"arbeit":15,"koch":30,"gesamt":45}}\n' +
   "Regeln: menge als Zahl mit Punkt als Dezimaltrennzeichen oder null, wenn keine Menge angegeben ist. " +
   'einheit leer lassen bei Stueckzahlen (z.B. 2 Eier -> menge 2, einheit "", name "Eier"). ' +
   "schritte als einzelne, vollstaendige Zubereitungsschritte. " +
   'backform.typ: "rund", "springform", "kasten" oder "blech", falls das Rezept eine Backform nennt, sonst leer; ' +
-  "backform.mass: Durchmesser bzw. Laenge in cm als Zahl (ohne Einheit), sonst leer. Alles auf Deutsch.";
+  "backform.mass: Durchmesser bzw. Laenge in cm als Zahl (ohne Einheit), sonst leer. " +
+  "zeiten in Minuten als Zahl (arbeit = Arbeits-/Vorbereitungszeit, koch = Koch-/Backzeit, gesamt = Gesamtdauer), null wenn nicht genannt. Alles auf Deutsch.";
 
 function dateiZuBase64(file) {
   return new Promise((res, rej) => {
@@ -588,10 +635,44 @@ const holeListe = (url, id) =>
 const sendeOps = (url, id, ops) =>
   syncAnfrage(url, "/api/listen/" + encodeURIComponent(id) + "/ops", { method: "POST", body: JSON.stringify({ ops }) });
 
+/* ---------- Titelbild verkleinern ----------
+   Foto (oft mehrere MB) -> JPEG mit höchstens BILD_MAX_KANTE px an der längsten Kante.
+   Reicht das nicht für BILD_MAX_ZEICHEN, wird stärker komprimiert und weiter verkleinert. */
+function ladeBildElement(file) {
+  return new Promise((ok, fehler) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); fehler(new Error("Bild konnte nicht gelesen werden")); };
+    img.src = url;
+  });
+}
+async function bildVerkleinern(file) {
+  if (!file || !/^image\//.test(file.type || "image/")) throw new Error("Das ist keine Bilddatei");
+  const img = await ladeBildElement(file);
+  let kante = BILD_MAX_KANTE;
+  for (let versuch = 0; versuch < 6; versuch++) {
+    const { breite, hoehe } = bildMasse(img.naturalWidth, img.naturalHeight, kante);
+    const c = document.createElement("canvas");
+    c.width = breite; c.height = hoehe;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; // transparente PNGs bekommen weißen statt schwarzen Hintergrund
+    ctx.fillRect(0, 0, breite, hoehe);
+    ctx.drawImage(img, 0, 0, breite, hoehe);
+    for (const q of [0.78, 0.66, 0.55]) {
+      const daten = c.toDataURL("image/jpeg", q);
+      if (daten.length <= BILD_MAX_ZEICHEN && istBildDaten(daten)) return daten;
+    }
+    kante = Math.round(kante * 0.75);
+  }
+  throw new Error("Bild ließ sich nicht klein genug rechnen");
+}
+
 /* ---------- Teilen & Backup ---------- */
 function rezeptAlsText(r) {
   const kopf = r.titel + "\n" + r.portionen + " Portionen"
-    + (formLabel(r.backform) ? " · " + formLabel(r.backform) : "");
+    + (formLabel(r.backform) ? " · " + formLabel(r.backform) : "")
+    + (zeitTeile(r).length ? "\n" + zeitTeile(r).join(" · ") : "");
   const z = r.zutaten.map(x => "- " + [fmtMenge(x.menge), x.einheit, x.name].filter(Boolean).join(" ")).join("\n");
   const s = r.schritte.map((x, i) => (i + 1) + ". " + x).join("\n");
   return kopf + (r.beschreibung ? "\n" + r.beschreibung : "")
@@ -688,6 +769,9 @@ const ICONS = {
   stift: "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4",
   zurueck: "M15 5l-7 7 7 7",
   import: "M12 3v12M7 10l5 5 5-5M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17",
+  kamera: "M4 8h3l1.6-2.4A1.5 1.5 0 0 1 9.9 5h4.2a1.5 1.5 0 0 1 1.3.6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7",
+  uhr: "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18zM12 7v5l3 2",
+  bild: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 4 4 3-3 6 6M15.5 8.5a1 1 0 1 0 0 .01",
   zahnrad: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.4 7.4 0 0 1-1.8 1l-.3 2h-4l-.3-2a7.4 7.4 0 0 1-1.8-1l-1.9.7-2-3.4 1.6-1.2a7.6 7.6 0 0 1 0-3L3 9.3l2-3.4 1.9.7a7.4 7.4 0 0 1 1.8-1l.3-2h4l.3 2a7.4 7.4 0 0 1 1.8 1l1.9-.7 2 3.4-1.6 1.2a7.6 7.6 0 0 1 0 3z",
 };
 function Icon({ name }) {
@@ -766,6 +850,7 @@ function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurLis
   };
   const meta = (r) => {
     const teile = [r.portionen + (r.portionen === 1 ? " Portion" : " Portionen"), r.zutaten.length + " Zutaten"];
+    if (gesamtDauer(r)) teile.unshift(fmtDauer(gesamtDauer(r)));
     if (r.schritte.length) teile.push(r.schritte.length + (r.schritte.length === 1 ? " Schritt" : " Schritte"));
     return teile;
   };
@@ -802,6 +887,7 @@ function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurLis
           <div className={"vorschlaege" + (einzeln ? "" : " drei")} key={start.wurf}>
             {vorschlaege.map(r => einzeln ? (
               <button key={r.id} className="vorschlag" onClick={() => oeffnen(r.id)}>
+                {r.bild && <img className="vorschlagbild" src={r.bild} alt="" />}
                 <h3>{r.titel}</h3>
                 {r.bewertung > 0 && <div style={{ marginTop: 4 }}><Sterne wert={r.bewertung} klein /></div>}
                 {r.beschreibung && (
@@ -886,12 +972,43 @@ function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurLis
   );
 }
 
+/* ---------- Zeitangaben ---------- */
+/* "Gesamt 45 Min.", "Arbeitszeit 15 Min.", "Koch-/Backzeit 30 Min." – nur was bekannt ist */
+function zeitAngaben(r) {
+  const z = normalisiereZeiten(r.zeiten);
+  const g = gesamtDauer(r);
+  return [["Gesamt", g], ["Arbeitszeit", z.arbeit], ["Koch-/Backzeit", z.koch]]
+    .filter(([, m]) => m).map(([label, m]) => [label, fmtDauer(m)]);
+}
+const zeitTeile = (r) => zeitAngaben(r).map(([label, wert]) => label + " " + wert);
+function Dauer({ rezept }) {
+  const g = gesamtDauer(rezept);
+  return g ? <span className="dauer" title="Gesamtdauer"><Icon name="uhr" />{fmtDauer(g)}</span> : null;
+}
+
 /* ---------- Übersicht ---------- */
-function ListeView({ rezepte, oeffnen, neu, importieren }) {
+/* Titelbild oder, wenn keins da ist, ein ruhiger Platzhalter */
+function RezeptBild({ rezept, className }) {
+  return rezept.bild
+    ? <img className={className} src={rezept.bild} alt="" loading="lazy" decoding="async" />
+    : <span className={className + " ohne"} aria-hidden="true">🍲</span>;
+}
+
+function ListeView({ rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) {
   const [suche, setSuche] = useState("");
-  const [sort, setSort] = useState("neu");
   const [filterAuf, setFilterAuf] = useState(false);
   const [aktiveTags, setAktiveTags] = useState([]);
+  const [menue, setMenue] = useState(false);
+  useEffect(() => {
+    if (!menue) return;
+    const esc = (e) => { if (e.key === "Escape") setMenue(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [menue]);
+  const einstellen = (felder) => setAnsicht({ ...ansicht, ...felder });
+  const alsKachel = ansicht.ansicht !== "liste";
+  // Platzhalter nur, wenn überhaupt Bilder im Spiel sind – sonst bleiben die Karten schlank
+  const mitBildern = ansicht.bilder && rezepte.some(r => r.bild);
 
   const alleTags = useMemo(() => {
     const eigene = new Set(), kat = new Set(), zutat = new Set();
@@ -909,7 +1026,7 @@ function ListeView({ rezepte, oeffnen, neu, importieren }) {
 
   const gefiltert = useMemo(() => {
     const q = suche.trim().toLowerCase();
-    let liste = rezepte.filter(r => {
+    const liste = rezepte.filter(r => {
       if (q) {
         const inTitel = r.titel.toLowerCase().includes(q);
         const inZutat = r.zutaten.some(z => (z.name || "").toLowerCase().includes(q));
@@ -918,11 +1035,8 @@ function ListeView({ rezepte, oeffnen, neu, importieren }) {
       const alle = [...(r.kategorien || []), ...(r.kategorieTags || []), ...(r.zutatenTags || [])];
       return aktiveTags.every(t => alle.includes(t));
     });
-    if (sort === "bewertung") liste = [...liste].sort((a, b) => (b.bewertung || 0) - (a.bewertung || 0));
-    else if (sort === "az") liste = [...liste].sort((a, b) => a.titel.localeCompare(b.titel, "de"));
-    else liste = [...liste].sort((a, b) => (b.erstellt || 0) - (a.erstellt || 0));
-    return liste;
-  }, [rezepte, suche, sort, aktiveTags]);
+    return sortiereRezepte(liste, ansicht.sort);
+  }, [rezepte, suche, ansicht.sort, aktiveTags]);
 
   if (!rezepte.length) {
     return (
@@ -952,21 +1066,32 @@ function ListeView({ rezepte, oeffnen, neu, importieren }) {
     </div>
   );
 
+  // In der Listenansicht weniger Schlagwörter, damit die Zeilen kompakt bleiben
+  const tagsVon = (r) => ({
+    kategorien: (r.kategorien || []).slice(0, alsKachel ? 2 : 1),
+    kategorieTags: (r.kategorieTags || []).slice(0, alsKachel ? 3 : 1),
+    zutatenTags: (r.zutatenTags || []).slice(0, alsKachel ? 3 : 1),
+  });
+  const sortName = (REZEPT_SORTIERUNGEN.find(([id]) => id === ansicht.sort) || REZEPT_SORTIERUNGEN[0])[1];
+
   return (
     <div>
-      <div className="zeile" style={{ marginTop: 18, flexWrap: "wrap" }}>
-        <input placeholder="Suchen: Titel oder Zutat …" value={suche}
-          onChange={e => setSuche(e.target.value)} style={{ flex: "2 1 220px" }} />
-        <select value={sort} onChange={e => setSort(e.target.value)} style={{ flex: "1 1 130px" }}>
-          <option value="neu">Neueste zuerst</option>
-          <option value="bewertung">Beste Bewertung</option>
-          <option value="az">A–Z</option>
-        </select>
+      <div className="zeile" style={{ marginTop: 18 }}>
+        <input placeholder="Suchen: Titel oder Zutat …" value={suche} aria-label="Rezepte durchsuchen"
+          onChange={e => setSuche(e.target.value)} style={{ flex: "1 1 auto", minWidth: 0 }} />
         <button className={"btn leise" + (aktiveTags.length ? " honig" : "")}
           style={aktiveTags.length ? { background: "var(--honig)", border: "none" } : {}}
           onClick={() => setFilterAuf(f => !f)}>
           Filter{aktiveTags.length ? " (" + aktiveTags.length + ")" : ""}
         </button>
+        <button className="zahnradknopf" style={{ margin: "0 -6px 0 0" }} onClick={() => setMenue(true)}
+          aria-label="Einstellungen der Rezeptliste" title="Einstellungen der Rezeptliste">
+          <Icon name="zahnrad" />
+        </button>
+      </div>
+      <div className="klein ton" style={{ marginTop: 8 }}>
+        {gefiltert.length === rezepte.length ? rezepte.length + " Rezepte" : gefiltert.length + " von " + rezepte.length + " Rezepten"}
+        {" · "}{sortName}
       </div>
 
       {filterAuf && (
@@ -988,25 +1113,77 @@ function ListeView({ rezepte, oeffnen, neu, importieren }) {
           <div className="icon">🔍</div>
           <p>Kein Rezept passt zu Suche und Filtern. Setz die Filter zurück oder ändere den Suchbegriff.</p>
         </div>
-      ) : (
+      ) : alsKachel ? (
         <div className="karten">
           {gefiltert.map(r => (
-            <button key={r.id} className="karte" onClick={() => oeffnen(r.id)}>
+            <button key={r.id} className={"karte" + (mitBildern ? " mitbild" : "")} onClick={() => oeffnen(r.id)}>
+              {mitBildern && <RezeptBild rezept={r} className="kartenbild" />}
               <h3 style={{ marginBottom: 4 }}>{r.titel}</h3>
-              <div style={{ marginBottom: 8 }}><Sterne wert={r.bewertung} klein /></div>
-              {r.beschreibung && (
+              <div className="kartenmeta"><Sterne wert={r.bewertung} klein />{ansicht.zeiten && <Dauer rezept={r} />}</div>
+              {ansicht.beschreibung && r.beschreibung && (
                 <p className="klein ton" style={{ margin: "0 0 10px", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
                   {r.beschreibung}
                 </p>
               )}
-              <TagListe rezept={{
-                kategorien: (r.kategorien || []).slice(0, 2),
-                kategorieTags: (r.kategorieTags || []).slice(0, 3),
-                zutatenTags: (r.zutatenTags || []).slice(0, 3),
-              }} />
+              {ansicht.tags && <TagListe rezept={tagsVon(r)} />}
             </button>
           ))}
         </div>
+      ) : (
+        <div className="rezeptzeilen">
+          {gefiltert.map(r => (
+            <button key={r.id} className="rezeptzeile" onClick={() => oeffnen(r.id)}>
+              {mitBildern && <RezeptBild rezept={r} className="zeilenbild" />}
+              <span className="rtext">
+                <span className="rtitel">{r.titel}</span>
+                {ansicht.zeiten && gesamtDauer(r) && <span className="klein ton"><Dauer rezept={r} /></span>}
+                {ansicht.beschreibung && r.beschreibung && <span className="klein ton rbeschr">{r.beschreibung}</span>}
+                {ansicht.tags && <span className="rtags"><TagListe rezept={tagsVon(r)} /></span>}
+              </span>
+              {r.bewertung > 0 && <span className="rsterne"><Sterne wert={r.bewertung} klein /></span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {menue && (
+      <div className="sheet-hg" onClick={() => setMenue(false)}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Einstellungen der Rezeptliste" onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2>Einstellungen der Rezeptliste</h2>
+          <button className="zahnradknopf" onClick={() => setMenue(false)} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
+        <h3 style={{ marginTop: 14 }}>Sortierung</h3>
+        <div className="sortwahl" role="radiogroup" aria-label="Sortierung">
+          {REZEPT_SORTIERUNGEN.map(([id, label]) => (
+            <button key={id} role="radio" aria-checked={ansicht.sort === id}
+              className={"chip" + (ansicht.sort === id ? " on" : "")} onClick={() => einstellen({ sort: id })}>{label}</button>
+          ))}
+        </div>
+        <h3 style={{ marginTop: 18 }}>Darstellung</h3>
+        <div className="schalter" role="group" aria-label="Darstellung der Rezepte">
+          <button className={alsKachel ? "on" : ""} aria-pressed={alsKachel} onClick={() => einstellen({ ansicht: "kacheln" })}>Kacheln</button>
+          <button className={!alsKachel ? "on" : ""} aria-pressed={!alsKachel} onClick={() => einstellen({ ansicht: "liste" })}>Liste</button>
+        </div>
+        <label className="umschalter">
+          <input type="checkbox" checked={ansicht.bilder} onChange={e => einstellen({ bilder: e.target.checked })} />
+          <span>Titelbilder anzeigen</span>
+        </label>
+        <label className="umschalter">
+          <input type="checkbox" checked={ansicht.beschreibung} onChange={e => einstellen({ beschreibung: e.target.checked })} />
+          <span>Kurzbeschreibung anzeigen</span>
+        </label>
+        <label className="umschalter">
+          <input type="checkbox" checked={ansicht.tags} onChange={e => einstellen({ tags: e.target.checked })} />
+          <span>Schlagwörter anzeigen</span>
+        </label>
+        <label className="umschalter">
+          <input type="checkbox" checked={ansicht.zeiten} onChange={e => einstellen({ zeiten: e.target.checked })} />
+          <span>Zubereitungsdauer anzeigen</span>
+        </label>
+        <p className="klein ton" style={{ marginTop: 16 }}>Gilt nur auf diesem Gerät.</p>
+      </div>
+      </div>
       )}
     </div>
   );
@@ -1017,10 +1194,28 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
   const [r, setR] = useState(() => {
     const x = JSON.parse(JSON.stringify(start));
     if (!x.backform) x.backform = { typ: "", mass: "" };
+    // Zeiten im Formular als Text (Minuten), damit auch "1 Std. 30" eingetippt werden kann
+    const z = normalisiereZeiten(x.zeiten);
+    x.zeiten = { gesamt: z.gesamt ? String(z.gesamt) : "", koch: z.koch ? String(z.koch) : "", arbeit: z.arbeit ? String(z.arbeit) : "" };
     return x;
   });
   const [neueKat, setNeueKat] = useState("");
+  const [bildStatus, setBildStatus] = useState(null);
+  const kameraRef = useRef(null);
+  const dateiRef = useRef(null);
   const set = (patch) => setR(x => ({ ...x, ...patch }));
+
+  const bildGewaehlt = async (file) => {
+    if (!file) return;
+    setBildStatus("Bild wird verkleinert …");
+    try {
+      const bild = await bildVerkleinern(file);
+      set({ bild });
+      setBildStatus(null);
+    } catch (e) {
+      setBildStatus("Das Bild ging nicht: " + (e.message || "unbekannter Fehler"));
+    }
+  };
 
   const setZutat = (id, patch) =>
     set({ zutaten: r.zutaten.map(z => z.id === id ? { ...z, ...patch } : z) });
@@ -1057,9 +1252,49 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
       <label className="feld">Kurzbeschreibung (optional)</label>
       <input value={r.beschreibung} onChange={e => set({ beschreibung: e.target.value })} placeholder="Worum geht's, was ist besonders?" />
 
+      <label className="feld">Titelbild (optional)</label>
+      <div className="bildwahl">
+        {r.bild
+          ? <img className="bildvorschau" src={r.bild} alt="Titelbild" />
+          : <div className="bildvorschau leer" aria-hidden="true"><Icon name="bild" /></div>}
+        <div className="zeile" style={{ flexWrap: "wrap" }}>
+          <button type="button" className="btn leise" onClick={() => kameraRef.current && kameraRef.current.click()}>
+            <Icon name="kamera" />Foto aufnehmen</button>
+          <button type="button" className="btn leise" onClick={() => dateiRef.current && dateiRef.current.click()}>
+            <Icon name="bild" />{r.bild ? "Anderes Bild" : "Bild wählen"}</button>
+          {r.bild && <button type="button" className="btn gefahr" onClick={() => set({ bild: "" })}>Entfernen</button>}
+        </div>
+        {bildStatus && <span className="klein ton" role="status">{bildStatus}</span>}
+      </div>
+      <input ref={kameraRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }}
+        onChange={e => { bildGewaehlt(e.target.files[0]); e.target.value = ""; }} />
+      <input ref={dateiRef} type="file" accept="image/*" style={{ display: "none" }}
+        onChange={e => { bildGewaehlt(e.target.files[0]); e.target.value = ""; }} />
+
       <label className="feld">Portionen</label>
       <input type="number" min="1" value={r.portionen} style={{ maxWidth: 120 }}
         onChange={e => set({ portionen: e.target.value })} />
+
+      <label className="feld">Zeiten in Minuten (optional)</label>
+      <div className="zeitfelder">
+        {ZEIT_FELDER.map(([k, label]) => {
+          const summe = (parseDauer(r.zeiten.arbeit) || 0) + (parseDauer(r.zeiten.koch) || 0);
+          const eingabe = r.zeiten[k];
+          const verstanden = parseDauer(eingabe);
+          return (
+            <label key={k} className="zeitfeld">
+              <span className="klein ton">{label}</span>
+              <input value={eingabe} inputMode="numeric" aria-label={label + " in Minuten"}
+                placeholder={k === "gesamt" && summe ? String(summe) : k === "arbeit" ? "15" : k === "koch" ? "30" : "45"}
+                onChange={e => set({ zeiten: { ...r.zeiten, [k]: e.target.value } })} />
+              <span className="klein ton zeithinweis">
+                {eingabe && !verstanden ? "nicht erkannt" : verstanden && String(verstanden) !== eingabe.trim() ? "= " + fmtDauer(verstanden)
+                  : k === "gesamt" && !eingabe && summe ? "leer = " + fmtDauer(summe) : "\u00a0"}
+              </span>
+            </label>
+          );
+        })}
+      </div>
 
       <label className="feld">Backform (optional, fuer Backrezepte)</label>
       <div className="zeile" style={{ maxWidth: 440, flexWrap: "wrap" }}>
@@ -1119,7 +1354,7 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
       </div>
 
       <div className="zeile" style={{ marginTop: 24, flexWrap: "wrap" }}>
-        <button className="btn primaer" disabled={titelFehlt} onClick={() => speichern(r)}>
+        <button className="btn primaer" disabled={titelFehlt || bildStatus === "Bild wird verkleinert …"} onClick={() => speichern(r)}>
           Speichern{modus !== "bearbeiten" && !(r.zutatenTags || []).length && !(r.kategorieTags || []).length ? " & Tags generieren" : ""}
         </button>
         <button className="btn leise" onClick={abbrechen}>Abbrechen</button>
@@ -1188,12 +1423,20 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
 
   return (
     <div style={{ marginTop: 18 }}>
+      {rezept.bild && <img className="titelbild" src={rezept.bild} alt={"Titelbild: " + rezept.titel} />}
       <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
         <div>
           <h1>{rezept.titel}</h1>
           <div className="klein ton" style={{ marginTop: 4 }}>
             {basisP} Portionen{formLabel(bf) ? " · " + formLabel(bf) : ""}{rezept.beschreibung ? " · " + rezept.beschreibung : ""}
           </div>
+          {zeitAngaben(rezept).length > 0 && (
+            <dl className="zeitleiste" aria-label="Zeiten">
+              {zeitAngaben(rezept).map(([label, wert]) => (
+                <div key={label}><dt>{label}</dt><dd>{wert}</dd></div>
+              ))}
+            </dl>
+          )}
         </div>
         <div>
           <div className="klein ton" style={{ marginBottom: 2 }}>Deine Bewertung</div>
@@ -2240,6 +2483,7 @@ export default function App() {
   const [anbieter, setAnbieterState] = useState(ladeAnbieter());
   const [syncUrl, setSyncUrl] = useState(ladeSyncUrl());
   const [theme, setThemeState] = useState(ladeTheme);
+  const [rezeptAnsicht, setRezeptAnsichtState] = useState(ladeRezeptAnsicht);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const toastRef = useRef(null);
 
@@ -2293,7 +2537,16 @@ export default function App() {
     toastRef.current = setTimeout(() => setToast(null), 4600);
   };
 
-  const speichereRezepte = (neu) => { setRezepte(neu); speichere("rezepte", neu); };
+  const speichereRezepte = (neu) => {
+    setRezepte(neu);
+    if (!speichere("rezepte", neu)) {
+      zeigeToast("Der Speicher auf diesem Gerät ist voll – die letzte Änderung ist nicht dauerhaft gesichert. "
+        + "Entferne ein paar Titelbilder oder exportiere ein Backup.");
+      return false;
+    }
+    return true;
+  };
+  const setRezeptAnsicht = (a) => { const n = normalisiereRezeptAnsicht(a); setRezeptAnsichtState(n); sichereRezeptAnsicht(n); };
   const speichereKategorien = (neu) => { setKategorien(neu); speichere("kategorien", neu); };
   const setEinkauf = (neu) => setEinkaufState(prev => {
     const wert = typeof neu === "function" ? neu(prev) : neu;
@@ -2321,6 +2574,7 @@ export default function App() {
       .filter(z => z.name.trim())
       .map(z => ({ ...z, name: z.name.trim(), einheit: z.einheit.trim(), menge: parseNum(z.menge) })),
     schritte: f.schritte.map(s => s.trim()).filter(Boolean),
+    zeiten: normalisiereZeiten(f.zeiten),
   });
 
   const speichernAusForm = async (form, modus) => {
@@ -2348,9 +2602,9 @@ export default function App() {
       }
     }
     const existiert = rezepte.some(r => r.id === rezept.id);
-    speichereRezepte(existiert ? rezepte.map(r => r.id === rezept.id ? rezept : r) : [...rezepte, rezept]);
+    const gesichert = speichereRezepte(existiert ? rezepte.map(r => r.id === rezept.id ? rezept : r) : [...rezepte, rezept]);
     setView({ name: "detail", id: rezept.id });
-    zeigeToast(hinweis);
+    if (gesichert) zeigeToast(hinweis);
   };
 
   const tagsNeuGenerieren = async (rezept) => {
@@ -2414,10 +2668,10 @@ export default function App() {
       const backup = leseBackup(j);
       if (!backup) throw new Error("kein Rezeptkiste-Backup erkannt");
       const neu = backupZusammenfuehren({ rezepte, kategorien, einkauf }, backup);
-      speichereRezepte(neu.rezepte);
+      const gesichert = speichereRezepte(neu.rezepte);
       if (neu.kategorien !== kategorien) speichereKategorien(neu.kategorien);
       if (neu.einkauf !== einkauf) setEinkauf(neu.einkauf);
-      zeigeToast(neu.anzahl + " Rezepte übernommen (mit vorhandenen zusammengeführt).");
+      if (gesichert) zeigeToast(neu.anzahl + " Rezepte übernommen (mit vorhandenen zusammengeführt).");
     } catch (e) {
       zeigeToast("Backup-Import fehlgeschlagen: " + (e.message || "ungültige Datei"));
     }
@@ -2484,7 +2738,7 @@ export default function App() {
             importieren={() => setView({ name: "import" })}
             zumEinkauf={(listeId) => { setView(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" }); window.scrollTo(0, 0); }} />
         ) : view.name === "liste" ? (
-          <ListeView rezepte={rezepte}
+          <ListeView rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
             oeffnen={(id) => setView({ name: "detail", id })}
             neu={() => setView({ name: "neu" })}
             importieren={() => setView({ name: "import" })} />

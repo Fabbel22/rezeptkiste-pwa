@@ -4,6 +4,8 @@
   <beschreibung>Cremige Gnocchi in würziger Cheddar-Sauce – Mac &amp; Cheese trifft Gnocchi, in 20 Minuten fertig</beschreibung>
   <portionen>2</portionen>
   <zubereitungszeit>20 Minuten</zubereitungszeit>
+  <arbeitszeit>10 Minuten</arbeitszeit>
+  <kochzeit>10 Minuten</kochzeit>
   <zutaten>
     <zutat menge="500" einheit="g">Gnocchi</zutat>
     <zutat menge="120" einheit="g">Cheddar, gerieben</zutat>
