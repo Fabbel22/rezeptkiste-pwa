@@ -60,6 +60,9 @@ Erkannt wird u.a. dieses Format (Mengen als Attribute, Schritte mit Titel):
   </zubereitung>
   <notizen>Optionaler Tipp …</notizen>
   <!-- optional: -->
+  <arbeitszeit>10 Minuten</arbeitszeit>
+  <kochzeit>10 Minuten</kochzeit>
+  <gesamtzeit>20 Minuten</gesamtzeit>
   <schlagwoerter>
     <kategorien><schlagwort>vegetarisch</schlagwort></kategorien>
     <hauptzutaten><schlagwort>Gnocchi</schlagwort></hauptzutaten>
@@ -75,7 +78,9 @@ Alternativ funktionieren auch Kind-Elemente (`<menge>`, `<einheit>`, `<name>`)
 sowie englische Tags (`recipe/ingredient/step` mit `amount/unit`). Notizen
 werden als letzter Schritt übernommen. Schlagwörter (auch `categories/category`,
 `keywords/keyword`) und Nährwerte pro Portion (auch `nutrition/nutrient` mit
-`name`/`value`) sind optional. Sind sie dabei, werden beim Speichern keine
+`name`/`value`) sind optional. Zeiten (`<arbeitszeit>`, `<kochzeit>`, `<gesamtzeit>`, auch
+`prepTime`/`cookTime`/`totalTime`) sind ebenfalls optional; Angaben wie „20“, „1 Std. 30 Min.“ oder
+`PT45M` werden erkannt. Das ältere `<zubereitungszeit>` zählt als Gesamtdauer. Sind sie dabei, werden beim Speichern keine
 KI-Schlagwörter erzeugt, und die Nährwerte stehen auch offline im Rezept. Passt eine Datei in keins der Muster
 und ein API-Key ist hinterlegt, springt online der KI-Import ein.
 
@@ -111,6 +116,14 @@ gemachte Änderungen werden automatisch nachgereicht. Der Listen-Code ist
 zugleich der Zugriffsschlüssel – nur mit Vertrauten teilen; Listen ohne
 Aktivität werden nach 90 Tagen serverseitig gelöscht.
 
+**Verlauf:** Für geteilte Listen merkt sich der Server, wer wann was hinzugefügt, geändert,
+entfernt oder abgehakt hat (⚙ der Liste → „Verlauf“; letzte 500 Änderungen der vergangenen
+90 Tage, wird mit der Liste gelöscht). Als Urheber steht dort das angemeldete Konto (nur Worker
+mit Konten, per `Authorization: Bearer <Sitzung>`) oder sonst der Gerätename aus den
+Einstellungen – der ist ungeprüft und wird im Verlauf als „Gerät“ markiert. Abruf:
+`GET /api/listen/<id>/historie?limit=50&vor=<nr>` (neueste zuerst; zum Nachladen die `nr` des
+letzten Eintrags als `vor` übergeben).
+
 ### Sync-Server bei Cloudflare
 
 Der Worker in `worker/` bietet dieselbe API wie der Node-Server. Jede gemeinsame Liste ist ein
@@ -133,6 +146,67 @@ Updates: nach Änderungen an `worker/` oder `server/kern.mjs` erneut `npx wrangl
 Lokal ausprobieren mit `npx wrangler dev`; die Sync-Tests laufen mit
 `SYNC_TEST_URL=http://localhost:8787 npm test` auch gegen diesen (oder den echten) Worker.
 Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
+
+### Konten (Entwurf)
+
+Erster Entwurf für Nutzerkonten im selben Worker (`worker/konto.mjs`, Daten in einer
+D1-Datenbank). Die App nutzt das noch nicht. Konten gibt es nur per Einladung; angemeldet wird
+per Passkey oder per einmaligem Wiederherstellungscode, danach gilt ein Sitzungs-Token
+(`Authorization: Bearer …`, 90 Tage, verlängert sich bei Nutzung). Tokens und Codes stehen
+nur als SHA-256-Hash in der Datenbank. Ohne Datenbank antwortet `/api/konto…` mit 503
+„Konten nicht eingerichtet“; der Listen-Sync ist davon nicht betroffen.
+
+Einrichten (einmalig, im Ordner `worker/`):
+
+1. Datenbank in der EU anlegen (erledigt, die `database_id` steht schon in `wrangler.jsonc`):
+   ```bash
+   npx wrangler d1 create rezeptkiste-konten --jurisdiction eu
+   ```
+2. Den Block `d1_databases` in `wrangler.jsonc` gibt es schon. **Vor dem Merge bzw. Deploy** müssen
+   die Schritte 3 und 4 gelaufen sein, sonst fehlen dem Worker die Tabellen bzw. das Admin-Token.
+3. Tabellen anlegen:
+   ```bash
+   npx wrangler d1 migrations apply rezeptkiste-konten --remote
+   ```
+4. Admin-Token als Secret setzen (langer Zufallswert, z. B. aus einem Passwortmanager):
+   ```bash
+   npx wrangler secret put ADMIN_TOKEN
+   ```
+5. `npx wrangler deploy` (oder auf master pushen, falls der Cloudflare-Deploy verbunden ist).
+6. Erste Einladung (für ein Admin-Konto) erzeugen:
+   ```bash
+   curl -X POST https://rezeptkiste-pwa.<name>.workers.dev/api/konto/einladungen \
+     -H "Authorization: Bearer <ADMIN_TOKEN>" -H "Content-Type: application/json" \
+     -d '{"rolle":"admin"}'
+   ```
+   Die Antwort enthält `einladung` (einmalig, 7 Tage gültig). Damit registrieren:
+   ```bash
+   curl -X POST https://rezeptkiste-pwa.<name>.workers.dev/api/konto/registrieren \
+     -H "Content-Type: application/json" -d '{"einladung":"…","anzeigename":"Fabian"}'
+   ```
+   Die Antwort enthält das Sitzungs-Token und 10 Wiederherstellungscodes – sicher aufheben.
+
+Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (Standard
+`https://fabbel22.github.io`, mehrere durch Komma getrennt) unter `vars` setzen. CORS für
+`/api/konto` erlaubt nur `APP_ORIGIN` und `http://localhost:*`.
+
+| Endpunkt | Zweck |
+|---|---|
+| `POST /api/konto/einladungen` `{rolle?}` | Einladung erzeugen (angemeldeter Admin oder `ADMIN_TOKEN`) |
+| `POST /api/konto/registrieren` `{einladung, anzeigename, geraet?}` | Konto anlegen → Sitzung + 10 Codes |
+| `POST /api/konto/anmelden/code` `{code, geraet?}` | Anmelden mit Wiederherstellungscode (je Code einmal) |
+| `POST /api/konto/anmelden/passkey/optionen` | WebAuthn-Optionen zum Anmelden → `{challengeId, optionen}` |
+| `POST /api/konto/anmelden/passkey` `{challengeId, antwort, geraet?}` | Anmelden mit Passkey |
+| `GET /api/konto` | eigene Daten, Passkeys, Sitzungen, Anzahl übriger Codes |
+| `POST /api/konto/passkeys/optionen` | WebAuthn-Optionen zum Hinzufügen eines Passkeys |
+| `POST /api/konto/passkeys/registrieren` `{challengeId, antwort, name?}` | Passkey speichern |
+| `DELETE /api/konto/passkeys/:id` | eigenen Passkey entfernen |
+| `POST /api/konto/abmelden` | aktuelle Sitzung beenden |
+| `DELETE /api/konto/sitzungen/:id` | eine eigene Sitzung (anderes Gerät) beenden |
+| `DELETE /api/konto` | Konto löschen (Passkeys, Codes, Sitzungen werden entfernt) |
+
+Challenges gelten 5 Minuten und nur einmal. Nach 10 Fehlversuchen (Code, Passkey, Einladung,
+Admin-Token) innerhalb von 15 Minuten antwortet der Worker für diese IP mit 429.
 
 ## Daten, Updates & Gerätewechsel
 
