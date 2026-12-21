@@ -1,6 +1,7 @@
 // Live-Sync der gemeinsamen Einkaufsliste: Operationen lokal anwenden,
 // Server-Antworten übernehmen und das Zusammenspiel mit beiden Sync-Servern
 // (Node-Server in server/ und Cloudflare Worker in worker/).
+import { fileURLToPath } from "node:url";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -103,7 +104,7 @@ test("abgleichUebernehmen: kaputte Server-Antwort löscht die Liste nicht", () =
 });
 
 /* ---------- Zusammenspiel mit den echten Sync-Servern ---------- */
-const NODE_SERVER = new URL("../server/rezeptkiste-sync.mjs", import.meta.url).pathname;
+const NODE_SERVER = fileURLToPath(new URL("../server/rezeptkiste-sync.mjs", import.meta.url));
 
 // Startet den Node-Server auf einem freien Port; liefert { basis, prozess }
 async function starteNodeServer(datei) {

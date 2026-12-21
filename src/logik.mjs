@@ -304,13 +304,36 @@ export function nwSchluessel(bez) {
 }
 
 // XML-Rezept lokal einlesen (ohne API). Gibt null zurück, wenn nichts erkannt wird.
+// Enthält die Datei mehrere Rezepte, kommt das erste zurück (alle: parseXmlRezepte).
 // Der DOMParser ist im Browser global vorhanden; Tests reichen einen eigenen hinein.
 export function parseXmlLokal(text, Parser = globalThis.DOMParser) {
+  return parseXmlRezepte(text, Parser)[0] || null;
+}
+
+// Alle Rezepte einer XML-Datei lokal einlesen. Eine Datei darf ein einzelnes Rezept
+// enthalten oder eine Liste, z.B. <rezepte><rezept>…</rezept><rezept>…</rezept></rezepte>
+// (auch <recipes>/<cookbook> mit <recipe>). Gibt [] zurück, wenn nichts erkannt wird.
+export function parseXmlRezepte(text, Parser = globalThis.DOMParser) {
   try {
     // Fuehrende BOM/Leerzeichen entfernen – sonst verweigert der Browser-DOMParser die Deklaration
     const sauber = String(text).replace(/^\uFEFF/, "").replace(/^\s+(?=<\?xml)/, "").trim();
     const doc = new Parser().parseFromString(sauber, "text/xml");
-    if (doc.querySelector("parsererror")) return null;
+    if (doc.querySelector("parsererror")) return [];
+    // Oberste Rezept-Elemente (verschachtelte zählen nicht extra)
+    const istRezept = (el) => el && ["rezept", "recipe"].includes(String(el.localName || el.nodeName).toLowerCase());
+    const oberste = [...doc.querySelectorAll("rezept, recipe")].filter((el) => {
+      for (let p = el.parentNode; p && p.nodeType === 1; p = p.parentNode) if (istRezept(p)) return false;
+      return true;
+    });
+    // Ein oder kein Rezept-Element: das ganze Dokument lesen (wie bisher, auch für fremde Formate)
+    const bereiche = oberste.length > 1 ? oberste : [doc];
+    return bereiche.map(rezeptAusXml).filter(Boolean);
+  } catch (e) { return []; }
+}
+
+// Ein Rezept aus einem Bereich (Dokument oder Rezept-Element) lesen, null wenn nichts drin ist.
+function rezeptAusXml(doc) {
+  try {
     const txt = (el) => (el && el.textContent ? el.textContent.trim() : "");
     const pick = (sels) => {
       for (const s of sels) { const el = doc.querySelector(s); if (txt(el)) return txt(el); }
@@ -391,6 +414,34 @@ export function parseXmlLokal(text, Parser = globalThis.DOMParser) {
     if (!titel && !zutaten.length) return null;
     return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte, zeiten });
   } catch (e) { return null; }
+}
+
+/* ---------- Sammel-Import: mehrere Rezepte auf einmal ---------- */
+// Vergleichsschlüssel für Titel: Groß/Klein, Leerzeichen und Satzzeichen egal
+export function titelSchluessel(titel) {
+  return String(titel || "").toLowerCase().normalize("NFC")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/**
+ * Bewertet importierte Rezepte gegen den Bestand. Jeder Eintrag bekommt einen Status:
+ * "neu", "vorhanden" (gleicher Titel schon in der Rezeptkiste), "doppelt" (kam in
+ * dieser Auswahl schon einmal vor) oder "unvollstaendig" (kein Titel oder keine Zutat).
+ * Vorausgewählt sind nur die neuen.
+ */
+export function importUebersicht(rezepte, bestand = []) {
+  const vorhanden = new Set((bestand || []).map((r) => titelSchluessel(r && r.titel)).filter(Boolean));
+  const gesehen = new Set();
+  return (rezepte || []).map((rezept) => {
+    const k = titelSchluessel(rezept && rezept.titel);
+    const hatZutat = !!(rezept && Array.isArray(rezept.zutaten) && rezept.zutaten.some((z) => z && String(z.name || "").trim()));
+    let status = "neu";
+    if (!k || !hatZutat) status = "unvollstaendig";
+    else if (vorhanden.has(k)) status = "vorhanden";
+    else if (gesehen.has(k)) status = "doppelt";
+    if (k) gesehen.add(k);
+    return { rezept, status, ausgewaehlt: status === "neu" };
+  });
 }
 
 /* ---------- Einkaufsliste: Zutaten zusammenfassen ---------- */

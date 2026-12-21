@@ -12,7 +12,7 @@ Android und iOS und funktioniert offline.
 | `manifest.json` | PWA-Manifest (Name, Icons, Farben) |
 | `icon-192.png` / `icon-512.png` | App-Icons |
 | `src/` | Quellcode (app.jsx, main.jsx, logik.mjs), Build siehe unten |
-| `test/` | Tests für Import, Migration, Sync und Backup (`npm test`) |
+| `test/` | Tests für Import (auch Sammel-Import), Migration, Sync und Backup (`npm test`) |
 | `worker/` | Sync-Server für gemeinsame Einkaufslisten als Cloudflare Worker (empfohlen) |
 | `server/` | Derselbe Sync-Server für Node (eigener Server, Pi, NAS) und der gemeinsame Kern `kern.mjs` |
 
@@ -83,6 +83,28 @@ werden als letzter Schritt übernommen. Schlagwörter (auch `categories/category
 `PT45M` werden erkannt. Das ältere `<zubereitungszeit>` zählt als Gesamtdauer. Sind sie dabei, werden beim Speichern keine
 KI-Schlagwörter erzeugt, und die Nährwerte stehen auch offline im Rezept. Passt eine Datei in keins der Muster
 und ein API-Key ist hinterlegt, springt online der KI-Import ein.
+
+### Mehrere Rezepte auf einmal importieren
+
+- **Mehrere Dateien**: im Dateidialog von „XML importieren" einfach mehrere XML-Dateien markieren.
+- **Mehrere Rezepte in einer Datei**: die `<rezept>`-Elemente in ein gemeinsames Wurzelelement
+  packen, z. B. `<rezepte>` (englisch auch `<recipes>` oder `<cookbook>` mit `<recipe>`):
+
+```xml
+<rezepte>
+  <rezept><titel>Tomatensuppe</titel> … </rezept>
+  <rezept><titel>Cheddar-Gnocchi</titel> … </rezept>
+</rezepte>
+```
+
+Kommt dabei mehr als ein Rezept heraus, zeigt die App vor dem Speichern eine Übersicht:
+Jedes Rezept ist als **neu**, **schon in deiner Rezeptkiste** (gleicher Titel, Groß/Klein und
+Satzzeichen egal), **doppelt in dieser Auswahl** oder **unvollständig** (kein Titel oder keine
+Zutat) markiert. Vorausgewählt sind nur die neuen; Duplikate lassen sich trotzdem dazunehmen.
+Über „Prüfen" öffnet sich ein Rezept einzeln im gewohnten Formular, danach geht es zurück zur
+Übersicht. Dateien, die nicht gelesen werden konnten, stehen mit Grund darunter. Beim
+Sammel-Import werden keine KI-Schlagwörter erzeugt (das wären viele Anfragen auf einmal);
+Schlagwörter aus der XML werden übernommen, fehlende lassen sich im Rezept per KI ergänzen.
 
 ## Teilen
 
@@ -265,7 +287,7 @@ Bei Pull Requests wird nur gebaut und geprüft, nicht veröffentlicht.
 
 ## Tests
 
-Die Datenlogik (XML-Import, Migration beim Start, Abgleich der gemeinsamen Liste,
+Die Datenlogik (XML-Import auch mit mehreren Rezepten und Duplikat-Erkennung, Migration beim Start, Abgleich der gemeinsamen Liste,
 Backup-Import) liegt in `src/logik.mjs` und ist ohne Browser testbar:
 
 ```bash
