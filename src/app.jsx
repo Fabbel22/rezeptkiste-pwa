@@ -9,6 +9,7 @@ import {
   istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
+  FARB_VORSCHLAEGE, EINZELFARBEN, normalisiereFarbwahl, istStandardFarbwahl, farbPalette, farbCss, normalisiereHex,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -20,7 +21,7 @@ import {
 const DUNKEL = `
   color-scheme:dark;
   --bg:#141813; --karte:#1D221B; --tinte:#E4E9DB; --ton:#A0A994;
-  --gruen:#4A774C; --gruen2:#A9CFA3; --honig:#E0A83A; --linie:#2F372C; --rot:#D0664D;
+  --gruen:#4A774C; --gruen2:#A9CFA3; --gruen-tief:#2E462F; --auf-gruen:#FFFFFF; --honig:#E0A83A; --linie:#2F372C; --rot:#D0664D;
   --feld:#232920; --feldrand:#3A4436; --knopf:#2A3127; --gedimmt:#6F7867; --stern-aus:#454E41; --haken-rand:#5A6553;
   --erledigt:#181D17; --rot-rand:#5A3329; --kopf:#1F2D20; --koch:#16241A; --wuerfel:#2F4A31; --kopf-text:#E9EFE1;
   --tag-bg:#263024; --tag-text:#C3D2B9; --zutat-bg:#33291A; --zutat-rand:#4D3E20; --zutat-text:#E6C67E;
@@ -30,7 +31,7 @@ const CSS = `
 :root{
   color-scheme:light;
   --bg:#F3F5EE; --karte:#FFFFFF; --tinte:#232820; --ton:#6C7463;
-  --gruen:#3D5A3E; --gruen2:#2E462F; --honig:#D99A1B; --linie:#DEE3D4; --rot:#A8442E;
+  --gruen:#3D5A3E; --gruen2:#2E462F; --gruen-tief:#2E462F; --auf-gruen:#FFFFFF; --honig:#D99A1B; --linie:#DEE3D4; --rot:#A8442E;
   --feld:#FFFFFF; --feldrand:#CFD6C4; --knopf:#E7EBDD; --gedimmt:#9AA290; --stern-aus:#C9CFBD; --haken-rand:#B9C2AC;
   --erledigt:#F1F3EC; --rot-rand:#E0C4BB; --kopf:#3D5A3E; --koch:#2E462F; --wuerfel:#3D5A3E; --kopf-text:#FFFFFF;
   --tag-bg:#EDF1E4; --tag-text:#43503D; --zutat-bg:#FBF3DF; --zutat-rand:#EBDDB4; --zutat-text:#7A5A10;
@@ -53,12 +54,12 @@ const CSS = `
 .navbtn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid rgba(255,255,255,.38);
   color:#fff;border-radius:999px;padding:0 14px;min-height:38px;font-size:14px;cursor:pointer;white-space:nowrap;position:relative;}
 .navbtn svg{width:18px;height:18px;flex:none;}
-.navbtn.on{background:#fff;color:#2E462F;border-color:#fff;font-weight:600;}
+.navbtn.on{background:#fff;color:var(--gruen-tief);border-color:#fff;font-weight:600;}
 .navbtn.cta{background:var(--honig);border-color:var(--honig);color:#2B2005;font-weight:700;}
 .navbtn.nurIcon{padding:0 10px;}
 .navbtn .zahl{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;
   background:var(--honig);color:#2B2005;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;}
-.navbtn.on .zahl{background:var(--gruen);color:#fff;}
+.navbtn.on .zahl{background:var(--gruen);color:var(--auf-gruen);}
 /* Handy: Navigation als Tab-Leiste unten, in Daumenreichweite */
 @media (max-width:719px){
   .app{padding-bottom:calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));}
@@ -139,11 +140,11 @@ h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
   line-height:1;min-width:26px;min-height:26px;}
 .chip{border:1px solid var(--linie);background:var(--feld);color:var(--tinte);border-radius:999px;padding:0 14px;min-height:36px;
   font-size:14px;cursor:pointer;}
-.chip.on{background:var(--gruen);border-color:var(--gruen);color:#fff;font-weight:600;}
+.chip.on{background:var(--gruen);border-color:var(--gruen);color:var(--auf-gruen);font-weight:600;}
 .btn{border:none;border-radius:10px;padding:0 16px;min-height:44px;font-size:15px;font-weight:600;cursor:pointer;
   background:var(--knopf);color:var(--tinte);display:inline-flex;align-items:center;justify-content:center;gap:6px;}
 .btn:active:not(:disabled){transform:scale(.98);}
-.btn.primaer{background:var(--gruen);color:#fff;}
+.btn.primaer{background:var(--gruen);color:var(--auf-gruen);}
 .btn.honig{background:var(--honig);color:#2B2005;}
 .btn.gefahr{background:transparent;color:var(--rot);border:1px solid var(--rot-rand);}
 .btn.leise{background:var(--feld);border:1px solid var(--linie);}
@@ -155,6 +156,24 @@ textarea{resize:vertical;}
 input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid var(--honig);outline-offset:1px;}
 label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:14px 0 5px;}
 .zeile{display:flex;gap:8px;align-items:center;}
+.farbwahl{margin-top:18px;padding-top:16px;border-top:1px solid var(--linie);}
+.farbwahl h4{margin:0;font-size:15px;}
+.farbpunkte{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px;}
+.farbpunkt{width:40px;height:40px;border-radius:50%;border:2px solid var(--karte);box-shadow:0 0 0 1px var(--linie);
+  cursor:pointer;padding:0;position:relative;display:grid;place-items:center;transition:transform .12s, box-shadow .12s;}
+.farbpunkt:hover{transform:scale(1.06);}
+.farbpunkt.on{box-shadow:0 0 0 2.5px var(--tinte);}
+.farbpunkt.eigen{background:conic-gradient(#e0573d,#e8b33a,#5aa45c,#3a8bc0,#7a5cc0,#c0477d,#e0573d);color:#fff;font-weight:700;font-size:20px;}
+.farbpunkt.eigen span{text-shadow:0 1px 2px rgba(0,0,0,.4);}
+.farbpunkt input,.farbfeld input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;min-height:0;padding:0;border:none;}
+.farbcode{font-size:13px;color:var(--ton);margin-left:4px;}
+.farbdetails{margin-top:14px;}
+.farbdetails summary{cursor:pointer;font-weight:600;font-size:14.5px;color:var(--gruen2);padding:6px 0;}
+.farbliste{display:grid;gap:8px;margin-top:12px;}
+.farbzeile{display:flex;align-items:center;gap:12px;min-height:44px;}
+.farbfeld{width:44px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);position:relative;flex:none;cursor:pointer;}
+.farbname{flex:1;font-size:15px;}
+.btn.klein{min-height:34px;padding:0 12px;font-size:13.5px;}
 .sterne{display:inline-flex;gap:2px;}
 .sterne button{background:none;border:none;cursor:pointer;font-size:22px;line-height:1;padding:1px;color:var(--stern-aus);}
 .sterne button.an{color:var(--honig);}
@@ -313,7 +332,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .abschnitt .btn{min-height:36px;padding:0 12px;}
 .zahnradknopf{display:inline-grid;place-items:center;width:44px;height:44px;margin:-8px -8px -8px 2px;border:none;background:transparent;
   color:var(--ton);border-radius:12px;cursor:pointer;font:inherit;line-height:1;}
-.zahnradknopf:hover{background:#EDF1E4;color:var(--gruen2);}
+.zahnradknopf:hover{background:var(--tag-bg);color:var(--gruen2);}
 .zahnradknopf svg{width:24px;height:24px;}
 .sheet-hg{position:fixed;inset:0;background:rgba(35,40,32,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center;}
 .sheet{background:var(--karte);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
@@ -343,7 +362,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .segment{display:inline-flex;background:rgba(255,255,255,.14);border-radius:999px;padding:3px;flex:none;}
 .segment button{border:none;background:transparent;color:#fff;font:inherit;font-size:13.5px;font-weight:600;border-radius:999px;
   min-height:32px;min-width:40px;padding:0 10px;cursor:pointer;}
-.segment button.on{background:#fff;color:#2E462F;}
+.segment button.on{background:#fff;color:var(--gruen-tief);}
 .chipreihe{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:12px -16px 0;padding:2px 16px;position:relative;z-index:1;}
 .chipreihe::-webkit-scrollbar{display:none;}
 .chipreihe .chip{flex:none;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff;min-height:34px;font-size:13.5px;}
@@ -384,7 +403,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   -webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
 .schritte{display:grid;gap:10px;margin-top:16px;}
 .schrittkarte{display:flex;gap:14px;align-items:flex-start;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;}
-.schrittkarte .nr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--gruen);color:#fff;
+.schrittkarte .nr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--gruen);color:var(--auf-gruen);
   font-family:'Fraunces',serif;font-weight:700;}
 .schrittkarte p{margin:2px 0 10px;font-size:14px;color:var(--ton);}
 @media (max-width:560px){ .chipreihe,.zuletzt{margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px;} }
@@ -493,12 +512,38 @@ function ladeTheme() {
 function sichereTheme(t) { try { localStorage.setItem(P + "theme", t); } catch (e) {} }
 // Setzt data-theme am <html> (src/index.html macht das beim Laden schon, damit nichts aufblitzt)
 // und passt die Farbe der Statusleiste an den Kopfbereich an.
-function wendeThemeAn(t) {
+function istDunkel(t) {
+  return t === "dunkel" || (t === "system" && !!window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+}
+function wendeThemeAn(t, farbwahl) {
   const root = document.documentElement;
   if (t === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
-  const dunkel = t === "dunkel" || (t === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", dunkel ? "#1F2D20" : "#3D5A3E");
+  if (meta) meta.setAttribute("content", farbPalette(farbwahl, istDunkel(t) ? "dunkel" : "hell")["--kopf"]);
+}
+
+/* ---------- Farben: Hauptfarbe + einzelne Farben (nur auf diesem Gerät) ---------- */
+function ladeFarbwahl() {
+  try { return normalisiereFarbwahl(JSON.parse(localStorage.getItem(P + "farben") || "null")); }
+  catch (e) { return normalisiereFarbwahl(null); }
+}
+// Speichert die Wahl und das fertige CSS (src/index.html setzt es vor dem App-Start, damit nichts aufblitzt)
+function sichereFarbwahl(w) {
+  try {
+    if (istStandardFarbwahl(w)) {
+      localStorage.removeItem(P + "farben"); localStorage.removeItem(P + "farben-css"); localStorage.removeItem(P + "farben-kopf");
+    } else {
+      localStorage.setItem(P + "farben", JSON.stringify(w));
+      localStorage.setItem(P + "farben-css", farbCss(w));
+      localStorage.setItem(P + "farben-kopf", JSON.stringify({ hell: farbPalette(w, "hell")["--kopf"], dunkel: farbPalette(w, "dunkel")["--kopf"] }));
+    }
+  } catch (e) {}
+}
+function wendeFarbenAn(w) {
+  let el = document.getElementById("rezeptkiste-farben");
+  if (!el) { el = document.createElement("style"); el.id = "rezeptkiste-farben"; document.head.appendChild(el); }
+  const css = farbCss(w);
+  el.textContent = css ? css + "body{background:var(--bg);}" : "";
 }
 
 /* ---------- KI-API (Anthropic oder OpenAI, Wahl in den Einstellungen) ---------- */
@@ -2638,7 +2683,70 @@ function SammelImportView({ gefunden, fehlgeschlagen, rezepte, speichern, einzel
 }
 
 /* ---------- Einstellungen ---------- */
-function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme }) {
+/* ---------- Farbwahl: eine Hauptfarbe für alles, einzelne Farben nach Wunsch ---------- */
+function FarbWahl({ theme, farbwahl, setFarbwahl }) {
+  const [modus, setModus] = useState(() => istDunkel(theme) ? "dunkel" : "hell");
+  useEffect(() => { setModus(istDunkel(theme) ? "dunkel" : "hell"); }, [theme]);
+  const haupt = farbwahl.haupt;
+  const vorschlag = FARB_VORSCHLAEGE.some(([f]) => f.toLowerCase() === haupt);
+  const palette = farbPalette(farbwahl, modus);
+  const eigene = farbwahl.einzeln[modus];
+  const setHaupt = (f) => { const h = normalisiereHex(f); if (h) setFarbwahl({ ...farbwahl, haupt: h }); };
+  const setEinzeln = (v, f) => {
+    const neu = { ...eigene };
+    if (f) neu[v] = f; else delete neu[v];
+    setFarbwahl({ ...farbwahl, einzeln: { ...farbwahl.einzeln, [modus]: neu } });
+  };
+  const anzahlEigene = Object.keys(farbwahl.einzeln.hell).length + Object.keys(farbwahl.einzeln.dunkel).length;
+  return (
+    <div className="farbwahl">
+      <h4>Hauptfarbe</h4>
+      <p className="klein ton" style={{ maxWidth: 560, marginTop: 2 }}>
+        Färbt die ganze App ein: Kopfleiste, Knöpfe, Auswahl und die zarten Grautöne. Gilt nur auf diesem Gerät.
+      </p>
+      <div className="farbpunkte" role="radiogroup" aria-label="Hauptfarbe">
+        {FARB_VORSCHLAEGE.map(([f, name]) => (
+          <button key={f} role="radio" aria-checked={haupt === f.toLowerCase()} title={name} aria-label={name}
+            className={"farbpunkt" + (haupt === f.toLowerCase() ? " on" : "")} style={{ background: f }}
+            onClick={() => setHaupt(f)} />
+        ))}
+        <label className={"farbpunkt eigen" + (!vorschlag ? " on" : "")} title="Eigene Farbe"
+          style={!vorschlag ? { background: haupt } : undefined}>
+          <input type="color" value={haupt} aria-label="Eigene Hauptfarbe" onChange={e => setHaupt(e.target.value)} />
+          {vorschlag && <span aria-hidden="true">+</span>}
+        </label>
+        <code className="farbcode">{haupt.toUpperCase()}</code>
+      </div>
+      <details className="farbdetails" open={anzahlEigene > 0 || undefined}>
+        <summary>Einzelne Farben anpassen{anzahlEigene > 0 ? ` (${anzahlEigene} geändert)` : ""}</summary>
+        <div className="schalter" role="radiogroup" aria-label="Farben für">
+          {[["hell", "Für Hell"], ["dunkel", "Für Dunkel"]].map(([m, label]) => (
+            <button key={m} role="radio" aria-checked={modus === m} className={modus === m ? "on" : ""}
+              onClick={() => setModus(m)}>{label}</button>
+          ))}
+        </div>
+        <div className="farbliste">
+          {EINZELFARBEN.map(([v, name]) => (
+            <div key={v} className="farbzeile">
+              <label className="farbfeld" style={{ background: palette[v] }}>
+                <input type="color" value={palette[v].toLowerCase()} aria-label={name + " wählen"}
+                  onChange={e => setEinzeln(v, e.target.value)} />
+              </label>
+              <span className="farbname">{name}{eigene[v] ? <span className="klein ton"> · eigene</span> : null}</span>
+              {eigene[v] && <button className="btn leise klein" onClick={() => setEinzeln(v, null)}>Zurücksetzen</button>}
+            </div>
+          ))}
+        </div>
+      </details>
+      {!istStandardFarbwahl(farbwahl) && (
+        <button className="btn leise" style={{ marginTop: 12 }}
+          onClick={() => setFarbwahl(null)}>Alle Farben auf Standard</button>
+      )}
+    </div>
+  );
+}
+
+function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme, farbwahl, setFarbwahl }) {
   const backupRef = useRef(null);
   const [syncWert, setSyncWert] = useState(syncUrl);
   const [syncGespeichert, setSyncGespeichert] = useState(false);
@@ -2665,6 +2773,7 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
               className={"chip" + (theme === wert ? " on" : "")} onClick={() => setTheme(wert)}>{label}</button>
           ))}
         </div>
+        <FarbWahl theme={theme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
       </div>
       <div className="panel">
         <h3>KI-Anbieter & API-Key</h3>
@@ -2770,6 +2879,7 @@ export default function App() {
   const [anbieter, setAnbieterState] = useState(ladeAnbieter());
   const [syncUrl, setSyncUrl] = useState(ladeSyncUrl());
   const [theme, setThemeState] = useState(ladeTheme);
+  const [farbwahl, setFarbwahlState] = useState(ladeFarbwahl);
   const [rezeptAnsicht, setRezeptAnsichtState] = useState(ladeRezeptAnsicht);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const toastRef = useRef(null);
@@ -2787,13 +2897,14 @@ export default function App() {
   useEffect(() => { API_KEY = apiKey; OPENAI_KEY = openAiKey; KI_ANBIETER = anbieter; }, [apiKey, openAiKey, anbieter]);
   const hatKiKey = anbieter === "openai" ? !!openAiKey : !!apiKey;
   useEffect(() => {
-    wendeThemeAn(theme);
+    wendeFarbenAn(farbwahl);
+    wendeThemeAn(theme, farbwahl);
     if (theme !== "system" || !window.matchMedia) return;
     const mq = matchMedia("(prefers-color-scheme: dark)");
-    const neu = () => wendeThemeAn("system");
+    const neu = () => wendeThemeAn("system", farbwahl);
     mq.addEventListener("change", neu);
     return () => mq.removeEventListener("change", neu);
-  }, [theme]);
+  }, [theme, farbwahl]);
   useEffect(() => {
     // Verlauf für „Zuletzt angesehen“ auf der Startseite
     if (view.name !== "detail" || !view.id) return;
@@ -2845,6 +2956,7 @@ export default function App() {
   const setAnbieter = (a) => { setAnbieterState(a); sichereAnbieter(a); };
   const speichernSyncUrl = (u) => { setSyncUrl(u); sichereSyncUrl(u); };
   const setTheme = (t) => { setThemeState(t); sichereTheme(t); };
+  const setFarbwahl = (w) => { const n = normalisiereFarbwahl(w); setFarbwahlState(n); sichereFarbwahl(n); };
 
   const aktualisiereRezept = (rezept) =>
     speichereRezepte(rezepte.map(r => r.id === rezept.id ? rezept : r));
@@ -3099,7 +3211,7 @@ export default function App() {
             abbrechen={() => setView({ name: "import" })} />
         ) : view.name === "einstellungen" ? (
           <EinstellungenView apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
-            theme={theme} setTheme={setTheme} />
+            theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
         ) : (
           <div className="leer"><p>Dieses Rezept gibt es nicht mehr.</p>
             <button className="btn primaer" onClick={() => setView({ name: "liste" })}>Zur Übersicht</button></div>

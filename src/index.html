@@ -12,7 +12,18 @@ try {
   var t = localStorage.getItem("rezeptkiste-theme");
   if (t === "hell" || t === "dunkel") document.documentElement.setAttribute("data-theme", t);
   var dunkel = t === "dunkel" || (t !== "hell" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
-  if (dunkel) document.querySelector('meta[name="theme-color"]').setAttribute("content", "#1F2D20");
+  var kopf = JSON.parse(localStorage.getItem("rezeptkiste-farben-kopf") || "null");
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (kopf) meta.setAttribute("content", dunkel ? kopf.dunkel : kopf.hell);
+  else if (dunkel) meta.setAttribute("content", "#1F2D20");
+  // Eigene Hauptfarbe / eigene Farben (in der App unter Einstellungen → Darstellung gewählt)
+  var farben = localStorage.getItem("rezeptkiste-farben-css");
+  if (farben) {
+    var st = document.createElement("style");
+    st.id = "rezeptkiste-farben";
+    st.textContent = farben + "body{background:var(--bg);}";
+    document.head.appendChild(st);
+  }
 } catch (e) {}
 </script>
 <style>
