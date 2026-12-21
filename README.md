@@ -11,7 +11,8 @@ Android und iOS und funktioniert offline.
 | `sw.js` | Service Worker – cached die App für Offline-Nutzung (wird aus `src/sw.js` gebaut) |
 | `manifest.json` | PWA-Manifest (Name, Icons, Farben) |
 | `icon-192.png` / `icon-512.png` | App-Icons |
-| `src/` | Quellcode (app.jsx, main.jsx, Vorlagen index.html und sw.js), Build siehe unten |
+| `src/` | Quellcode (app.jsx, main.jsx, logik.mjs), Build siehe unten |
+| `test/` | Tests für Import, Migration, Sync und Backup (`npm test`) |
 | `server/rezeptkiste-sync.js` | Sync-Server für gemeinsame Einkaufslisten |
 
 ## Bereitstellen
@@ -66,8 +67,8 @@ und ein API-Key ist hinterlegt, springt online der KI-Import ein.
   (WhatsApp, Mail, …) mit dem Rezept als Text **und** als `.rezept.json`-Datei. Der Empfänger
   importiert die Datei über **Import → Geteiltes Rezept** (funktioniert auch offline).
 - **Einkaufsliste teilen**: in der Einkaufsliste auf „Teilen"; der Empfänger lädt sie über
-  „Geteilte Liste laden". Geteilt wird ein Snapshot – für gleichzeitiges Live-Abhaken auf
-  mehreren Geräten wäre ein Server nötig.
+  „Geteilte Liste laden". Geteilt wird ein Snapshot. Wer gleichzeitig auf mehreren Geräten
+  abhaken will, nutzt die gemeinsame Liste (siehe unten).
 
 ## Gemeinsame Einkaufsliste (Live-Sync)
 
@@ -112,7 +113,9 @@ Aktivität werden nach 90 Tagen serverseitig gelöscht.
 | Nährwerttabellen anzeigen/berechnen | ❌ | ✅ (API-Key) |
 | PDF-Import | ❌ | ✅ (API-Key) |
 
-Die Daten liegen lokal im Browser-Speicher des Geräts (kein Sync zwischen Geräten).
+Rezepte und Kategorien liegen nur lokal im Browser-Speicher des Geräts; zwischen Geräten
+wandern sie per Backup oder geteilter Rezept-Datei. Live zwischen Geräten abgeglichen wird
+nur die gemeinsame Einkaufsliste (über den eigenen Sync-Server).
 
 ## Bauen & Veröffentlichen
 
@@ -141,3 +144,17 @@ wird. Nach Updates sucht die App beim Start und jedes Mal, wenn sie wieder in de
 `master` und veröffentlicht `dist/` auf GitHub Pages. Einmalig nötig: im Repo unter
 *Settings → Pages → Build and deployment* als *Source* „GitHub Actions" wählen.
 Bei Pull Requests wird nur gebaut und geprüft, nicht veröffentlicht.
+
+## Tests
+
+Die Datenlogik (XML-Import, Migration beim Start, Abgleich der gemeinsamen Liste,
+Backup-Import) liegt in `src/logik.mjs` und ist ohne Browser testbar:
+
+```bash
+npm test
+```
+
+Die Tests nutzen den eingebauten Test-Runner von Node (`node --test`), für den
+XML-Import `jsdom` als DOMParser. Die Sync-Tests starten den echten Sync-Server auf
+einem freien Port mit einer temporären Datendatei. Die GitHub Action führt die Tests
+bei jedem Push und Pull Request vor dem Build aus.

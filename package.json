@@ -5,6 +5,7 @@
   "description": "Rezepte speichern, kochen, einkaufen – offline nutzbare PWA",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
     "serve": "npx --yes serve ."
   },
   "dependencies": {
@@ -12,6 +13,7 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "jsdom": "31.3.0"
   }
 }

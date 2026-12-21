@@ -1,4 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
+  normalisiereImport, parseXmlLokal, fasseZusammen, opsAnwenden, abgleichUebernehmen,
+  leseBackup, backupZusammenfuehren,
+} from "./logik.mjs";
 
 /* ============================================================
    REZEPTKISTE – Rezepte speichern, kochen, einkaufen
@@ -107,73 +112,27 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
 `;
 
-/* ---------- Hilfsfunktionen ---------- */
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-
-const parseNum = (v) => {
-  if (v === null || v === undefined || v === "") return null;
-  const n = parseFloat(String(v).replace(",", "."));
-  return Number.isNaN(n) ? null : n;
-};
-
-const fmtMenge = (n) => {
-  if (n === null || n === undefined || n === "") return "";
-  const r = Math.round(Number(n) * 100) / 100;
-  return r.toLocaleString("de-DE", { maximumFractionDigits: 2, useGrouping: false });
-};
-
-const leereZutat = () => ({ id: uid(), menge: "", einheit: "", name: "" });
-
-const leeresRezept = () => ({
-  id: uid(), titel: "", beschreibung: "", portionen: 4,
-  zutaten: [leereZutat(), leereZutat(), leereZutat()],
-  schritte: [""],
-  zutatenTags: [], kategorieTags: [], kategorien: [],
-  backform: { typ: "", mass: "" }, naehrwerte: null,
-  bewertung: 0, erstellt: Date.now(),
-});
-
-/* ---------- Schema & Migration ---------- */
-const SCHEMA_VERSION = 2;
-
-function normalisiereRezept(r) {
-  if (!r || typeof r !== "object") r = {};
-  const x = { ...leeresRezept(), ...r };
-  x.id = r.id || uid();
-  x.titel = String(r.titel || "");
-  x.beschreibung = String(r.beschreibung || "");
-  x.portionen = parseNum(r.portionen) || 1;
-  x.zutaten = (Array.isArray(r.zutaten) ? r.zutaten : []).map(z => ({
-    id: z.id || uid(),
-    menge: z.menge === "" || z.menge === null || z.menge === undefined
-      ? null : (typeof z.menge === "number" ? z.menge : parseNum(z.menge)),
-    einheit: String(z.einheit || ""),
-    name: String(z.name || ""),
-  }));
-  x.schritte = (Array.isArray(r.schritte) ? r.schritte : []).map(String);
-  x.zutatenTags = Array.isArray(r.zutatenTags) ? r.zutatenTags.map(String) : [];
-  x.kategorieTags = Array.isArray(r.kategorieTags) ? r.kategorieTags.map(String) : [];
-  x.kategorien = Array.isArray(r.kategorien) ? r.kategorien.map(String) : [];
-  x.backform = r.backform && typeof r.backform === "object"
-    ? { typ: r.backform.typ || "", mass: String(r.backform.mass || "") }
-    : { typ: "", mass: "" };
-  x.naehrwerte = r.naehrwerte && typeof r.naehrwerte === "object" ? r.naehrwerte : null;
-  x.bewertung = Number(r.bewertung) || 0;
-  x.erstellt = Number(r.erstellt) || Date.now();
-  return x;
-}
-
 /* ---------- Persistenz (lokal auf dem Geraet, offline verfuegbar) ---------- */
 const P = "rezeptkiste-";
 async function ladeAlles() {
-  const out = { rezepte: [], kategorien: [], einkauf: { artikel: [] } };
+  const roh = {};
   for (const key of ["rezepte", "kategorien", "einkauf"]) {
-    try { const v = localStorage.getItem(P + key); if (v) out[key] = JSON.parse(v); } catch (e) {}
+    try { roh[key] = localStorage.getItem(P + key); } catch (e) { roh[key] = null; }
   }
   // Migration: Daten aus aelteren App-Versionen auf das aktuelle Schema heben
-  out.rezepte = (Array.isArray(out.rezepte) ? out.rezepte : []).map(normalisiereRezept);
+  const { daten, unlesbar } = migriereDaten(roh);
+  // Unlesbare Eintraege sichern, bevor der naechste Speichervorgang sie ueberschreibt
+  // (jeden Inhalt nur einmal, sonst entsteht bei jedem Start eine neue Kopie)
+  for (const key of unlesbar) {
+    try {
+      const praefix = P + key + "-unlesbar-";
+      const schonGesichert = Object.keys(localStorage)
+        .some(k => k.startsWith(praefix) && localStorage.getItem(k) === roh[key]);
+      if (!schonGesichert) localStorage.setItem(praefix + Date.now(), roh[key]);
+    } catch (e) {}
+  }
   try { localStorage.setItem(P + "version", String(SCHEMA_VERSION)); } catch (e) {}
-  return out;
+  return daten;
 }
 async function speichere(key, wert) {
   try { localStorage.setItem(P + key, JSON.stringify(wert)); }
@@ -282,56 +241,6 @@ async function extrahiereAusPdf(file) {
   return normalisiereImport(parseJsonLoose(text));
 }
 
-/* ---------- XML-Import: erst lokal parsen, sonst KI-Fallback ---------- */
-function parseXmlLokal(text) {
-  try {
-    // Fuehrende BOM/Leerzeichen entfernen – sonst verweigert der Browser-DOMParser die Deklaration
-    const sauber = String(text).replace(/^\uFEFF/, "").replace(/^\s+(?=<\?xml)/, "").trim();
-    const doc = new DOMParser().parseFromString(sauber, "text/xml");
-    if (doc.querySelector("parsererror")) return null;
-    const txt = (el) => (el && el.textContent ? el.textContent.trim() : "");
-    const pick = (sels) => {
-      for (const s of sels) { const el = doc.querySelector(s); if (txt(el)) return txt(el); }
-      return "";
-    };
-    const attr = (el, n) => (el && el.getAttribute(n)) || "";
-    // eigenen Textinhalt ohne den von Kind-Elementen einsammeln
-    const eigenerText = (el) => !el ? "" : [...el.childNodes]
-      .filter(k => k.nodeType === 3).map(k => k.textContent).join("").trim();
-
-    const titel = pick(["recipe > title", "rezept > titel", "title", "titel", "name"]);
-    const beschreibung = pick(["rezept > beschreibung", "beschreibung", "description", "summary"]);
-    const zutEls = [...doc.querySelectorAll("ingredient, zutat, ing")];
-    const zutaten = zutEls.map(el => {
-      const sub = (n) => txt(el.querySelector(n)) || attr(el, n) || "";
-      const menge = sub("amount") || sub("menge") || sub("qty") || sub("quantity");
-      const einheit = sub("unit") || sub("einheit");
-      // Name: eigenes Kind-Element, sonst der reine Textinhalt (bei Attribut-Mengen), sonst Attribut
-      let name = txt(el.querySelector("item, name, food")) || eigenerText(el) || attr(el, "name") || txt(el);
-      return { menge, einheit, name };
-    }).filter(z => z.name);
-
-    const schrittEls = [...doc.querySelectorAll("step, schritt, instruction, direction")];
-    let schritte = schrittEls.map(el => {
-      const t = txt(el);
-      const titelAttr = attr(el, "titel") || attr(el, "title") || txt(el.querySelector("titel, title"));
-      // Schritt-Titel voranstellen, falls vorhanden und nicht schon im Text enthalten
-      return titelAttr && !t.toLowerCase().startsWith(titelAttr.toLowerCase())
-        ? titelAttr + ": " + t : t;
-    }).filter(Boolean);
-    if (!schritte.length) {
-      const block = pick(["instructions", "zubereitung", "directions", "preparation"]);
-      if (block) schritte = block.split(/\n+/).map(s => s.trim()).filter(Boolean);
-    }
-    const notizen = pick(["rezept > notizen", "notizen", "notes", "hinweis", "tipp"]);
-    if (notizen) schritte.push("Notiz: " + notizen);
-
-    const portionen = pick(["yield", "servings", "portionen", "portions"]);
-    if (!titel && !zutaten.length) return null;
-    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte });
-  } catch (e) { return null; }
-}
-
 async function extrahiereAusXml(file) {
   const text = await file.text();
   const lokal = parseXmlLokal(text);
@@ -346,67 +255,7 @@ async function extrahiereAusXml(file) {
   return normalisiereImport(parseJsonLoose(antwort));
 }
 
-function normalisiereImport(j) {
-  const r = leeresRezept();
-  r.titel = String(j.titel || j.title || "").trim();
-  r.beschreibung = String(j.beschreibung || "").trim();
-  r.portionen = parseNum(j.portionen) || 4;
-  const bf = j.backform && typeof j.backform === "object" ? j.backform : {};
-  r.backform = {
-    typ: ["rund", "springform", "kasten", "blech"].includes(bf.typ) ? bf.typ : "",
-    mass: bf.mass !== null && bf.mass !== undefined ? String(bf.mass) : "",
-  };
-  r.zutaten = (Array.isArray(j.zutaten) ? j.zutaten : []).map(z => ({
-    id: uid(),
-    menge: z.menge !== null && z.menge !== undefined && z.menge !== "" ? String(z.menge).replace(".", ",") : "",
-    einheit: String(z.einheit || ""),
-    name: String(z.name || ""),
-  })).filter(z => z.name.trim());
-  if (!r.zutaten.length) r.zutaten = [leereZutat()];
-  r.schritte = (Array.isArray(j.schritte) ? j.schritte : []).map(s => String(s).trim()).filter(Boolean);
-  if (!r.schritte.length) r.schritte = [""];
-  return r;
-}
-
-/* ---------- Einkaufsliste: Zutaten zusammenfassen ---------- */
-function fasseZusammen(auswahl) {
-  const map = new Map();
-  for (const { rezept, portionen } of auswahl) {
-    const faktor = (portionen || rezept.portionen || 1) / (rezept.portionen || 1);
-    for (const z of rezept.zutaten) {
-      const name = (z.name || "").trim();
-      if (!name) continue;
-      const einheit = (z.einheit || "").trim();
-      const key = name.toLowerCase() + "|" + einheit.toLowerCase();
-      const menge = z.menge !== null && z.menge !== undefined ? Number(z.menge) * faktor : null;
-      if (map.has(key)) {
-        const e = map.get(key);
-        if (menge !== null) e.menge = (e.menge || 0) + menge;
-        if (!e.quellen.includes(rezept.titel)) e.quellen.push(rezept.titel);
-      } else {
-        map.set(key, { key, name, einheit, menge, checked: false, quellen: [rezept.titel] });
-      }
-    }
-  }
-  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "de"));
-}
-
-/* ---------- Gemeinsame Liste (Live-Sync) ---------- */
-function opsAnwenden(artikel, ops) {
-  let neu = Array.isArray(artikel) ? [...artikel] : [];
-  for (const op of ops || []) {
-    if (!op || typeof op !== "object") continue;
-    if (op.typ === "setzen" && Array.isArray(op.artikel)) neu = [...op.artikel];
-    else if (op.typ === "leeren") neu = [];
-    else if (op.typ === "ergaenzen" && op.artikel && op.artikel.name)
-      neu = [...neu.filter(a => a.key !== op.artikel.key), op.artikel];
-    else if (op.typ === "haken")
-      neu = neu.map(a => a.key === op.key ? { ...a, checked: !!op.checked } : a);
-    else if (op.typ === "entfernen") neu = neu.filter(a => a.key !== op.key);
-  }
-  return neu;
-}
-
+/* ---------- Gemeinsame Liste (Live-Sync): Server-Anfragen ---------- */
 function syncBasis(url) { return String(url || "").trim().replace(/\/+$/, ""); }
 
 async function syncAnfrage(url, pfad, options) {
@@ -1093,14 +942,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, vorauswahl, teilenListe, me
       const res = anzahl
         ? await sendeOps(syncUrl, s.listeId, s.ausstehend)
         : await holeListe(syncUrl, s.listeId);
-      setEinkauf(prev => {
-        if (!prev.sync || prev.sync.listeId !== s.listeId) return prev;
-        return {
-          ...prev,
-          artikel: res.artikel,
-          sync: { ...prev.sync, version: res.version, ausstehend: (prev.sync.ausstehend || []).slice(anzahl) },
-        };
-      });
+      setEinkauf(prev => abgleichUebernehmen(prev, s.listeId, anzahl, res));
       setVerbunden(true);
     } catch (e) { setVerbunden(false); }
     abgleichLaeuft.current = false;
@@ -1607,17 +1449,13 @@ export default function App() {
     if (!file) return;
     try {
       const j = JSON.parse(await file.text());
-      const roh = j && Array.isArray(j.rezepte) ? j : null;
-      if (!roh) throw new Error("kein Rezeptkiste-Backup erkannt");
-      const importiert = roh.rezepte.map(normalisiereRezept);
-      const map = new Map(rezepte.map(r => [r.id, r]));
-      for (const r of importiert) map.set(r.id, r);
-      speichereRezepte([...map.values()]);
-      if (Array.isArray(roh.kategorien))
-        speichereKategorien([...new Set([...kategorien, ...roh.kategorien.map(String)])]);
-      if (roh.einkauf && Array.isArray(roh.einkauf.artikel) && roh.einkauf.artikel.length && !(einkauf.artikel || []).length)
-        setEinkauf(roh.einkauf);
-      zeigeToast(importiert.length + " Rezepte übernommen (mit vorhandenen zusammengeführt).");
+      const backup = leseBackup(j);
+      if (!backup) throw new Error("kein Rezeptkiste-Backup erkannt");
+      const neu = backupZusammenfuehren({ rezepte, kategorien, einkauf }, backup);
+      speichereRezepte(neu.rezepte);
+      if (neu.kategorien !== kategorien) speichereKategorien(neu.kategorien);
+      if (neu.einkauf !== einkauf) setEinkauf(neu.einkauf);
+      zeigeToast(neu.anzahl + " Rezepte übernommen (mit vorhandenen zusammengeführt).");
     } catch (e) {
       zeigeToast("Backup-Import fehlgeschlagen: " + (e.message || "ungültige Datei"));
     }
