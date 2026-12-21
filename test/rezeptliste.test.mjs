@@ -10,13 +10,13 @@ test("Ohne gespeicherte Einstellungen gilt der Standard", () => {
   assert.deepEqual(normalisiereRezeptAnsicht(undefined), STANDARD_REZEPTANSICHT);
   assert.deepEqual(normalisiereRezeptAnsicht("kaputt"), STANDARD_REZEPTANSICHT);
   assert.deepEqual(STANDARD_REZEPTANSICHT,
-    { sort: "neu", ansicht: "kacheln", bilder: true, beschreibung: true, tags: true });
+    { sort: "neu", ansicht: "kacheln", bilder: true, beschreibung: true, tags: true, zeiten: true });
 });
 
 test("Gespeicherte Einstellungen bleiben erhalten, Unbekanntes fällt auf den Standard", () => {
   assert.deepEqual(
-    normalisiereRezeptAnsicht({ sort: "az", ansicht: "liste", bilder: false, beschreibung: false, tags: false }),
-    { sort: "az", ansicht: "liste", bilder: false, beschreibung: false, tags: false },
+    normalisiereRezeptAnsicht({ sort: "az", ansicht: "liste", bilder: false, beschreibung: false, tags: false, zeiten: false }),
+    { sort: "az", ansicht: "liste", bilder: false, beschreibung: false, tags: false, zeiten: false },
   );
   assert.deepEqual(
     normalisiereRezeptAnsicht({ sort: "zufall", ansicht: "raster", bilder: "nein", extra: 1 }),

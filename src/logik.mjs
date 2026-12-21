@@ -40,7 +40,56 @@ export const leeresRezept = () => ({
   zutatenTags: [], kategorieTags: [], kategorien: [],
   backform: { typ: "", mass: "" }, naehrwerte: null,
   bewertung: 0, erstellt: Date.now(), bild: "",
+  zeiten: { gesamt: null, koch: null, arbeit: null },
 });
+
+/* ---------- Zeitangaben ----------
+   Gespeichert in Minuten: { gesamt, koch, arbeit }, jeweils Zahl oder null.
+   Eingaben wie "20", "20 Minuten", "1 Std. 30 Min.", "1,5 h", "1:30" oder ISO "PT1H30M". */
+export const ZEIT_FELDER = [["arbeit", "Arbeitszeit"], ["koch", "Koch-/Backzeit"], ["gesamt", "Gesamtdauer"]];
+
+export function parseDauer(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+  const t = String(v).trim().toLowerCase();
+  if (!t) return null;
+  const iso = t.match(/^p(?:\d+d)?t?(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:\d+(?:\.\d+)?s)?$/);
+  if (iso && (iso[1] || iso[2])) return Math.round((Number(iso[1] || 0) * 60) + Number(iso[2] || 0)) || null;
+  const uhr = t.match(/^(\d+):(\d{1,2})(?:\s*(?:h|std\.?|stunden?))?$/);
+  if (uhr) return (Number(uhr[1]) * 60 + Number(uhr[2])) || null;
+  const zahl = "(\\d+(?:[.,]\\d+)?|[½¼¾])";
+  const std = t.match(new RegExp(zahl + "\\s*(?:h\\b|std\\.?|stunden?)"));
+  const min = t.match(new RegExp(zahl + "\\s*(?:m\\b|min\\.?|minuten?)"));
+  if (std || min) {
+    // "1 Std. 10": die Zahl nach den Stunden ohne Einheit sind Minuten
+    const rest = std && !min ? t.slice(std.index + std[0].length).match(/^\s*(\d+)\s*$/) : null;
+    const m = (std ? parseNum(std[1]) * 60 : 0) + (min ? parseNum(min[1]) : rest ? Number(rest[1]) : 0);
+    return m > 0 ? Math.round(m) : null;
+  }
+  const nur = parseNum(t);
+  return nur && nur > 0 ? Math.round(nur) : null; // reine Zahl = Minuten
+}
+
+/** 45 -> "45 Min.", 90 -> "1 Std. 30 Min.", 120 -> "2 Std." */
+export function fmtDauer(min) {
+  const m = parseDauer(min);
+  if (!m) return "";
+  const h = Math.floor(m / 60), r = m % 60;
+  if (!h) return r + " Min.";
+  return h + " Std." + (r ? " " + r + " Min." : "");
+}
+
+export function normalisiereZeiten(z) {
+  const x = istObjekt(z) ? z : {};
+  return { gesamt: parseDauer(x.gesamt), koch: parseDauer(x.koch), arbeit: parseDauer(x.arbeit) };
+}
+
+/** Gesamtdauer: angegeben, sonst Arbeits- plus Kochzeit (falls bekannt). */
+export function gesamtDauer(r) {
+  const z = normalisiereZeiten(r && r.zeiten);
+  if (z.gesamt) return z.gesamt;
+  return (z.arbeit || 0) + (z.koch || 0) || null;
+}
 
 /* ---------- Titelbild ----------
    Das Bild liegt als verkleinertes JPEG (Data-URL) direkt im Rezept, damit es
@@ -93,6 +142,7 @@ export function normalisiereRezept(r) {
   x.bewertung = Number(r.bewertung) || 0;
   x.erstellt = Number(r.erstellt) || Date.now();
   x.bild = istBildDaten(r.bild) ? r.bild : "";
+  x.zeiten = normalisiereZeiten(r.zeiten);
   return x;
 }
 
@@ -232,6 +282,7 @@ export function normalisiereImport(j) {
   if (istObjekt(j.naehrwerte) && istObjekt(j.naehrwerte.proPortion)) r.naehrwerte = j.naehrwerte;
   // Titelbild aus einer geteilten Rezeptdatei
   if (istBildDaten(j.bild)) r.bild = j.bild;
+  r.zeiten = normalisiereZeiten(j.zeiten);
   return r;
 }
 
@@ -301,6 +352,13 @@ export function parseXmlLokal(text, Parser = globalThis.DOMParser) {
 
     const portionen = pick(["yield", "servings", "portionen", "portions"]);
 
+    // Zeiten (optional). <zubereitungszeit> aus älteren Dateien gilt als Gesamtdauer.
+    const zeiten = {
+      gesamt: pick(["gesamtzeit", "gesamtdauer", "dauer", "totaltime", "totalTime", "total_time", "zubereitungszeit"]),
+      koch: pick(["kochzeit", "backzeit", "cooktime", "cookTime", "cook_time"]),
+      arbeit: pick(["arbeitszeit", "vorbereitungszeit", "preptime", "prepTime", "prep_time"]),
+    };
+
     // Schlagwörter (optional): Kategorien -> kategorieTags, Hauptzutaten -> zutatenTags
     const liste = (sel) => [...doc.querySelectorAll(sel)].map(txt).filter(Boolean);
     const kategorieTags = [
@@ -331,7 +389,7 @@ export function parseXmlLokal(text, Parser = globalThis.DOMParser) {
     }
 
     if (!titel && !zutaten.length) return null;
-    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte });
+    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte, zeiten });
   } catch (e) { return null; }
 }
 
@@ -689,11 +747,12 @@ export const REZEPT_SORTIERUNGEN = [
   ["bewertung", "Beste Bewertung"],
   ["az", "A–Z"],
   ["za", "Z–A"],
+  ["dauer", "Schnellste zuerst"],
 ];
 const SORT_IDS = new Set(REZEPT_SORTIERUNGEN.map(([id]) => id));
 
 export const STANDARD_REZEPTANSICHT = {
-  sort: "neu", ansicht: "kacheln", bilder: true, beschreibung: true, tags: true,
+  sort: "neu", ansicht: "kacheln", bilder: true, beschreibung: true, tags: true, zeiten: true,
 };
 
 /** Bereinigt gespeicherte Einstellungen; Unbekanntes fällt auf den Standard zurück. */
@@ -706,6 +765,7 @@ export function normalisiereRezeptAnsicht(e) {
     bilder: bool("bilder"),
     beschreibung: bool("beschreibung"),
     tags: bool("tags"),
+    zeiten: bool("zeiten"),
   };
 }
 
@@ -718,6 +778,8 @@ export function sortiereRezepte(rezepte, sort = "neu") {
     bewertung: (a, b) => (b.bewertung || 0) - (a.bewertung || 0) || titel(a, b),
     az: titel,
     za: (a, b) => titel(b, a),
+    // ohne Zeitangabe ans Ende
+    dauer: (a, b) => (gesamtDauer(a) || Infinity) - (gesamtDauer(b) || Infinity) || titel(a, b),
   }[sort] || ((a, b) => (b.erstellt || 0) - (a.erstellt || 0));
   return [...(rezepte || [])].sort(vergleich);
 }

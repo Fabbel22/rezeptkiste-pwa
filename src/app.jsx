@@ -7,6 +7,7 @@ import {
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
   aktiveEinkaufsliste, alleTagsVon, istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
+  ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -117,6 +118,17 @@ h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .bildvorschau.leer svg{width:40px;height:40px;}
 .btn svg{width:18px;height:18px;flex:none;}
 .sortwahl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.kartenmeta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;}
+.dauer{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;color:var(--ton);font-variant-numeric:tabular-nums;}
+.dauer svg{width:15px;height:15px;flex:none;}
+.zeitleiste{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;}
+.zeitleiste div{background:var(--karte);border:1px solid var(--linie);border-radius:10px;padding:6px 12px;min-width:96px;}
+.zeitleiste dt{font-size:12px;color:var(--ton);font-weight:600;}
+.zeitleiste dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;}
+.zeitfelder{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:440px;}
+.zeitfeld{display:flex;flex-direction:column;gap:3px;}
+.zeitfeld span:first-child{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.zeithinweis{font-size:12px;min-height:16px;}
 .panel{background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:18px;margin-top:16px;}
 .tag{display:inline-flex;align-items:center;gap:6px;background:var(--tag-bg);border:1px solid var(--linie);color:var(--tag-text);
   border-radius:999px;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.5;}
@@ -566,12 +578,13 @@ async function berechneNaehrwerte(rezept) {
 
 const EXTRAKT_PROMPT =
   "Extrahiere das Rezept aus diesem Dokument. Antworte NUR mit JSON, ohne Markdown, exakt in diesem Format:\n" +
-  '{"titel":"...","beschreibung":"...","portionen":4,"zutaten":[{"menge":250,"einheit":"g","name":"Mehl"}],"schritte":["..."],"backform":{"typ":"","mass":""}}\n' +
+  '{"titel":"...","beschreibung":"...","portionen":4,"zutaten":[{"menge":250,"einheit":"g","name":"Mehl"}],"schritte":["..."],"backform":{"typ":"","mass":""},"zeiten":{"arbeit":15,"koch":30,"gesamt":45}}\n' +
   "Regeln: menge als Zahl mit Punkt als Dezimaltrennzeichen oder null, wenn keine Menge angegeben ist. " +
   'einheit leer lassen bei Stueckzahlen (z.B. 2 Eier -> menge 2, einheit "", name "Eier"). ' +
   "schritte als einzelne, vollstaendige Zubereitungsschritte. " +
   'backform.typ: "rund", "springform", "kasten" oder "blech", falls das Rezept eine Backform nennt, sonst leer; ' +
-  "backform.mass: Durchmesser bzw. Laenge in cm als Zahl (ohne Einheit), sonst leer. Alles auf Deutsch.";
+  "backform.mass: Durchmesser bzw. Laenge in cm als Zahl (ohne Einheit), sonst leer. " +
+  "zeiten in Minuten als Zahl (arbeit = Arbeits-/Vorbereitungszeit, koch = Koch-/Backzeit, gesamt = Gesamtdauer), null wenn nicht genannt. Alles auf Deutsch.";
 
 function dateiZuBase64(file) {
   return new Promise((res, rej) => {
@@ -658,7 +671,8 @@ async function bildVerkleinern(file) {
 /* ---------- Teilen & Backup ---------- */
 function rezeptAlsText(r) {
   const kopf = r.titel + "\n" + r.portionen + " Portionen"
-    + (formLabel(r.backform) ? " · " + formLabel(r.backform) : "");
+    + (formLabel(r.backform) ? " · " + formLabel(r.backform) : "")
+    + (zeitTeile(r).length ? "\n" + zeitTeile(r).join(" · ") : "");
   const z = r.zutaten.map(x => "- " + [fmtMenge(x.menge), x.einheit, x.name].filter(Boolean).join(" ")).join("\n");
   const s = r.schritte.map((x, i) => (i + 1) + ". " + x).join("\n");
   return kopf + (r.beschreibung ? "\n" + r.beschreibung : "")
@@ -756,6 +770,7 @@ const ICONS = {
   zurueck: "M15 5l-7 7 7 7",
   import: "M12 3v12M7 10l5 5 5-5M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17",
   kamera: "M4 8h3l1.6-2.4A1.5 1.5 0 0 1 9.9 5h4.2a1.5 1.5 0 0 1 1.3.6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7",
+  uhr: "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18zM12 7v5l3 2",
   bild: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 4 4 3-3 6 6M15.5 8.5a1 1 0 1 0 0 .01",
   zahnrad: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.4 7.4 0 0 1-1.8 1l-.3 2h-4l-.3-2a7.4 7.4 0 0 1-1.8-1l-1.9.7-2-3.4 1.6-1.2a7.6 7.6 0 0 1 0-3L3 9.3l2-3.4 1.9.7a7.4 7.4 0 0 1 1.8-1l.3-2h4l.3 2a7.4 7.4 0 0 1 1.8 1l1.9-.7 2 3.4-1.6 1.2a7.6 7.6 0 0 1 0 3z",
 };
@@ -835,6 +850,7 @@ function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurLis
   };
   const meta = (r) => {
     const teile = [r.portionen + (r.portionen === 1 ? " Portion" : " Portionen"), r.zutaten.length + " Zutaten"];
+    if (gesamtDauer(r)) teile.unshift(fmtDauer(gesamtDauer(r)));
     if (r.schritte.length) teile.push(r.schritte.length + (r.schritte.length === 1 ? " Schritt" : " Schritte"));
     return teile;
   };
@@ -954,6 +970,20 @@ function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurLis
       )}
     </div>
   );
+}
+
+/* ---------- Zeitangaben ---------- */
+/* "Gesamt 45 Min.", "Arbeitszeit 15 Min.", "Koch-/Backzeit 30 Min." – nur was bekannt ist */
+function zeitAngaben(r) {
+  const z = normalisiereZeiten(r.zeiten);
+  const g = gesamtDauer(r);
+  return [["Gesamt", g], ["Arbeitszeit", z.arbeit], ["Koch-/Backzeit", z.koch]]
+    .filter(([, m]) => m).map(([label, m]) => [label, fmtDauer(m)]);
+}
+const zeitTeile = (r) => zeitAngaben(r).map(([label, wert]) => label + " " + wert);
+function Dauer({ rezept }) {
+  const g = gesamtDauer(rezept);
+  return g ? <span className="dauer" title="Gesamtdauer"><Icon name="uhr" />{fmtDauer(g)}</span> : null;
 }
 
 /* ---------- Übersicht ---------- */
@@ -1089,7 +1119,7 @@ function ListeView({ rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) 
             <button key={r.id} className={"karte" + (mitBildern ? " mitbild" : "")} onClick={() => oeffnen(r.id)}>
               {mitBildern && <RezeptBild rezept={r} className="kartenbild" />}
               <h3 style={{ marginBottom: 4 }}>{r.titel}</h3>
-              <div style={{ marginBottom: 8 }}><Sterne wert={r.bewertung} klein /></div>
+              <div className="kartenmeta"><Sterne wert={r.bewertung} klein />{ansicht.zeiten && <Dauer rezept={r} />}</div>
               {ansicht.beschreibung && r.beschreibung && (
                 <p className="klein ton" style={{ margin: "0 0 10px", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
                   {r.beschreibung}
@@ -1106,6 +1136,7 @@ function ListeView({ rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) 
               {mitBildern && <RezeptBild rezept={r} className="zeilenbild" />}
               <span className="rtext">
                 <span className="rtitel">{r.titel}</span>
+                {ansicht.zeiten && gesamtDauer(r) && <span className="klein ton"><Dauer rezept={r} /></span>}
                 {ansicht.beschreibung && r.beschreibung && <span className="klein ton rbeschr">{r.beschreibung}</span>}
                 {ansicht.tags && <span className="rtags"><TagListe rezept={tagsVon(r)} /></span>}
               </span>
@@ -1146,6 +1177,10 @@ function ListeView({ rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) 
           <input type="checkbox" checked={ansicht.tags} onChange={e => einstellen({ tags: e.target.checked })} />
           <span>Schlagwörter anzeigen</span>
         </label>
+        <label className="umschalter">
+          <input type="checkbox" checked={ansicht.zeiten} onChange={e => einstellen({ zeiten: e.target.checked })} />
+          <span>Zubereitungsdauer anzeigen</span>
+        </label>
         <p className="klein ton" style={{ marginTop: 16 }}>Gilt nur auf diesem Gerät.</p>
       </div>
       </div>
@@ -1159,6 +1194,9 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
   const [r, setR] = useState(() => {
     const x = JSON.parse(JSON.stringify(start));
     if (!x.backform) x.backform = { typ: "", mass: "" };
+    // Zeiten im Formular als Text (Minuten), damit auch "1 Std. 30" eingetippt werden kann
+    const z = normalisiereZeiten(x.zeiten);
+    x.zeiten = { gesamt: z.gesamt ? String(z.gesamt) : "", koch: z.koch ? String(z.koch) : "", arbeit: z.arbeit ? String(z.arbeit) : "" };
     return x;
   });
   const [neueKat, setNeueKat] = useState("");
@@ -1236,6 +1274,27 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
       <label className="feld">Portionen</label>
       <input type="number" min="1" value={r.portionen} style={{ maxWidth: 120 }}
         onChange={e => set({ portionen: e.target.value })} />
+
+      <label className="feld">Zeiten in Minuten (optional)</label>
+      <div className="zeitfelder">
+        {ZEIT_FELDER.map(([k, label]) => {
+          const summe = (parseDauer(r.zeiten.arbeit) || 0) + (parseDauer(r.zeiten.koch) || 0);
+          const eingabe = r.zeiten[k];
+          const verstanden = parseDauer(eingabe);
+          return (
+            <label key={k} className="zeitfeld">
+              <span className="klein ton">{label}</span>
+              <input value={eingabe} inputMode="numeric" aria-label={label + " in Minuten"}
+                placeholder={k === "gesamt" && summe ? String(summe) : k === "arbeit" ? "15" : k === "koch" ? "30" : "45"}
+                onChange={e => set({ zeiten: { ...r.zeiten, [k]: e.target.value } })} />
+              <span className="klein ton zeithinweis">
+                {eingabe && !verstanden ? "nicht erkannt" : verstanden && String(verstanden) !== eingabe.trim() ? "= " + fmtDauer(verstanden)
+                  : k === "gesamt" && !eingabe && summe ? "leer = " + fmtDauer(summe) : "\u00a0"}
+              </span>
+            </label>
+          );
+        })}
+      </div>
 
       <label className="feld">Backform (optional, fuer Backrezepte)</label>
       <div className="zeile" style={{ maxWidth: 440, flexWrap: "wrap" }}>
@@ -1371,6 +1430,13 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
           <div className="klein ton" style={{ marginTop: 4 }}>
             {basisP} Portionen{formLabel(bf) ? " · " + formLabel(bf) : ""}{rezept.beschreibung ? " · " + rezept.beschreibung : ""}
           </div>
+          {zeitAngaben(rezept).length > 0 && (
+            <dl className="zeitleiste" aria-label="Zeiten">
+              {zeitAngaben(rezept).map(([label, wert]) => (
+                <div key={label}><dt>{label}</dt><dd>{wert}</dd></div>
+              ))}
+            </dl>
+          )}
         </div>
         <div>
           <div className="klein ton" style={{ marginBottom: 2 }}>Deine Bewertung</div>
@@ -2508,6 +2574,7 @@ export default function App() {
       .filter(z => z.name.trim())
       .map(z => ({ ...z, name: z.name.trim(), einheit: z.einheit.trim(), menge: parseNum(z.menge) })),
     schritte: f.schritte.map(s => s.trim()).filter(Boolean),
+    zeiten: normalisiereZeiten(f.zeiten),
   });
 
   const speichernAusForm = async (form, modus) => {
