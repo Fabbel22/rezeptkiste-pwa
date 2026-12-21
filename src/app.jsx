@@ -37,18 +37,19 @@ const CSS = `
   --tag-bg:#EDF1E4; --tag-text:#43503D; --zutat-bg:#FBF3DF; --zutat-rand:#EBDDB4; --zutat-text:#7A5A10;
   --eigene-bg:#E7ECE9; --eigene-rand:#CFD9D2; --eigene-text:#33534A; --schatten:rgba(35,40,32,.10);
   --seite-b:232px;
+  --schrift-titel:'Fraunces',Georgia,serif; --schrift-text:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
 }
 :root[data-theme="dunkel"]{${DUNKEL}}
 @media (prefers-color-scheme:dark){ :root:not([data-theme="hell"]){${DUNKEL}} }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 .app{min-height:100vh;background:var(--bg);color:var(--tinte);
-  font:16px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding-bottom:56px;}
+  font:16px/1.5 var(--schrift-text);padding-bottom:56px;}
 .app{--tab-h:64px;}
 .wrap{max-width:880px;margin:0 auto;padding:0 16px;}
 .hdr{position:sticky;top:0;z-index:20;background:var(--kopf);color:var(--kopf-text);box-shadow:0 2px 10px rgba(35,40,32,.18);
   padding-top:env(safe-area-inset-top);}
 .hdr .wrap{display:flex;align-items:center;gap:8px;padding-top:10px;padding-bottom:10px;min-height:56px;}
-.brand{font-family:'Fraunces',serif;font-weight:700;font-size:22px;margin-right:auto;letter-spacing:.3px;
+.brand{font-family:var(--schrift-titel);font-weight:700;font-size:22px;margin-right:auto;letter-spacing:.3px;
   display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:inherit;padding:0;cursor:pointer;}
 .tabs{display:flex;align-items:center;gap:6px;}
 .navbtn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid rgba(255,255,255,.38);
@@ -84,7 +85,7 @@ const CSS = `
 }
 @media (min-width:720px){ .navbtn .kurz{display:none;} }
 @media (min-width:720px) and (max-width:899px){ .tabs{gap:4px;} .navbtn{padding:0 10px;gap:5px;} .navbtn.nurIcon{padding:0 9px;} }
-h1,h2,h3{font-family:'Fraunces',serif;font-weight:600;line-height:1.25;margin:0;}
+h1,h2,h3{font-family:var(--schrift-titel);font-weight:600;line-height:1.25;margin:0;}
 h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .ton{color:var(--ton);} .klein{font-size:13.5px;}
 .karten{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:18px;margin-top:18px;}
@@ -106,7 +107,7 @@ h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .zeilenbild{flex:none;width:56px;height:56px;border-radius:10px;object-fit:cover;background:var(--tag-bg);}
 .zeilenbild.ohne{font-size:24px;}
 .rtext{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
-.rtitel{font-family:'Fraunces',serif;font-weight:600;font-size:17px;line-height:1.25;overflow-wrap:anywhere;}
+.rtitel{font-family:var(--schrift-titel);font-weight:600;font-size:17px;line-height:1.25;overflow-wrap:anywhere;}
 .rbeschr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rtags{margin-top:4px;}
 .rsterne{flex:none;align-self:flex-start;margin-top:2px;}
@@ -195,10 +196,10 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .cook .fuss button:disabled{opacity:.4;}
 .cook .beenden{flex:none;background:transparent;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;
   padding:0 14px;min-height:40px;font-size:14px;cursor:pointer;white-space:nowrap;}
-.cook .num{font-family:'Fraunces',serif;font-weight:700;font-size:110px;line-height:1;opacity:.16;
+.cook .num{font-family:var(--schrift-titel);font-weight:700;font-size:110px;line-height:1;opacity:.16;
   position:absolute;top:14px;right:22px;pointer-events:none;user-select:none;}
 .cook .inhalt{flex:1;overflow:auto;padding:12px 22px 22px;max-width:760px;margin:0 auto;width:100%;position:relative;}
-.cook .schritttext{font-size:clamp(20px,3.4vw,27px);line-height:1.55;font-family:'Fraunces',serif;font-weight:500;}
+.cook .schritttext{font-size:clamp(20px,3.4vw,27px);line-height:1.55;font-family:var(--schrift-titel);font-weight:500;}
 .cook .fuss{display:flex;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));}
 .cook .fuss button{flex:1;font-size:17px;padding:15px;border-radius:12px;border:none;cursor:pointer;font-weight:700;}
 .cook ul.mise{list-style:none;padding:0;margin:14px 0;}
@@ -230,14 +231,14 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 }
 .zutzeile{display:grid;grid-template-columns:78px 88px 1fr 44px;gap:7px;margin-bottom:7px;}
 .schrittzeile{display:grid;grid-template-columns:28px 1fr 44px;gap:8px;margin-bottom:8px;align-items:start;}
-.schrittzeile .nr{font-family:'Fraunces',serif;font-weight:700;color:var(--ton);padding-top:9px;text-align:right;}
+.schrittzeile .nr{font-family:var(--schrift-titel);font-weight:700;color:var(--ton);padding-top:9px;text-align:right;}
 .xbtn{border:1px solid var(--linie);background:var(--feld);color:var(--rot);border-radius:10px;cursor:pointer;font-size:20px;min-height:44px;}
 .tabelle{width:100%;border-collapse:collapse;margin-top:8px;}
 .tabelle td{padding:8px 6px;border-bottom:1px solid var(--linie);vertical-align:top;}
 .tabelle td:first-child{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;width:120px;}
 .timerbox{margin-top:18px;display:inline-flex;align-items:center;gap:12px;background:rgba(255,255,255,.1);
   border-radius:12px;padding:10px 16px;}
-.timerbox .zeit{font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;font-family:'Fraunces',serif;}
+.timerbox .zeit{font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;font-family:var(--schrift-titel);}
 .offline{background:#8A6A12;color:#fff;font-size:13.5px;padding:8px 14px;text-align:center;}
 .punkt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:baseline;}
 .tabelle.nwt td:first-child{font-weight:500;white-space:normal;width:auto;}
@@ -251,7 +252,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;min-height:96px;
   box-shadow:0 1px 2px rgba(35,40,32,.05);transition:transform .12s ease,box-shadow .12s ease;}
 .listenkachel:hover{transform:translateY(-1px);box-shadow:0 6px 16px var(--schatten);}
-.listenkachel .lname{font-family:'Fraunces',serif;font-weight:600;font-size:19px;line-height:1.25;min-width:0;overflow-wrap:anywhere;}
+.listenkachel .lname{font-family:var(--schrift-titel);font-weight:600;font-size:19px;line-height:1.25;min-width:0;overflow-wrap:anywhere;}
 .listenkachel .fortschritt{display:block;margin:4px 0 0;}
 .listenkachel .lvorschau{font-size:13px;color:var(--ton);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .listenkachel.neu{align-items:center;justify-content:center;flex-direction:row;gap:8px;border-style:dashed;border-width:1.5px;
@@ -277,7 +278,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zurueck svg{width:20px;height:20px;}
 .listenkopf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;}
 .listenkopf h1{cursor:text;overflow-wrap:anywhere;}
-.namefeld{font-family:'Fraunces',serif;font-size:24px;font-weight:600;flex:1;min-width:200px;}
+.namefeld{font-family:var(--schrift-titel);font-size:24px;font-weight:600;flex:1;min-width:200px;}
 .kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px;}
 @media (max-width:400px){ .kacheln{grid-template-columns:1fr 1fr;gap:8px;} }
 .kachel{position:relative;display:flex;background:var(--karte);border:1px solid var(--linie);border-radius:14px;
@@ -399,12 +400,12 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zuletzt::-webkit-scrollbar{display:none;}
 .mini{flex:none;width:158px;min-height:92px;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:space-between;gap:8px;
   text-align:left;font:inherit;color:inherit;cursor:pointer;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:12px;}
-.mini strong{font-family:'Fraunces',serif;font-weight:600;font-size:16px;line-height:1.25;overflow:hidden;display:-webkit-box;
+.mini strong{font-family:var(--schrift-titel);font-weight:600;font-size:16px;line-height:1.25;overflow:hidden;display:-webkit-box;
   -webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
 .schritte{display:grid;gap:10px;margin-top:16px;}
 .schrittkarte{display:flex;gap:14px;align-items:flex-start;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;}
 .schrittkarte .nr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--gruen);color:var(--auf-gruen);
-  font-family:'Fraunces',serif;font-weight:700;}
+  font-family:var(--schrift-titel);font-weight:700;}
 .schrittkarte p{margin:2px 0 10px;font-size:14px;color:var(--ton);}
 @media (max-width:560px){ .chipreihe,.zuletzt{margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px;} }
 @media (min-width:720px){ .vorschlaege.drei{grid-template-columns:repeat(3,1fr);} .vorschlaege.drei .vorschlag.kompakt{align-items:flex-start;} }
@@ -1721,7 +1722,7 @@ function KochModus({ rezept, schliessen }) {
     <div className="cook" role="dialog" aria-label="Kochmodus">
       <div className="balken"><i style={{ width: fortschritt + "%" }} /></div>
       <div className="kopf">
-        <strong style={{ fontFamily: "'Fraunces',serif", fontSize: 17, marginRight: "auto", paddingRight: 8 }}>{rezept.titel}</strong>
+        <strong style={{ fontFamily: "var(--schrift-titel)", fontSize: 17, marginRight: "auto", paddingRight: 8 }}>{rezept.titel}</strong>
         <span className="portion">
           <button onClick={() => setPortionen(p => Math.max(1, p - 1))} aria-label="Weniger Portionen">−</button>
           <span>{portionen} Port.</span>
