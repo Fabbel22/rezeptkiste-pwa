@@ -9,6 +9,7 @@ import {
   istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
+  FARB_VORSCHLAEGE, EINZELFARBEN, normalisiereFarbwahl, istStandardFarbwahl, farbPalette, farbCss, normalisiereHex, statusleistenFarbe,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -20,58 +21,67 @@ import {
 const DUNKEL = `
   color-scheme:dark;
   --bg:#141813; --karte:#1D221B; --tinte:#E4E9DB; --ton:#A0A994;
-  --gruen:#4A774C; --gruen2:#A9CFA3; --honig:#E0A83A; --linie:#2F372C; --rot:#D0664D;
+  --gruen:#4A774C; --gruen2:#A9CFA3; --gruen-tief:#2E462F; --auf-gruen:#FFFFFF; --honig:#E0A83A; --linie:#2F372C; --rot:#D0664D;
   --feld:#232920; --feldrand:#3A4436; --knopf:#2A3127; --gedimmt:#6F7867; --stern-aus:#454E41; --haken-rand:#5A6553;
   --erledigt:#181D17; --rot-rand:#5A3329; --kopf:#1F2D20; --koch:#16241A; --wuerfel:#2F4A31; --kopf-text:#E9EFE1;
   --tag-bg:#263024; --tag-text:#C3D2B9; --zutat-bg:#33291A; --zutat-rand:#4D3E20; --zutat-text:#E6C67E;
-  --eigene-bg:#1F2C29; --eigene-rand:#34463F; --eigene-text:#A9CBBE; --schatten:rgba(0,0,0,.35);`;
+  --eigene-bg:#1F2C29; --eigene-rand:#34463F; --eigene-text:#A9CBBE; --schatten:rgba(0,0,0,.35);
+  --ring:rgba(255,255,255,.06); --flaeche:0 1px 2px rgba(0,0,0,.3),0 0 0 1px var(--ring);`;
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 :root{
   color-scheme:light;
   --bg:#F3F5EE; --karte:#FFFFFF; --tinte:#232820; --ton:#6C7463;
-  --gruen:#3D5A3E; --gruen2:#2E462F; --honig:#D99A1B; --linie:#DEE3D4; --rot:#A8442E;
+  --gruen:#3D5A3E; --gruen2:#2E462F; --gruen-tief:#2E462F; --auf-gruen:#FFFFFF; --honig:#D99A1B; --linie:#DEE3D4; --rot:#A8442E;
   --feld:#FFFFFF; --feldrand:#CFD6C4; --knopf:#E7EBDD; --gedimmt:#9AA290; --stern-aus:#C9CFBD; --haken-rand:#B9C2AC;
   --erledigt:#F1F3EC; --rot-rand:#E0C4BB; --kopf:#3D5A3E; --koch:#2E462F; --wuerfel:#3D5A3E; --kopf-text:#FFFFFF;
   --tag-bg:#EDF1E4; --tag-text:#43503D; --zutat-bg:#FBF3DF; --zutat-rand:#EBDDB4; --zutat-text:#7A5A10;
   --eigene-bg:#E7ECE9; --eigene-rand:#CFD9D2; --eigene-text:#33534A; --schatten:rgba(35,40,32,.10);
   --seite-b:232px;
+  --schrift-titel:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; --schrift-text:var(--schrift-titel);
+  --ring:rgba(35,40,32,.05); --flaeche:0 1px 2px rgba(35,40,32,.06),0 0 0 1px var(--ring);
 }
 :root[data-theme="dunkel"]{${DUNKEL}}
 @media (prefers-color-scheme:dark){ :root:not([data-theme="hell"]){${DUNKEL}} }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 .app{min-height:100vh;background:var(--bg);color:var(--tinte);
-  font:16px/1.5 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding-bottom:56px;}
+  font:16px/1.5 var(--schrift-text);padding-bottom:56px;}
 .app{--tab-h:64px;}
 .wrap{max-width:880px;margin:0 auto;padding:0 16px;}
-.hdr{position:sticky;top:0;z-index:20;background:var(--kopf);color:var(--kopf-text);box-shadow:0 2px 10px rgba(35,40,32,.18);
+.hdr{position:sticky;top:0;z-index:20;color:var(--kopf-fg,var(--tinte));box-shadow:0 1px 0 var(--linie);
   padding-top:env(safe-area-inset-top);}
+/* Hintergrund als eigene Ebene: backdrop-filter direkt am Kopf würde die fixierte Tab-Leiste (liegt im Kopf) mitverschieben */
+.hdr::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--kopf-bg,color-mix(in srgb,var(--karte) 82%,transparent));
+  -webkit-backdrop-filter:saturate(1.6) blur(16px);backdrop-filter:saturate(1.6) blur(16px);}
 .hdr .wrap{display:flex;align-items:center;gap:8px;padding-top:10px;padding-bottom:10px;min-height:56px;}
-.brand{font-family:'Fraunces',serif;font-weight:700;font-size:22px;margin-right:auto;letter-spacing:.3px;
-  display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:inherit;padding:0;cursor:pointer;}
+.brand{font-family:var(--schrift-titel);font-weight:700;font-size:19px;margin-right:auto;letter-spacing:-.02em;color:var(--kopf-fg,var(--gruen2));
+  display:inline-flex;align-items:center;gap:8px;background:none;border:none;padding:0;cursor:pointer;}
 .tabs{display:flex;align-items:center;gap:6px;}
-.navbtn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:1px solid rgba(255,255,255,.38);
-  color:#fff;border-radius:999px;padding:0 14px;min-height:38px;font-size:14px;cursor:pointer;white-space:nowrap;position:relative;}
+.navbtn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:none;
+  color:var(--kopf-fg,var(--ton));border-radius:10px;padding:0 12px;min-height:38px;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;position:relative;}
+.navbtn:hover:not(.on):not(.cta){background:color-mix(in srgb,currentColor 10%,transparent);}
 .navbtn svg{width:18px;height:18px;flex:none;}
-.navbtn.on{background:#fff;color:#2E462F;border-color:#fff;font-weight:600;}
+.navbtn.on{background:var(--kopf-fg,var(--gruen));color:var(--kopf-bg,var(--auf-gruen));font-weight:600;}
 .navbtn.cta{background:var(--honig);border-color:var(--honig);color:#2B2005;font-weight:700;}
 .navbtn.nurIcon{padding:0 10px;}
 .navbtn .zahl{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;
   background:var(--honig);color:#2B2005;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;}
-.navbtn.on .zahl{background:var(--gruen);color:#fff;}
+.navbtn.on .zahl{background:var(--karte);color:var(--tinte);}
 /* Handy: Navigation als Tab-Leiste unten, in Daumenreichweite */
 @media (max-width:719px){
   .app{padding-bottom:calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));}
   .hdr .wrap{min-height:52px;padding-top:8px;padding-bottom:8px;}
   .brand{font-size:21px;}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,1fr);gap:0;
-    background:var(--karte);border-top:1px solid var(--linie);box-shadow:0 -4px 16px rgba(35,40,32,.08);
+    background:color-mix(in srgb,var(--karte) 86%,transparent);border-top:1px solid var(--linie);box-shadow:none;
+    -webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);
     padding:0 4px env(safe-area-inset-bottom);}
   .navbtn,.navbtn.nurIcon{flex-direction:column;justify-content:center;gap:3px;height:var(--tab-h);min-height:0;padding:6px 2px 4px;
-    border:none;border-radius:0;background:transparent;color:var(--ton);font-size:11.5px;font-weight:600;}
+    border:none;border-radius:0;background:transparent;color:var(--ton);font-size:11px;font-weight:500;}
   .navbtn svg{width:24px;height:24px;}
-  .navbtn.on{background:transparent;color:var(--gruen2);}
-  .navbtn.on::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--gruen);}
+  .navbtn:hover:not(.on):not(.cta){background:transparent;}
+  .navbtn.on{background:transparent;color:var(--gruen2);font-weight:600;}
   .navbtn.cta{background:transparent;color:var(--tinte);}
   .navbtn.cta svg{width:40px;height:40px;padding:8px;margin:-6px 0 -3px;border-radius:14px;background:var(--honig);color:#2B2005;
     box-shadow:0 3px 8px rgba(217,154,27,.35);}
@@ -83,21 +93,19 @@ const CSS = `
 }
 @media (min-width:720px){ .navbtn .kurz{display:none;} }
 @media (min-width:720px) and (max-width:899px){ .tabs{gap:4px;} .navbtn{padding:0 10px;gap:5px;} .navbtn.nurIcon{padding:0 9px;} }
-h1,h2,h3{font-family:'Fraunces',serif;font-weight:600;line-height:1.25;margin:0;}
-h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
+h1,h2,h3{font-family:var(--schrift-titel);font-weight:700;line-height:1.2;margin:0;letter-spacing:-.02em;}
+h1{font-size:clamp(26px,4vw,32px);letter-spacing:-.03em;} h2{font-size:20px;} h3{font-size:17px;}
 .ton{color:var(--ton);} .klein{font-size:13.5px;}
 .karten{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:18px;margin-top:18px;}
-.karte{position:relative;background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:16px;
-  cursor:pointer;box-shadow:0 1px 2px rgba(35,40,32,.05);transition:transform .12s ease,box-shadow .12s ease;text-align:left;}
+.karte{position:relative;background:var(--karte);border:none;border-radius:14px;padding:16px;
+  cursor:pointer;box-shadow:var(--flaeche);transition:transform .12s ease,box-shadow .12s ease;text-align:left;}
 .karte:hover{transform:translateY(-2px);box-shadow:0 6px 16px var(--schatten);}
-.karte::before{content:"";position:absolute;top:-9px;left:18px;width:46px;height:14px;background:var(--karte);
-  border:1px solid var(--linie);border-bottom:none;border-radius:7px 7px 0 0;}
 /* Titelbilder: Kachel, Listenzeile, Detail, Formular */
 .karte.mitbild{padding-top:0;display:flex;flex-direction:column;align-items:stretch;}
 .kartenbild{display:block;width:calc(100% + 32px);margin:0 -16px 12px;aspect-ratio:16/9;object-fit:cover;
-  border-radius:11px 11px 0 0;background:var(--tag-bg);}
+  border-radius:14px 14px 0 0;background:var(--tag-bg);}
 .kartenbild.ohne,.zeilenbild.ohne{display:grid;place-items:center;font-size:34px;opacity:.55;}
-.rezeptzeilen{margin-top:14px;background:var(--karte);border:1px solid var(--linie);border-radius:14px;overflow:hidden;}
+.rezeptzeilen{margin-top:14px;background:var(--karte);border:none;box-shadow:var(--flaeche);border-radius:14px;overflow:hidden;}
 .rezeptzeile{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:none;border-top:1px solid var(--linie);
   background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:64px;}
 .rezeptzeile:first-child{border-top:none;}
@@ -105,7 +113,7 @@ h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .zeilenbild{flex:none;width:56px;height:56px;border-radius:10px;object-fit:cover;background:var(--tag-bg);}
 .zeilenbild.ohne{font-size:24px;}
 .rtext{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
-.rtitel{font-family:'Fraunces',serif;font-weight:600;font-size:17px;line-height:1.25;overflow-wrap:anywhere;}
+.rtitel{font-family:var(--schrift-titel);font-weight:700;letter-spacing:-.015em;font-size:17px;line-height:1.25;overflow-wrap:anywhere;}
 .rbeschr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rtags{margin-top:4px;}
 .rsterne{flex:none;align-self:flex-start;margin-top:2px;}
@@ -123,38 +131,57 @@ h1{font-size:clamp(24px,4vw,32px);} h2{font-size:20px;} h3{font-size:17px;}
 .dauer{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;color:var(--ton);font-variant-numeric:tabular-nums;}
 .dauer svg{width:15px;height:15px;flex:none;}
 .zeitleiste{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;}
-.zeitleiste div{background:var(--karte);border:1px solid var(--linie);border-radius:10px;padding:6px 12px;min-width:96px;}
+.zeitleiste div{background:var(--karte);box-shadow:var(--flaeche);border-radius:12px;padding:6px 12px;min-width:96px;}
 .zeitleiste dt{font-size:12px;color:var(--ton);font-weight:600;}
 .zeitleiste dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;}
 .zeitfelder{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:440px;}
 .zeitfeld{display:flex;flex-direction:column;gap:3px;}
 .zeitfeld span:first-child{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .zeithinweis{font-size:12px;min-height:16px;}
-.panel{background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:18px;margin-top:16px;}
-.tag{display:inline-flex;align-items:center;gap:6px;background:var(--tag-bg);border:1px solid var(--linie);color:var(--tag-text);
-  border-radius:999px;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.5;}
+.panel{background:var(--karte);border:none;box-shadow:var(--flaeche);border-radius:14px;padding:18px;margin-top:16px;}
+.tag{display:inline-flex;align-items:center;gap:6px;background:var(--tag-bg);border:1px solid transparent;color:var(--tag-text);
+  border-radius:7px;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.5;}
 .tag.zutat{background:var(--zutat-bg);border-color:var(--zutat-rand);color:var(--zutat-text);}
 .tag.eigene{background:var(--eigene-bg);border-color:var(--eigene-rand);color:var(--eigene-text);}
 .tag button{border:none;background:none;color:inherit;cursor:pointer;font-size:17px;padding:0 2px;margin:-4px -6px -4px 0;
   line-height:1;min-width:26px;min-height:26px;}
-.chip{border:1px solid var(--linie);background:var(--feld);color:var(--tinte);border-radius:999px;padding:0 14px;min-height:36px;
+.chip{border:1px solid transparent;background:var(--knopf);color:var(--tinte);border-radius:10px;font-weight:500;padding:0 14px;min-height:36px;
   font-size:14px;cursor:pointer;}
-.chip.on{background:var(--gruen);border-color:var(--gruen);color:#fff;font-weight:600;}
-.btn{border:none;border-radius:10px;padding:0 16px;min-height:44px;font-size:15px;font-weight:600;cursor:pointer;
+.chip.on{background:var(--gruen);border-color:var(--gruen);color:var(--auf-gruen);font-weight:600;}
+.btn{border:none;border-radius:12px;padding:0 16px;min-height:44px;font-size:15px;font-weight:600;cursor:pointer;
   background:var(--knopf);color:var(--tinte);display:inline-flex;align-items:center;justify-content:center;gap:6px;}
 .btn:active:not(:disabled){transform:scale(.98);}
-.btn.primaer{background:var(--gruen);color:#fff;}
+.btn.primaer{background:var(--gruen);color:var(--auf-gruen);}
 .btn.honig{background:var(--honig);color:#2B2005;}
-.btn.gefahr{background:transparent;color:var(--rot);border:1px solid var(--rot-rand);}
-.btn.leise{background:var(--feld);border:1px solid var(--linie);}
+.btn.gefahr{background:var(--knopf);color:var(--rot);}
+.btn.leise{background:var(--knopf);color:var(--gruen2);}
 .btn:disabled{opacity:.55;cursor:default;}
-input,textarea,select{font:inherit;color:inherit;background:var(--feld);border:1px solid var(--feldrand);
-  border-radius:10px;padding:9px 12px;width:100%;min-height:44px;}
+input,textarea,select{font:inherit;color:inherit;background:var(--knopf);border:1px solid transparent;
+  border-radius:12px;padding:9px 12px;width:100%;min-height:44px;}
 input::placeholder,textarea::placeholder{color:var(--gedimmt);}
 textarea{resize:vertical;}
-input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid var(--honig);outline-offset:1px;}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--gruen);outline-offset:0;background:var(--feld);}
+button:focus-visible{outline:2px solid var(--honig);outline-offset:1px;}
 label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:14px 0 5px;}
 .zeile{display:flex;gap:8px;align-items:center;}
+.farbwahl{margin-top:18px;padding-top:16px;border-top:1px solid var(--linie);}
+.farbwahl h4{margin:0;font-size:15px;}
+.farbpunkte{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px;}
+.farbpunkt{width:40px;height:40px;border-radius:50%;border:2px solid var(--karte);box-shadow:0 0 0 1px var(--linie);
+  cursor:pointer;padding:0;position:relative;display:grid;place-items:center;transition:transform .12s, box-shadow .12s;}
+.farbpunkt:hover{transform:scale(1.06);}
+.farbpunkt.on{box-shadow:0 0 0 2.5px var(--tinte);}
+.farbpunkt.eigen{background:conic-gradient(#e0573d,#e8b33a,#5aa45c,#3a8bc0,#7a5cc0,#c0477d,#e0573d);color:#fff;font-weight:700;font-size:20px;}
+.farbpunkt.eigen span{text-shadow:0 1px 2px rgba(0,0,0,.4);}
+.farbpunkt input,.farbfeld input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;min-height:0;padding:0;border:none;}
+.farbcode{font-size:13px;color:var(--ton);margin-left:4px;}
+.farbdetails{margin-top:14px;}
+.farbdetails summary{cursor:pointer;font-weight:600;font-size:14.5px;color:var(--gruen2);padding:6px 0;}
+.farbliste{display:grid;gap:8px;margin-top:12px;}
+.farbzeile{display:flex;align-items:center;gap:12px;min-height:44px;}
+.farbfeld{width:44px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);position:relative;flex:none;cursor:pointer;}
+.farbname{flex:1;font-size:15px;}
+.btn.klein{min-height:34px;padding:0 12px;font-size:13.5px;}
 .sterne{display:inline-flex;gap:2px;}
 .sterne button{background:none;border:none;cursor:pointer;font-size:22px;line-height:1;padding:1px;color:var(--stern-aus);}
 .sterne button.an{color:var(--honig);}
@@ -176,10 +203,10 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .cook .fuss button:disabled{opacity:.4;}
 .cook .beenden{flex:none;background:transparent;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;
   padding:0 14px;min-height:40px;font-size:14px;cursor:pointer;white-space:nowrap;}
-.cook .num{font-family:'Fraunces',serif;font-weight:700;font-size:110px;line-height:1;opacity:.16;
+.cook .num{font-family:var(--schrift-titel);font-weight:700;font-size:110px;line-height:1;opacity:.16;
   position:absolute;top:14px;right:22px;pointer-events:none;user-select:none;}
 .cook .inhalt{flex:1;overflow:auto;padding:12px 22px 22px;max-width:760px;margin:0 auto;width:100%;position:relative;}
-.cook .schritttext{font-size:clamp(20px,3.4vw,27px);line-height:1.55;font-family:'Fraunces',serif;font-weight:500;}
+.cook .schritttext{font-size:clamp(20px,3.4vw,27px);line-height:1.55;font-family:var(--schrift-titel);font-weight:500;}
 .cook .fuss{display:flex;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));}
 .cook .fuss button{flex:1;font-size:17px;padding:15px;border-radius:12px;border:none;cursor:pointer;font-weight:700;}
 .cook ul.mise{list-style:none;padding:0;margin:14px 0;}
@@ -211,14 +238,14 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 }
 .zutzeile{display:grid;grid-template-columns:78px 88px 1fr 44px;gap:7px;margin-bottom:7px;}
 .schrittzeile{display:grid;grid-template-columns:28px 1fr 44px;gap:8px;margin-bottom:8px;align-items:start;}
-.schrittzeile .nr{font-family:'Fraunces',serif;font-weight:700;color:var(--ton);padding-top:9px;text-align:right;}
-.xbtn{border:1px solid var(--linie);background:var(--feld);color:var(--rot);border-radius:10px;cursor:pointer;font-size:20px;min-height:44px;}
+.schrittzeile .nr{font-family:var(--schrift-titel);font-weight:700;color:var(--ton);padding-top:9px;text-align:right;}
+.xbtn{border:none;background:var(--knopf);color:var(--rot);border-radius:10px;cursor:pointer;font-size:20px;min-height:44px;}
 .tabelle{width:100%;border-collapse:collapse;margin-top:8px;}
 .tabelle td{padding:8px 6px;border-bottom:1px solid var(--linie);vertical-align:top;}
 .tabelle td:first-child{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;width:120px;}
 .timerbox{margin-top:18px;display:inline-flex;align-items:center;gap:12px;background:rgba(255,255,255,.1);
   border-radius:12px;padding:10px 16px;}
-.timerbox .zeit{font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;font-family:'Fraunces',serif;}
+.timerbox .zeit{font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;font-family:var(--schrift-titel);}
 .offline{background:#8A6A12;color:#fff;font-size:13.5px;padding:8px 14px;text-align:center;}
 .punkt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:baseline;}
 .tabelle.nwt td:first-child{font-weight:500;white-space:normal;width:auto;}
@@ -229,10 +256,10 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 /* Einkaufslisten: Übersicht und Einträge als Kacheln */
 .listenraster{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:16px;}
 .listenkachel{display:flex;flex-direction:column;gap:6px;text-align:left;font:inherit;color:inherit;cursor:pointer;
-  background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;min-height:96px;
-  box-shadow:0 1px 2px rgba(35,40,32,.05);transition:transform .12s ease,box-shadow .12s ease;}
+  background:var(--karte);border:none;border-radius:14px;padding:14px 16px;min-height:96px;
+  box-shadow:var(--flaeche);transition:transform .12s ease,box-shadow .12s ease;}
 .listenkachel:hover{transform:translateY(-1px);box-shadow:0 6px 16px var(--schatten);}
-.listenkachel .lname{font-family:'Fraunces',serif;font-weight:600;font-size:19px;line-height:1.25;min-width:0;overflow-wrap:anywhere;}
+.listenkachel .lname{font-family:var(--schrift-titel);font-weight:700;letter-spacing:-.015em;font-size:19px;line-height:1.25;min-width:0;overflow-wrap:anywhere;}
 .listenkachel .fortschritt{display:block;margin:4px 0 0;}
 .listenkachel .lvorschau{font-size:13px;color:var(--ton);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .listenkachel.neu{align-items:center;justify-content:center;flex-direction:row;gap:8px;border-style:dashed;border-width:1.5px;
@@ -258,11 +285,11 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zurueck svg{width:20px;height:20px;}
 .listenkopf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;}
 .listenkopf h1{cursor:text;overflow-wrap:anywhere;}
-.namefeld{font-family:'Fraunces',serif;font-size:24px;font-weight:600;flex:1;min-width:200px;}
+.namefeld{font-family:var(--schrift-titel);font-size:24px;font-weight:600;flex:1;min-width:200px;}
 .kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px;}
 @media (max-width:400px){ .kacheln{grid-template-columns:1fr 1fr;gap:8px;} }
-.kachel{position:relative;display:flex;background:var(--karte);border:1px solid var(--linie);border-radius:14px;
-  box-shadow:0 1px 2px rgba(35,40,32,.05);min-height:88px;}
+.kachel{position:relative;display:flex;background:var(--karte);border:none;border-radius:14px;
+  box-shadow:var(--flaeche);min-height:88px;}
 .kachel-haupt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;
   border:none;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:14px;user-select:none;}
 .kachel-haupt:active{background:var(--bg);}
@@ -273,7 +300,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .kkopf{display:flex;align-items:center;gap:8px;}
 .kicon{font-size:24px;line-height:1;margin-bottom:4px;}
 .kachel.done .kicon{opacity:.45;filter:grayscale(1);}
-.zeilen{margin-top:6px;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:0 6px 0 12px;}
+.zeilen{margin-top:6px;background:var(--karte);border:none;box-shadow:var(--flaeche);border-radius:14px;padding:0 6px 0 12px;}
 .zeilenartikel{gap:4px;padding:0;}
 .zeilenartikel .zhaupt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;}
 .zeilenartikel .zhaupt,.kachel-haupt{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
@@ -313,7 +340,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .abschnitt .btn{min-height:36px;padding:0 12px;}
 .zahnradknopf{display:inline-grid;place-items:center;width:44px;height:44px;margin:-8px -8px -8px 2px;border:none;background:transparent;
   color:var(--ton);border-radius:12px;cursor:pointer;font:inherit;line-height:1;}
-.zahnradknopf:hover{background:#EDF1E4;color:var(--gruen2);}
+.zahnradknopf:hover{background:var(--tag-bg);color:var(--gruen2);}
 .zahnradknopf svg{width:24px;height:24px;}
 .sheet-hg{position:fixed;inset:0;background:rgba(35,40,32,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center;}
 .sheet{background:var(--karte);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
@@ -334,8 +361,8 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .gruss .datum{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ton);}
 .gruss h1{margin-top:2px;}
 .gruss p{margin:4px 0 0;color:var(--ton);}
-.wuerfelbox{margin-top:18px;background:var(--wuerfel);color:#fff;border-radius:18px;padding:18px 16px 16px;position:relative;overflow:hidden;
-  box-shadow:0 6px 20px rgba(46,70,47,.22);}
+.wuerfelbox{margin-top:18px;background:var(--wuerfel);color:#fff;border-radius:20px;padding:18px 16px 16px;position:relative;overflow:hidden;
+  box-shadow:0 6px 20px color-mix(in srgb,var(--wuerfel) 28%,transparent);}
 .wuerfelbox::after{content:"";position:absolute;right:-40px;top:-40px;width:150px;height:150px;border-radius:50%;
   background:radial-gradient(circle,rgba(217,154,27,.35),rgba(217,154,27,0) 70%);pointer-events:none;}
 .wuerfelbox h2{color:#fff;font-size:21px;}
@@ -343,7 +370,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .segment{display:inline-flex;background:rgba(255,255,255,.14);border-radius:999px;padding:3px;flex:none;}
 .segment button{border:none;background:transparent;color:#fff;font:inherit;font-size:13.5px;font-weight:600;border-radius:999px;
   min-height:32px;min-width:40px;padding:0 10px;cursor:pointer;}
-.segment button.on{background:#fff;color:#2E462F;}
+.segment button.on{background:#fff;color:var(--gruen-tief);}
 .chipreihe{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:12px -16px 0;padding:2px 16px;position:relative;z-index:1;}
 .chipreihe::-webkit-scrollbar{display:none;}
 .chipreihe .chip{flex:none;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff;min-height:34px;font-size:13.5px;}
@@ -368,7 +395,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .wuerfelleer{margin-top:14px;background:rgba(255,255,255,.1);border-radius:14px;padding:16px;font-size:14.5px;position:relative;z-index:1;}
 .wuerfelhinweis{font-size:12.5px;color:rgba(255,255,255,.75);margin-top:8px;position:relative;z-index:1;}
 .schnell{display:flex;align-items:center;gap:14px;width:100%;margin-top:14px;text-align:left;font:inherit;color:inherit;cursor:pointer;
-  background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px rgba(35,40,32,.05);}
+  background:var(--karte);border:none;border-radius:14px;padding:14px 16px;box-shadow:var(--flaeche);}
 .schnell .symbol{width:44px;height:44px;flex:none;border-radius:12px;display:grid;place-items:center;background:var(--zutat-bg);color:var(--zutat-text);}
 .schnell .symbol svg{width:24px;height:24px;}
 .schnell .text{flex:1;min-width:0;}
@@ -379,13 +406,13 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zuletzt{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:10px -16px 0;padding:2px 16px 6px;scroll-snap-type:x proximity;}
 .zuletzt::-webkit-scrollbar{display:none;}
 .mini{flex:none;width:158px;min-height:92px;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:space-between;gap:8px;
-  text-align:left;font:inherit;color:inherit;cursor:pointer;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:12px;}
-.mini strong{font-family:'Fraunces',serif;font-weight:600;font-size:16px;line-height:1.25;overflow:hidden;display:-webkit-box;
+  text-align:left;font:inherit;color:inherit;cursor:pointer;background:var(--karte);border:none;box-shadow:var(--flaeche);border-radius:14px;padding:12px;}
+.mini strong{font-family:var(--schrift-titel);font-weight:600;font-size:16px;line-height:1.25;overflow:hidden;display:-webkit-box;
   -webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
 .schritte{display:grid;gap:10px;margin-top:16px;}
-.schrittkarte{display:flex;gap:14px;align-items:flex-start;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;}
-.schrittkarte .nr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--gruen);color:#fff;
-  font-family:'Fraunces',serif;font-weight:700;}
+.schrittkarte{display:flex;gap:14px;align-items:flex-start;background:var(--karte);border:none;box-shadow:var(--flaeche);border-radius:14px;padding:14px 16px;}
+.schrittkarte .nr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--gruen);color:var(--auf-gruen);
+  font-family:var(--schrift-titel);font-weight:700;}
 .schrittkarte p{margin:2px 0 10px;font-size:14px;color:var(--ton);}
 @media (max-width:560px){ .chipreihe,.zuletzt{margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px;} }
 @media (min-width:720px){ .vorschlaege.drei{grid-template-columns:repeat(3,1fr);} .vorschlaege.drei .vorschlag.kompakt{align-items:flex-start;} }
@@ -404,14 +431,13 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 /* Desktop: Navigation als Seitenleiste links, Inhalt breiter */
 @media (min-width:1024px){
   .app{padding-left:var(--seite-b);padding-bottom:40px;}
-  .hdr{position:fixed;top:0;bottom:0;left:0;width:var(--seite-b);box-shadow:none;border-right:1px solid rgba(0,0,0,.12);
+  .hdr{position:fixed;top:0;bottom:0;left:0;width:var(--seite-b);box-shadow:none;border-right:1px solid var(--linie);
     padding-top:0;}
   .hdr .wrap{flex-direction:column;align-items:stretch;max-width:none;height:100%;padding:22px 14px 18px;gap:0;}
   .brand{margin:0 0 26px 8px;font-size:24px;}
   .tabs{flex:1;flex-direction:column;align-items:stretch;gap:4px;}
   .navbtn,.navbtn.nurIcon{justify-content:flex-start;gap:12px;border:none;border-radius:10px;min-height:46px;padding:0 14px;
-    font-size:15px;color:rgba(255,255,255,.86);}
-  .navbtn:hover:not(.on){background:rgba(255,255,255,.10);color:#fff;}
+    font-size:15px;}
   .navbtn svg{width:20px;height:20px;}
   .navbtn .zahl{margin-left:auto;}
   .navbtn.cta{order:-1;margin-bottom:14px;justify-content:center;color:#2B2005;}
@@ -493,12 +519,38 @@ function ladeTheme() {
 function sichereTheme(t) { try { localStorage.setItem(P + "theme", t); } catch (e) {} }
 // Setzt data-theme am <html> (src/index.html macht das beim Laden schon, damit nichts aufblitzt)
 // und passt die Farbe der Statusleiste an den Kopfbereich an.
-function wendeThemeAn(t) {
+function istDunkel(t) {
+  return t === "dunkel" || (t === "system" && !!window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+}
+function wendeThemeAn(t, farbwahl) {
   const root = document.documentElement;
   if (t === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
-  const dunkel = t === "dunkel" || (t === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", dunkel ? "#1F2D20" : "#3D5A3E");
+  if (meta) meta.setAttribute("content", statusleistenFarbe(farbwahl, istDunkel(t) ? "dunkel" : "hell"));
+}
+
+/* ---------- Farben: Hauptfarbe + einzelne Farben (nur auf diesem Gerät) ---------- */
+function ladeFarbwahl() {
+  try { return normalisiereFarbwahl(JSON.parse(localStorage.getItem(P + "farben") || "null")); }
+  catch (e) { return normalisiereFarbwahl(null); }
+}
+// Speichert die Wahl und das fertige CSS (src/index.html setzt es vor dem App-Start, damit nichts aufblitzt)
+function sichereFarbwahl(w) {
+  try {
+    if (istStandardFarbwahl(w)) {
+      localStorage.removeItem(P + "farben"); localStorage.removeItem(P + "farben-css"); localStorage.removeItem(P + "farben-kopf");
+    } else {
+      localStorage.setItem(P + "farben", JSON.stringify(w));
+      localStorage.setItem(P + "farben-css", farbCss(w));
+      localStorage.setItem(P + "farben-kopf", JSON.stringify({ hell: statusleistenFarbe(w, "hell"), dunkel: statusleistenFarbe(w, "dunkel") }));
+    }
+  } catch (e) {}
+}
+function wendeFarbenAn(w) {
+  let el = document.getElementById("rezeptkiste-farben");
+  if (!el) { el = document.createElement("style"); el.id = "rezeptkiste-farben"; document.head.appendChild(el); }
+  const css = farbCss(w);
+  el.textContent = css ? css + "body{background:var(--bg);}" : "";
 }
 
 /* ---------- KI-API (Anthropic oder OpenAI, Wahl in den Einstellungen) ---------- */
@@ -1676,7 +1728,7 @@ function KochModus({ rezept, schliessen }) {
     <div className="cook" role="dialog" aria-label="Kochmodus">
       <div className="balken"><i style={{ width: fortschritt + "%" }} /></div>
       <div className="kopf">
-        <strong style={{ fontFamily: "'Fraunces',serif", fontSize: 17, marginRight: "auto", paddingRight: 8 }}>{rezept.titel}</strong>
+        <strong style={{ fontFamily: "var(--schrift-titel)", fontSize: 17, marginRight: "auto", paddingRight: 8 }}>{rezept.titel}</strong>
         <span className="portion">
           <button onClick={() => setPortionen(p => Math.max(1, p - 1))} aria-label="Weniger Portionen">−</button>
           <span>{portionen} Port.</span>
@@ -2638,7 +2690,70 @@ function SammelImportView({ gefunden, fehlgeschlagen, rezepte, speichern, einzel
 }
 
 /* ---------- Einstellungen ---------- */
-function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme }) {
+/* ---------- Farbwahl: eine Hauptfarbe für alles, einzelne Farben nach Wunsch ---------- */
+function FarbWahl({ theme, farbwahl, setFarbwahl }) {
+  const [modus, setModus] = useState(() => istDunkel(theme) ? "dunkel" : "hell");
+  useEffect(() => { setModus(istDunkel(theme) ? "dunkel" : "hell"); }, [theme]);
+  const haupt = farbwahl.haupt;
+  const vorschlag = FARB_VORSCHLAEGE.some(([f]) => f.toLowerCase() === haupt);
+  const palette = farbPalette(farbwahl, modus);
+  const eigene = farbwahl.einzeln[modus];
+  const setHaupt = (f) => { const h = normalisiereHex(f); if (h) setFarbwahl({ ...farbwahl, haupt: h }); };
+  const setEinzeln = (v, f) => {
+    const neu = { ...eigene };
+    if (f) neu[v] = f; else delete neu[v];
+    setFarbwahl({ ...farbwahl, einzeln: { ...farbwahl.einzeln, [modus]: neu } });
+  };
+  const anzahlEigene = Object.keys(farbwahl.einzeln.hell).length + Object.keys(farbwahl.einzeln.dunkel).length;
+  return (
+    <div className="farbwahl">
+      <h4>Hauptfarbe</h4>
+      <p className="klein ton" style={{ maxWidth: 560, marginTop: 2 }}>
+        Färbt die ganze App ein: Kopfleiste, Knöpfe, Auswahl und die zarten Grautöne. Gilt nur auf diesem Gerät.
+      </p>
+      <div className="farbpunkte" role="radiogroup" aria-label="Hauptfarbe">
+        {FARB_VORSCHLAEGE.map(([f, name]) => (
+          <button key={f} role="radio" aria-checked={haupt === f.toLowerCase()} title={name} aria-label={name}
+            className={"farbpunkt" + (haupt === f.toLowerCase() ? " on" : "")} style={{ background: f }}
+            onClick={() => setHaupt(f)} />
+        ))}
+        <label className={"farbpunkt eigen" + (!vorschlag ? " on" : "")} title="Eigene Farbe"
+          style={!vorschlag ? { background: haupt } : undefined}>
+          <input type="color" value={haupt} aria-label="Eigene Hauptfarbe" onChange={e => setHaupt(e.target.value)} />
+          {vorschlag && <span aria-hidden="true">+</span>}
+        </label>
+        <code className="farbcode">{haupt.toUpperCase()}</code>
+      </div>
+      <details className="farbdetails" open={anzahlEigene > 0 || undefined}>
+        <summary>Einzelne Farben anpassen{anzahlEigene > 0 ? ` (${anzahlEigene} geändert)` : ""}</summary>
+        <div className="schalter" role="radiogroup" aria-label="Farben für">
+          {[["hell", "Für Hell"], ["dunkel", "Für Dunkel"]].map(([m, label]) => (
+            <button key={m} role="radio" aria-checked={modus === m} className={modus === m ? "on" : ""}
+              onClick={() => setModus(m)}>{label}</button>
+          ))}
+        </div>
+        <div className="farbliste">
+          {EINZELFARBEN.map(([v, name]) => (
+            <div key={v} className="farbzeile">
+              <label className="farbfeld" style={{ background: palette[v] }}>
+                <input type="color" value={palette[v].toLowerCase()} aria-label={name + " wählen"}
+                  onChange={e => setEinzeln(v, e.target.value)} />
+              </label>
+              <span className="farbname">{name}{eigene[v] ? <span className="klein ton"> · eigene</span> : null}</span>
+              {eigene[v] && <button className="btn leise klein" onClick={() => setEinzeln(v, null)}>Zurücksetzen</button>}
+            </div>
+          ))}
+        </div>
+      </details>
+      {!istStandardFarbwahl(farbwahl) && (
+        <button className="btn leise" style={{ marginTop: 12 }}
+          onClick={() => setFarbwahl(null)}>Alle Farben auf Standard</button>
+      )}
+    </div>
+  );
+}
+
+function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme, farbwahl, setFarbwahl }) {
   const backupRef = useRef(null);
   const [syncWert, setSyncWert] = useState(syncUrl);
   const [syncGespeichert, setSyncGespeichert] = useState(false);
@@ -2665,6 +2780,7 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
               className={"chip" + (theme === wert ? " on" : "")} onClick={() => setTheme(wert)}>{label}</button>
           ))}
         </div>
+        <FarbWahl theme={theme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
       </div>
       <div className="panel">
         <h3>KI-Anbieter & API-Key</h3>
@@ -2770,6 +2886,7 @@ export default function App() {
   const [anbieter, setAnbieterState] = useState(ladeAnbieter());
   const [syncUrl, setSyncUrl] = useState(ladeSyncUrl());
   const [theme, setThemeState] = useState(ladeTheme);
+  const [farbwahl, setFarbwahlState] = useState(ladeFarbwahl);
   const [rezeptAnsicht, setRezeptAnsichtState] = useState(ladeRezeptAnsicht);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const toastRef = useRef(null);
@@ -2787,13 +2904,14 @@ export default function App() {
   useEffect(() => { API_KEY = apiKey; OPENAI_KEY = openAiKey; KI_ANBIETER = anbieter; }, [apiKey, openAiKey, anbieter]);
   const hatKiKey = anbieter === "openai" ? !!openAiKey : !!apiKey;
   useEffect(() => {
-    wendeThemeAn(theme);
+    wendeFarbenAn(farbwahl);
+    wendeThemeAn(theme, farbwahl);
     if (theme !== "system" || !window.matchMedia) return;
     const mq = matchMedia("(prefers-color-scheme: dark)");
-    const neu = () => wendeThemeAn("system");
+    const neu = () => wendeThemeAn("system", farbwahl);
     mq.addEventListener("change", neu);
     return () => mq.removeEventListener("change", neu);
-  }, [theme]);
+  }, [theme, farbwahl]);
   useEffect(() => {
     // Verlauf für „Zuletzt angesehen“ auf der Startseite
     if (view.name !== "detail" || !view.id) return;
@@ -2845,6 +2963,7 @@ export default function App() {
   const setAnbieter = (a) => { setAnbieterState(a); sichereAnbieter(a); };
   const speichernSyncUrl = (u) => { setSyncUrl(u); sichereSyncUrl(u); };
   const setTheme = (t) => { setThemeState(t); sichereTheme(t); };
+  const setFarbwahl = (w) => { const n = normalisiereFarbwahl(w); setFarbwahlState(n); sichereFarbwahl(n); };
 
   const aktualisiereRezept = (rezept) =>
     speichereRezepte(rezepte.map(r => r.id === rezept.id ? rezept : r));
@@ -3099,7 +3218,7 @@ export default function App() {
             abbrechen={() => setView({ name: "import" })} />
         ) : view.name === "einstellungen" ? (
           <EinstellungenView apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
-            theme={theme} setTheme={setTheme} />
+            theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
         ) : (
           <div className="leer"><p>Dieses Rezept gibt es nicht mehr.</p>
             <button className="btn primaer" onClick={() => setView({ name: "liste" })}>Zur Übersicht</button></div>
