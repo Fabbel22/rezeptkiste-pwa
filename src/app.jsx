@@ -626,7 +626,16 @@ async function extrahiereAusXml(file) {
   // Lokaler Parser hat Vorrang – laeuft ohne API, also auch offline.
   // Alles Brauchbare (Titel ODER mindestens eine benannte Zutat) wird direkt uebernommen.
   const lokal = parseXmlRezepte(text).filter(r => r.titel.trim() || r.zutaten.some(z => z.name.trim()));
-  if (lokal.length) return lokal;
+  if (lokal.length) {
+    // Große Bilder aus der Datei wie ein ausgewähltes Foto verkleinern, damit der Speicher nicht vollläuft
+    for (const r of lokal) {
+      if (r.bild && r.bild.length > BILD_MAX_ZEICHEN) {
+        try { r.bild = await bildVerkleinern(await (await fetch(r.bild)).blob()); }
+        catch (e) { r.bild = ""; } // Rezept trotzdem übernehmen, nur ohne Bild
+      }
+    }
+    return lokal;
+  }
   // Nur wenn lokal gar nichts erkannt wurde UND ein API-Key hinterlegt ist, hilft die KI aus.
   if (!aktiverKiKey()) {
     throw new Error("Diese XML konnte lokal nicht gelesen werden und es ist kein API-Key hinterlegt. Prüfe das Format oder trag unter Einstellungen einen API-Key ein.");

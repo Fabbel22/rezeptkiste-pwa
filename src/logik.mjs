@@ -332,6 +332,21 @@ export function parseXmlRezepte(text, Parser = globalThis.DOMParser) {
 }
 
 // Ein Rezept aus einem Bereich (Dokument oder Rezept-Element) lesen, null wenn nichts drin ist.
+// Titelbild aus einem XML-Element lesen. Gibt "" zurück, wenn nichts Gültiges drinsteht.
+// <bild>data:image/jpeg;base64,…</bild> oder <bild typ="image/jpeg">reines Base64</bild>.
+// Zeilenumbrüche im Base64 sind erlaubt. Links und SVG werden nicht übernommen (istBildDaten).
+function bildAusXml(el) {
+  if (!el) return "";
+  const roh = String(el.textContent || "").replace(/\s+/g, "");
+  if (!roh) return "";
+  if (roh.startsWith("data:")) return istBildDaten(roh) ? roh : "";
+  let typ = String(el.getAttribute("typ") || el.getAttribute("type") || el.getAttribute("mime") || "image/jpeg").trim().toLowerCase();
+  if (typ === "jpg" || typ === "image/jpg") typ = "image/jpeg";
+  if (!typ.includes("/")) typ = "image/" + typ;
+  const daten = "data:" + typ + ";base64," + roh;
+  return istBildDaten(daten) ? daten : "";
+}
+
 function rezeptAusXml(doc) {
   try {
     const txt = (el) => (el && el.textContent ? el.textContent.trim() : "");
@@ -411,8 +426,10 @@ function rezeptAusXml(doc) {
       }
     }
 
+    const bild = bildAusXml(doc.querySelector("bild, titelbild, foto, image"));
+
     if (!titel && !zutaten.length) return null;
-    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte, zeiten });
+    return normalisiereImport({ titel, beschreibung, portionen, zutaten, schritte, zutatenTags, kategorieTags, naehrwerte, zeiten, bild });
   } catch (e) { return null; }
 }
 
