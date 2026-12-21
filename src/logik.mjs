@@ -39,8 +39,28 @@ export const leeresRezept = () => ({
   schritte: [""],
   zutatenTags: [], kategorieTags: [], kategorien: [],
   backform: { typ: "", mass: "" }, naehrwerte: null,
-  bewertung: 0, erstellt: Date.now(),
+  bewertung: 0, erstellt: Date.now(), bild: "",
 });
+
+/* ---------- Titelbild ----------
+   Das Bild liegt als verkleinertes JPEG (Data-URL) direkt im Rezept, damit es
+   offline da ist und im Backup mitreist. localStorage fasst nur wenige MB,
+   deshalb wird beim Speichern verkleinert und komprimiert (siehe app.jsx). */
+export const BILD_MAX_KANTE = 960;
+export const BILD_MAX_ZEICHEN = 220_000; // ca. 160 KB Bilddaten pro Rezept
+
+/** Nur Data-URLs von Rasterbildern werden übernommen (kein SVG, keine fremden Links). */
+export function istBildDaten(s) {
+  return typeof s === "string" && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s);
+}
+
+/** Zielgröße beim Verkleinern: längste Kante höchstens `max`, nie vergrößern. */
+export function bildMasse(breite, hoehe, max = BILD_MAX_KANTE) {
+  const b = Math.max(1, Math.round(Number(breite) || 1));
+  const h = Math.max(1, Math.round(Number(hoehe) || 1));
+  const f = Math.min(1, max / Math.max(b, h));
+  return { breite: Math.max(1, Math.round(b * f)), hoehe: Math.max(1, Math.round(h * f)) };
+}
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const textListe = (a) => (Array.isArray(a) ? a.filter((x) => x !== null && x !== undefined).map(String) : []);
@@ -72,6 +92,7 @@ export function normalisiereRezept(r) {
   x.naehrwerte = istObjekt(r.naehrwerte) ? r.naehrwerte : null;
   x.bewertung = Number(r.bewertung) || 0;
   x.erstellt = Number(r.erstellt) || Date.now();
+  x.bild = istBildDaten(r.bild) ? r.bild : "";
   return x;
 }
 
@@ -209,6 +230,8 @@ export function normalisiereImport(j) {
   r.zutatenTags = tags(j.zutatenTags);
   r.kategorieTags = tags(j.kategorieTags);
   if (istObjekt(j.naehrwerte) && istObjekt(j.naehrwerte.proPortion)) r.naehrwerte = j.naehrwerte;
+  // Titelbild aus einer geteilten Rezeptdatei
+  if (istBildDaten(j.bild)) r.bild = j.bild;
   return r;
 }
 
@@ -656,4 +679,45 @@ export function begruessung(stunde) {
 export function aktiveEinkaufsliste(einkauf) {
   const listen = ((einkauf && einkauf.listen) || []).filter((l) => l.artikel.some((a) => !a.checked));
   return listen.sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0] || null;
+}
+
+/* ---------- Einstellungen der Rezeptliste ----------
+   Gelten nur auf diesem Gerät (localStorage), wie die Darstellung der Einkaufslisten. */
+export const REZEPT_SORTIERUNGEN = [
+  ["neu", "Neueste zuerst"],
+  ["alt", "Älteste zuerst"],
+  ["bewertung", "Beste Bewertung"],
+  ["az", "A–Z"],
+  ["za", "Z–A"],
+];
+const SORT_IDS = new Set(REZEPT_SORTIERUNGEN.map(([id]) => id));
+
+export const STANDARD_REZEPTANSICHT = {
+  sort: "neu", ansicht: "kacheln", bilder: true, beschreibung: true, tags: true,
+};
+
+/** Bereinigt gespeicherte Einstellungen; Unbekanntes fällt auf den Standard zurück. */
+export function normalisiereRezeptAnsicht(e) {
+  const x = istObjekt(e) ? e : {};
+  const bool = (k) => (typeof x[k] === "boolean" ? x[k] : STANDARD_REZEPTANSICHT[k]);
+  return {
+    sort: SORT_IDS.has(x.sort) ? x.sort : STANDARD_REZEPTANSICHT.sort,
+    ansicht: x.ansicht === "liste" ? "liste" : "kacheln",
+    bilder: bool("bilder"),
+    beschreibung: bool("beschreibung"),
+    tags: bool("tags"),
+  };
+}
+
+/** Sortiert eine Kopie der Rezepte; bei Gleichstand entscheidet der Titel. */
+export function sortiereRezepte(rezepte, sort = "neu") {
+  const titel = (a, b) => (a.titel || "").localeCompare(b.titel || "", "de");
+  const vergleich = {
+    neu: (a, b) => (b.erstellt || 0) - (a.erstellt || 0) || titel(a, b),
+    alt: (a, b) => (a.erstellt || 0) - (b.erstellt || 0) || titel(a, b),
+    bewertung: (a, b) => (b.bewertung || 0) - (a.bewertung || 0) || titel(a, b),
+    az: titel,
+    za: (a, b) => titel(b, a),
+  }[sort] || ((a, b) => (b.erstellt || 0) - (a.erstellt || 0));
+  return [...(rezepte || [])].sort(vergleich);
 }
