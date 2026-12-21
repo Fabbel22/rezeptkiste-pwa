@@ -145,3 +145,42 @@ test("Nährwerte ohne erkennbare Bezeichnung ergeben keine Tabelle", () => {
   const r = lies(`<rezept><titel>X</titel><naehrwerte><naehrwert bezeichnung="Vitamin C" pro_portion="3"/></naehrwerte></rezept>`);
   assert.equal(r.naehrwerte, null);
 });
+
+// 1×1-Pixel-PNG als Testbild
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+test("Titelbild als komplette Data-URL wird übernommen", () => {
+  const r = lies(`<rezept><titel>X</titel><bild>data:image/png;base64,${PNG}</bild></rezept>`);
+  assert.equal(r.bild, "data:image/png;base64," + PNG);
+});
+
+test("Titelbild als reines Base64 mit Typ und Zeilenumbrüchen", () => {
+  const umgebrochen = PNG.slice(0, 30) + "\n    " + PNG.slice(30);
+  const r = lies(`<rezept><titel>X</titel><bild typ="image/png">\n    ${umgebrochen}\n  </bild></rezept>`);
+  assert.equal(r.bild, "data:image/png;base64," + PNG);
+});
+
+test("Titelbild ohne Typ gilt als JPEG, jpg wird zu jpeg", () => {
+  assert.equal(lies(`<rezept><titel>X</titel><bild>${PNG}</bild></rezept>`).bild, "data:image/jpeg;base64," + PNG);
+  assert.equal(lies(`<rezept><titel>X</titel><foto typ="jpg">${PNG}</foto></rezept>`).bild, "data:image/jpeg;base64," + PNG);
+});
+
+test("Fremde Links, SVG und Müll werden nicht als Titelbild übernommen", () => {
+  assert.equal(lies(`<rezept><titel>X</titel><bild>https://example.com/bild.jpg</bild></rezept>`).bild, "");
+  assert.equal(lies(`<rezept><titel>X</titel><bild>data:image/svg+xml;base64,PHN2Zz4=</bild></rezept>`).bild, "");
+  assert.equal(lies(`<rezept><titel>X</titel><bild typ="image/svg+xml">PHN2Zz4=</bild></rezept>`).bild, "");
+  assert.equal(lies(`<rezept><titel>X</titel><bild>kein base64!</bild></rezept>`).bild, "");
+  assert.equal(lies(`<rezept><titel>X</titel></rezept>`).bild, "");
+});
+
+test("Mehrere Rezepte in einer Datei behalten jeweils ihr eigenes Titelbild", async () => {
+  const { parseXmlRezepte } = await import("../src/logik.mjs");
+  const { JSDOM } = await import("jsdom");
+  const liste = parseXmlRezepte(`<rezepte>
+    <rezept><titel>A</titel><bild typ="image/png">${PNG}</bild></rezept>
+    <rezept><titel>B</titel></rezept>
+  </rezepte>`, new JSDOM("").window.DOMParser);
+  assert.equal(liste.length, 2);
+  assert.equal(liste[0].bild, "data:image/png;base64," + PNG);
+  assert.equal(liste[1].bild, "");
+});

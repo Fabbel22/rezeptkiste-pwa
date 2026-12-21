@@ -71,8 +71,15 @@ Erkannt wird u.a. dieses Format (Mengen als Attribute, Schritte mit Titel):
     <naehrwert bezeichnung="Energie" pro_portion="780" einheit="kcal"/>
     <naehrwert bezeichnung="Eiweiß" pro_portion="28" einheit="g"/>
   </naehrwerte>
+  <bild typ="image/jpeg">/9j/4AAQSkZJRgABAQ…</bild>
 </rezept>
 ```
+
+Das **Titelbild** (`<bild>`, auch `<titelbild>`/`<foto>`) ist Base64 – entweder als
+komplette Data-URL (`data:image/jpeg;base64,…`) oder als reines Base64 mit `typ`
+(`image/jpeg`, `image/png`, `image/webp`). Zeilenumbrüche im Base64 sind erlaubt.
+Links auf fremde Bilder und SVG werden aus Sicherheitsgründen ignoriert. Große
+Bilder werden beim Import wie ein ausgewähltes Foto verkleinert.
 
 Alternativ funktionieren auch Kind-Elemente (`<menge>`, `<einheit>`, `<name>`)
 sowie englische Tags (`recipe/ingredient/step` mit `amount/unit`). Notizen
