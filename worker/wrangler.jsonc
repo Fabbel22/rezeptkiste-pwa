@@ -8,5 +8,23 @@
   },
   // SQLite-basierte Durable Objects gibt es auch im kostenlosen Plan
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Liste"] }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  // Nutzerkonten (Entwurf, siehe README „Konten (Entwurf)“). D1-Datenbank in der EU, angelegt mit
+  //   npx wrangler d1 create rezeptkiste-konten --jurisdiction eu
+  // Vor dem ersten Deploy mit diesem Block müssen die Tabellen existieren:
+  //   npx wrangler d1 migrations apply rezeptkiste-konten --remote
+  //   npx wrangler secret put ADMIN_TOKEN
+  // Ohne den Block antworten alle /api/konto-Endpunkte mit 503 „Konten nicht eingerichtet“;
+  // der Listen-Sync läuft davon unabhängig.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rezeptkiste-konten",
+      "database_id": "5cbd4250-740a-4127-ad57-71bda3835e3e",
+      "migrations_dir": "migrations"
+    }
+  ]
+  // Optional, Standard ist die GitHub-Pages-Adresse der App:
+  // "vars": { "RP_ID": "fabbel22.github.io", "APP_ORIGIN": "https://fabbel22.github.io" }
 }

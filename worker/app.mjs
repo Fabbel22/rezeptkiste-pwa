@@ -8,6 +8,7 @@
 import {
   AUFBEWAHRUNG_MS, CORS, MAX_BODY, istAbgelaufen, istGueltigeListeId, listeAendern, neueListe, neueListeId, parseBody,
 } from "../server/kern.mjs";
+import { bearbeiteKonto } from "./konto.mjs";
 
 const json = (status, obj) => new Response(JSON.stringify(obj), {
   status, headers: { "Content-Type": "application/json; charset=utf-8", ...CORS },
@@ -19,12 +20,15 @@ async function leseBody(request) {
   return parseBody(await request.text());
 }
 
-/** Einstieg des Workers; env.LISTEN ist der Durable-Object-Namespace. */
+/** Einstieg des Workers; env.LISTEN ist der Durable-Object-Namespace, env.DB (optional) die Konten-Datenbank. */
 export async function bearbeiteAnfrage(request, env) {
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-
   const url = new URL(request.url);
   const teile = url.pathname.split("/").filter(Boolean); // ["api","listen",id?,"ops"?]
+
+  // Konten haben eigene, strengere CORS-Regeln und eine eigene Datenbank (siehe konto.mjs)
+  if (teile[0] === "api" && teile[1] === "konto") return bearbeiteKonto(request, env);
+
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
   try {
     if (teile[0] !== "api" || teile[1] !== "listen") return json(404, { fehler: "unbekannter Pfad" });
