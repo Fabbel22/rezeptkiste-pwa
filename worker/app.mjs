@@ -6,8 +6,10 @@
    Änderungen mehrerer Geräte können sich also nicht gegenseitig überschreiben.
    Nach 90 Tagen ohne Änderung löscht ein Alarm die Liste. */
 import {
-  AUFBEWAHRUNG_MS, CORS, MAX_BODY, istAbgelaufen, istGueltigeListeId, listeAendern, neueListe, neueListeId, parseBody,
+  AUFBEWAHRUNG_MS, CORS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern,
+  neueListe, neueListeId, parseBody,
 } from "../server/kern.mjs";
+import { bearbeiteKonto, kontoZurAnfrage } from "./konto.mjs";
 
 const json = (status, obj) => new Response(JSON.stringify(obj), {
   status, headers: { "Content-Type": "application/json; charset=utf-8", ...CORS },
@@ -19,25 +21,37 @@ async function leseBody(request) {
   return parseBody(await request.text());
 }
 
-/** Einstieg des Workers; env.LISTEN ist der Durable-Object-Namespace. */
+/** Einstieg des Workers; env.LISTEN ist der Durable-Object-Namespace, env.DB (optional) die Konten-Datenbank. */
 export async function bearbeiteAnfrage(request, env) {
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-
   const url = new URL(request.url);
   const teile = url.pathname.split("/").filter(Boolean); // ["api","listen",id?,"ops"?]
+
+  // Konten haben eigene, strengere CORS-Regeln und eine eigene Datenbank (siehe konto.mjs)
+  if (teile[0] === "api" && teile[1] === "konto") return bearbeiteKonto(request, env);
+
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
   try {
     if (teile[0] !== "api" || teile[1] !== "listen") return json(404, { fehler: "unbekannter Pfad" });
 
     let id, aktion, daten;
+    // Wer ändert: geprüftes Konto (Bearer-Sitzung) oder ungeprüfter Gerätename aus dem Body.
+    // Nur ausgewählte Felder gehen ans Durable Object – ein mitgeschicktes "akteur" wird ignoriert.
+    const aenderung = async () => {
+      const b = await leseBody(request);
+      const akteur = bestimmeAkteur({ konto: await kontoZurAnfrage(request, env), geraet: b.geraet });
+      return { artikel: b.artikel, ops: b.ops, akteur };
+    };
     if (request.method === "POST" && teile.length === 2) {
-      id = neueListeId(); aktion = "erstellen"; daten = await leseBody(request);
+      id = neueListeId(); aktion = "erstellen"; daten = await aenderung();
     } else {
       id = decodeURIComponent(teile[2] || "");
       if (!istGueltigeListeId(id)) return json(404, { fehler: "Liste nicht gefunden" });
       if (request.method === "GET" && teile.length === 3) aktion = "holen";
-      else if (request.method === "POST" && teile[3] === "ops" && teile.length === 4) {
-        aktion = "ops"; daten = await leseBody(request);
+      else if (request.method === "GET" && teile[3] === "historie" && teile.length === 4) {
+        aktion = "historie"; daten = { vor: url.searchParams.get("vor"), limit: url.searchParams.get("limit") };
+      } else if (request.method === "POST" && teile[3] === "ops" && teile.length === 4) {
+        aktion = "ops"; daten = await aenderung();
       } else return json(405, { fehler: "Methode nicht erlaubt" });
     }
 
@@ -65,11 +79,13 @@ export class ListenLogik {
 
     if (aktion === "erstellen") {
       if (liste) return { status: 409, antwort: { fehler: "Liste existiert schon" } };
-      liste = neueListe(daten.artikel);
+      liste = neueListe(daten.artikel, Date.now(), daten.akteur);
     } else if (!liste) {
       return { status: 404, antwort: { fehler: "Liste nicht gefunden" } };
     } else if (aktion === "ops") {
-      liste = listeAendern(liste, daten.ops);
+      liste = listeAendern(liste, daten.ops, Date.now(), daten.akteur);
+    } else if (aktion === "historie") {
+      return { status: 200, antwort: historieSeite(liste, daten) };
     } else {
       return { status: 200, antwort: { version: liste.version, artikel: liste.artikel } };
     }
