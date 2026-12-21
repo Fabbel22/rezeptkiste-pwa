@@ -205,8 +205,12 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zeilenartikel{gap:4px;padding:0;}
 .zeilenartikel .zhaupt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;}
 .zeilenartikel .kachel-edit{position:static;flex:none;}
+.zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
+.zeilenartikel.done .zzusatz{color:#9AA290;}
 .zicon{font-size:22px;line-height:1;width:28px;text-align:center;flex:none;}
-.zeilenartikel.done .zicon{opacity:.45;filter:grayscale(1);}
+.zeilenartikel.done .zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
+.zeilenartikel.done .zzusatz{color:#9AA290;}
+.zicon{opacity:.45;filter:grayscale(1);}
 .schalter{display:inline-flex;background:#E7EBDD;border-radius:12px;padding:3px;margin-top:8px;}
 .schalter button{border:none;background:transparent;font:inherit;font-weight:600;font-size:15px;color:var(--ton);
   min-height:40px;padding:0 18px;border-radius:9px;cursor:pointer;}
@@ -219,7 +223,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .umschalter input:checked{background:var(--gruen);}
 .umschalter input:checked::after{transform:translateX(18px);}
 .kname{font-size:16.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;hyphens:auto;}
-.kmenge{font-weight:700;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;}
+.kmenge{font-weight:600;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;line-height:1.35;overflow-wrap:anywhere;}
 .knotiz{font-size:13px;color:var(--ton);line-height:1.35;overflow-wrap:anywhere;}
 .kquelle{font-size:12px;color:var(--ton);}
 .kachel-edit{position:absolute;top:6px;right:6px;width:40px;height:40px;display:grid;place-items:center;border:none;
@@ -1147,6 +1151,8 @@ function useOffKategorien(einkauf, aktiv, online) {
 }
 
 const mengeText = (a) => [fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ");
+// Was unter dem Namen steht: die Notiz. Einträge aus Rezepten haben noch Menge und Einheit, die stehen davor.
+const zusatzText = (a) => [mengeText(a), a.notiz].filter(Boolean).join(", ");
 const artikelAusDatei = (roh) => roh.map(a => ({
   key: a.key || "imp-" + uid(),
   name: String(a.name || ""),
@@ -1354,16 +1360,14 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
 function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen }) {
   const [f, setF] = useState({
     name: artikel.name || "",
-    menge: artikel.menge !== null && artikel.menge !== undefined ? fmtMenge(artikel.menge) : "",
-    einheit: artikel.einheit || "",
-    notiz: artikel.notiz || "",
+    notiz: zusatzText(artikel),
     kategorie: istKategorie(artikel.kategorie) ? artikel.kategorie : "",
   });
   const automatisch = KATEGORIEN.find(k => k.id === kategorieVon({ name: f.name }, nachschlagen)).name;
   const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
   const ok = () => {
     if (!f.name.trim()) return;
-    speichern({ name: f.name.trim(), menge: parseNum(f.menge), einheit: f.einheit.trim(), notiz: f.notiz.trim(), kategorie: f.kategorie });
+    speichern({ name: f.name.trim(), menge: null, einheit: "", notiz: f.notiz.trim(), kategorie: f.kategorie });
   };
   useEffect(() => {
     const esc = (e) => { if (e.key === "Escape") schliessen(); };
@@ -1376,28 +1380,14 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
         <h2>Eintrag bearbeiten</h2>
         <label className="feld" htmlFor="as-name">Name</label>
         <input id="as-name" value={f.name} onChange={set("name")} onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-        <div className="zeile" style={{ alignItems: "flex-start" }}>
-          <div style={{ flex: 1 }}>
-            <label className="feld" htmlFor="as-menge">Menge</label>
-            <input id="as-menge" value={f.menge} inputMode="decimal" placeholder="z. B. 500" onChange={set("menge")}
-              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-          </div>
-          <div style={{ flex: 1 }}>
-            <label className="feld" htmlFor="as-einheit">Einheit</label>
-            <input id="as-einheit" value={f.einheit} placeholder="g, ml, Stück …" list="as-einheiten" onChange={set("einheit")}
-              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-            <datalist id="as-einheiten">
-              {["g", "kg", "ml", "l", "Stück", "Packung", "Dose", "Bund", "Glas", "Flasche", "Becher"].map(x => <option key={x} value={x} />)}
-            </datalist>
-          </div>
-        </div>
+        <label className="feld" htmlFor="as-notiz">Notiz</label>
+        <input id="as-notiz" value={f.notiz} placeholder="z. B. 500 g, 2 Packungen, Bio" onChange={set("notiz")}
+          onKeyDown={e => { if (e.key === "Enter") ok(); }} />
         <label className="feld" htmlFor="as-kategorie">Kategorie</label>
         <select id="as-kategorie" value={f.kategorie} onChange={set("kategorie")}>
           <option value="">Automatisch ({automatisch})</option>
           {KATEGORIEN.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
-        <label className="feld" htmlFor="as-notiz">Notiz</label>
-        <textarea id="as-notiz" rows={2} value={f.notiz} placeholder="z. B. Bio, laktosefrei, die große Packung" onChange={set("notiz")} />
         {artikel.quellen && artikel.quellen.length > 0 && (
           <p className="klein ton" style={{ margin: "10px 0 0" }}>Aus: {artikel.quellen.join(", ")}</p>
         )}
@@ -1414,7 +1404,7 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
 /* Ein Eintrag, je nach Einstellung der Liste als Kachel (Tippen hakt ab, keine Checkbox)
    oder als Zeile mit Checkbox. */
 function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
-  const menge = mengeText(a);
+  const zusatz = zusatzText(a);
   const stift = (
     <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
       <Icon name="stift" />
@@ -1425,10 +1415,9 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
       <label className="zhaupt">
         <input type="checkbox" className="haken" checked={!!a.checked} onChange={abhaken} />
         {icon && <span className="zicon" aria-hidden="true">{icon}</span>}
-        <span className="menge">{menge}</span>
         <span className="name">
           {a.name}
-          {a.notiz && <span className="quelle">{a.notiz}</span>}
+          {zusatz && <span className="zzusatz">{zusatz}</span>}
           {a.quellen && a.quellen.length > 1 && <span className="quelle">aus {a.quellen.length} Rezepten</span>}
         </span>
       </label>
@@ -1438,7 +1427,7 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
   return (
     <div className={"kachel" + (a.checked ? " done" : "")}>
       <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked}
-        aria-label={(a.checked ? "Erledigt: " : "") + [menge, a.name].filter(Boolean).join(" ")}>
+        aria-label={(a.checked ? "Erledigt: " : "") + [a.name, zusatz].filter(Boolean).join(", ")}>
         {(icon || a.checked) && (
           <span className="kkopf" aria-hidden="true">
             {a.checked && <span className="kreis" />}
@@ -1446,8 +1435,7 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
           </span>
         )}
         <span className="kname">{a.name}</span>
-        {menge && <span className="kmenge">{menge}</span>}
-        {a.notiz && <span className="knotiz">{a.notiz}</span>}
+        {zusatz && <span className="kmenge">{zusatz}</span>}
         {a.quellen && a.quellen.length > 1 && <span className="kquelle">aus {a.quellen.length} Rezepten</span>}
       </button>
       {stift}
@@ -1472,7 +1460,9 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const hinzufuegen = () => {
     const p = parseArtikelEingabe(eingabe);
     if (!p.name) return;
-    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: p.einheit, menge: p.menge, notiz: "", checked: false, quellen: [] } }]);
+    // „500 g Mehl“: Mehl mit der Notiz „500 g“
+    const notiz = [fmtMenge(p.menge), p.einheit].filter(Boolean).join(" ");
+    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: "", menge: null, notiz, checked: false, quellen: [] } }]);
     setEingabe("");
   };
   const namenSpeichern = () => {
@@ -1555,7 +1545,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
       {!artikel.length && (
         <div className="leer" style={{ padding: "36px 16px" }}>
           <p>Die Liste ist noch leer.</p>
-          <p className="klein">Tipp oben ein, was du brauchst – „500 g Mehl“ wird zu Menge, Einheit und Name.</p>
+          <p className="klein">Tipp oben ein, was du brauchst – bei „500 g Mehl“ landet „500 g“ in der Notiz.</p>
         </div>
       )}
       {nachKategorien(offen, nachschlagen).map(g => (
