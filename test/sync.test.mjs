@@ -1,6 +1,7 @@
 // Live-Sync der gemeinsamen Einkaufsliste: Operationen lokal anwenden,
 // Server-Antworten übernehmen und das Zusammenspiel mit beiden Sync-Servern
 // (Node-Server in server/ und Cloudflare Worker in worker/).
+import { fileURLToPath } from "node:url";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

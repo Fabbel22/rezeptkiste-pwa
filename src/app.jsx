@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
-  normalisiereImport, parseXmlLokal, fasseZusammen, opsAnwenden, abgleichUebernehmen,
+  normalisiereImport, parseXmlRezepte, importUebersicht, fasseZusammen, opsAnwenden, abgleichUebernehmen,
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
@@ -632,18 +632,19 @@ async function extrahiereAusPdf(file) {
   return normalisiereImport(parseJsonLoose(text));
 }
 
+// Liefert alle Rezepte der Datei als Liste (eine XML kann mehrere Rezepte enthalten).
 async function extrahiereAusXml(file) {
   const text = await file.text();
-  const lokal = parseXmlLokal(text);
   // Lokaler Parser hat Vorrang – laeuft ohne API, also auch offline.
   // Alles Brauchbare (Titel ODER mindestens eine benannte Zutat) wird direkt uebernommen.
-  if (lokal && (lokal.titel.trim() || lokal.zutaten.some(z => z.name.trim()))) return lokal;
+  const lokal = parseXmlRezepte(text).filter(r => r.titel.trim() || r.zutaten.some(z => z.name.trim()));
+  if (lokal.length) return lokal;
   // Nur wenn lokal gar nichts erkannt wurde UND ein API-Key hinterlegt ist, hilft die KI aus.
   if (!aktiverKiKey()) {
     throw new Error("Diese XML konnte lokal nicht gelesen werden und es ist kein API-Key hinterlegt. Prüfe das Format oder trag unter Einstellungen einen API-Key ein.");
   }
   const antwort = await frageKI(EXTRAKT_PROMPT + "\n\nXML-Inhalt:\n" + text.slice(0, 12000));
-  return normalisiereImport(parseJsonLoose(antwort));
+  return [normalisiereImport(parseJsonLoose(antwort))];
 }
 
 /* ---------- Gemeinsame Liste (Live-Sync): Server-Anfragen ---------- */
@@ -2466,7 +2467,7 @@ function VerlaufSheet({ liste, syncUrl, schliessen }) {
 }
 
 /* ---------- Import ---------- */
-function ImportView({ fertig, fehler }) {
+function ImportView({ fertig, sammel, fehler }) {
   const pdfRef = useRef(null);
   const xmlRef = useRef(null);
   const jsonRef = useRef(null);
@@ -2477,7 +2478,6 @@ function ImportView({ fertig, fehler }) {
     setStatus(art === "pdf" ? "PDF wird gelesen und analysiert …" : art === "xml" ? "XML wird gelesen …" : "Rezept-Datei wird gelesen …");
     try {
       const rezept = art === "pdf" ? await extrahiereAusPdf(file)
-        : art === "xml" ? await extrahiereAusXml(file)
         : await (async () => {
             const j = JSON.parse(await file.text());
             const roh = j && j.typ === "rezept" && j.rezept ? j.rezept : j;
@@ -2490,6 +2490,30 @@ function ImportView({ fertig, fehler }) {
       setStatus(null);
       fehler("Import fehlgeschlagen: " + (e.message || "Datei konnte nicht verarbeitet werden") + ". Prüfe die Datei und versuch es erneut.");
     }
+  };
+
+  // Eine oder mehrere XML-Dateien; jede darf auch mehrere Rezepte enthalten.
+  const verarbeiteXml = async (dateien) => {
+    if (!dateien.length) return;
+    const gefunden = [], fehlgeschlagen = [];
+    for (let i = 0; i < dateien.length; i++) {
+      const datei = dateien[i];
+      setStatus(dateien.length > 1 ? "XML wird gelesen … (" + (i + 1) + " von " + dateien.length + ")" : "XML wird gelesen …");
+      try {
+        const rs = await extrahiereAusXml(datei);
+        rs.forEach(rezept => gefunden.push({ rezept, datei: datei.name }));
+      } catch (e) {
+        fehlgeschlagen.push({ datei: datei.name, grund: e.message || "Datei konnte nicht verarbeitet werden" });
+      }
+    }
+    setStatus(null);
+    if (gefunden.length === 1 && !fehlgeschlagen.length) return fertig(gefunden[0].rezept);
+    if (!gefunden.length) {
+      return fehler(fehlgeschlagen.length === 1
+        ? "Import fehlgeschlagen: " + fehlgeschlagen[0].grund + ". Prüfe die Datei und versuch es erneut."
+        : "Import fehlgeschlagen: in keiner der " + fehlgeschlagen.length + " Dateien wurde ein Rezept erkannt.");
+    }
+    sammel({ gefunden, fehlgeschlagen });
   };
 
   return (
@@ -2510,7 +2534,7 @@ function ImportView({ fertig, fehler }) {
         <button className="karte" onClick={() => xmlRef.current && xmlRef.current.click()} disabled={!!status}>
           <div style={{ fontSize: 34 }}>🗂️</div>
           <h3 style={{ margin: "8px 0 4px" }}>XML importieren</h3>
-          <p className="klein ton" style={{ margin: 0 }}>Export aus anderen Rezept-Apps</p>
+          <p className="klein ton" style={{ margin: 0 }}>Export aus anderen Rezept-Apps – auch mehrere Dateien oder eine Datei mit vielen Rezepten auf einmal</p>
         </button>
         <button className="karte" onClick={() => jsonRef.current && jsonRef.current.click()} disabled={!!status}>
           <div style={{ fontSize: 34 }}>🤝</div>
@@ -2521,10 +2545,85 @@ function ImportView({ fertig, fehler }) {
       {status && <p style={{ marginTop: 16 }}><span className="spinner" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }} />{status}</p>}
       <input ref={pdfRef} type="file" accept=".pdf,application/pdf" style={{ display: "none" }}
         onChange={e => { verarbeite(e.target.files[0], "pdf"); e.target.value = ""; }} />
-      <input ref={xmlRef} type="file" accept=".xml,text/xml,application/xml" style={{ display: "none" }}
-        onChange={e => { verarbeite(e.target.files[0], "xml"); e.target.value = ""; }} />
+      <input ref={xmlRef} type="file" accept=".xml,text/xml,application/xml" multiple style={{ display: "none" }}
+        onChange={e => { const d = [...e.target.files]; e.target.value = ""; verarbeiteXml(d); }} />
       <input ref={jsonRef} type="file" accept=".json,application/json" style={{ display: "none" }}
         onChange={e => { verarbeite(e.target.files[0], "json"); e.target.value = ""; }} />
+    </div>
+  );
+}
+
+/* ---------- Sammel-Import: Übersicht vor dem Speichern ---------- */
+const SAMMEL_STATUS = {
+  neu: { text: "Neu", farbe: "var(--gruen)" },
+  vorhanden: { text: "Schon in deiner Rezeptkiste", farbe: "var(--honig)" },
+  doppelt: { text: "Doppelt in dieser Auswahl", farbe: "var(--honig)" },
+  unvollstaendig: { text: "Unvollständig – einzeln prüfen", farbe: "var(--rot)" },
+};
+
+function SammelImportView({ gefunden, fehlgeschlagen, rezepte, speichern, einzeln, abbrechen }) {
+  const uebersicht = useMemo(() => importUebersicht(gefunden.map(g => g.rezept), rezepte), [gefunden, rezepte]);
+  const [auswahl, setAuswahl] = useState(() => uebersicht.map(e => e.ausgewaehlt));
+  const anzahl = auswahl.filter(Boolean).length;
+  const zaehle = (st) => uebersicht.filter(e => e.status === st).length;
+  const umschalten = (i) => setAuswahl(a => a.map((v, j) => j === i ? !v : v));
+  const alleWaehlbaren = (an) => setAuswahl(uebersicht.map(e => an && e.status !== "unvollstaendig"));
+  const dateien = new Set(gefunden.map(g => g.datei)).size;
+
+  return (
+    <div style={{ marginTop: 18 }}>
+      <h1>Import prüfen</h1>
+      <p className="klein ton" style={{ maxWidth: 560 }}>
+        {gefunden.length} {gefunden.length === 1 ? "Rezept" : "Rezepte"} aus {dateien} {dateien === 1 ? "Datei" : "Dateien"} gefunden
+        {" – "}{zaehle("neu")} neu{zaehle("vorhanden") ? ", " + zaehle("vorhanden") + " schon vorhanden" : ""}
+        {zaehle("doppelt") ? ", " + zaehle("doppelt") + " doppelt" : ""}
+        {zaehle("unvollstaendig") ? ", " + zaehle("unvollstaendig") + " unvollständig" : ""}.
+        {" "}Vorhandene und doppelte Rezepte sind abgewählt; du kannst sie trotzdem dazunehmen.
+      </p>
+      <div className="panel">
+        <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
+          <h3 style={{ margin: 0 }}>Rezepte</h3>
+          <span className="zeile" style={{ gap: 6 }}>
+            <button className="btn leise" onClick={() => alleWaehlbaren(true)}>Alle</button>
+            <button className="btn leise" onClick={() => alleWaehlbaren(false)}>Keine</button>
+          </span>
+        </div>
+        {uebersicht.map((e, i) => {
+          const st = SAMMEL_STATUS[e.status];
+          const zut = e.rezept.zutaten.filter(z => z.name.trim()).length;
+          return (
+            <div key={e.rezept.id} className="shopitem" style={{ alignItems: "flex-start" }}>
+              <input type="checkbox" className="haken" id={"si-" + i} checked={!!auswahl[i]}
+                disabled={e.status === "unvollstaendig"} onChange={() => umschalten(i)} />
+              <label htmlFor={"si-" + i} style={{ flex: 1, cursor: e.status === "unvollstaendig" ? "default" : "pointer", minWidth: 0 }}>
+                <strong>{e.rezept.titel || "(ohne Titel)"}</strong>
+                <span className="klein ton" style={{ display: "block" }}>
+                  {zut} {zut === 1 ? "Zutat" : "Zutaten"} · {gefunden[i].datei}
+                </span>
+                <span className="klein" style={{ display: "block", color: st.farbe, fontWeight: 600 }}>{st.text}</span>
+              </label>
+              <button className="btn leise" onClick={() => einzeln(e.rezept)} title="Dieses Rezept einzeln prüfen und bearbeiten">Prüfen</button>
+            </div>
+          );
+        })}
+      </div>
+      {fehlgeschlagen.length > 0 && (
+        <div className="panel" style={{ marginTop: 14 }}>
+          <h3 style={{ marginTop: 0 }}>Nicht gelesen</h3>
+          {fehlgeschlagen.map((f, i) => (
+            <p key={i} className="klein" style={{ margin: "6px 0" }}>
+              <strong>{f.datei}</strong>: <span className="ton">{f.grund}</span>
+            </p>
+          ))}
+        </div>
+      )}
+      <div className="zeile" style={{ marginTop: 18, flexWrap: "wrap" }}>
+        <button className="btn primaer" disabled={!anzahl}
+          onClick={() => speichern(uebersicht.filter((e, i) => auswahl[i]).map(e => e.rezept))}>
+          {anzahl === 1 ? "1 Rezept importieren" : anzahl + " Rezepte importieren"}
+        </button>
+        <button className="btn leise" onClick={abbrechen}>Abbrechen</button>
+      </div>
     </div>
   );
 }
@@ -2756,7 +2855,19 @@ export default function App() {
     zeiten: normalisiereZeiten(f.zeiten),
   });
 
-  const speichernAusForm = async (form, modus) => {
+  // Mehrere importierte Rezepte auf einmal speichern (ohne Vorschau je Rezept).
+  // KI-Schlagwörter gibt es hier nicht automatisch, sonst wären es viele Anfragen auf einmal.
+  const speichernSammel = (liste) => {
+    const neue = liste.map(normalisiereForm);
+    const gesichert = speichereRezepte([...rezepte, ...neue]);
+    setView({ name: "liste" });
+    if (!gesichert) return;
+    const ohneTags = neue.filter(r => !r.zutatenTags.length && !r.kategorieTags.length).length;
+    zeigeToast((neue.length === 1 ? "1 Rezept importiert." : neue.length + " Rezepte importiert.")
+      + (ohneTags ? " Schlagwörter kannst du im Rezept per KI ergänzen." : ""));
+  };
+
+  const speichernAusForm = async (form, modus, zurueck) => {
     const rezept = normalisiereForm(form);
     if (!rezept.zutaten.length) { zeigeToast("Trag mindestens eine Zutat ein."); return; }
     if (!rezept.schritte.length) { zeigeToast("Trag mindestens einen Zubereitungsschritt ein."); return; }
@@ -2782,7 +2893,9 @@ export default function App() {
     }
     const existiert = rezepte.some(r => r.id === rezept.id);
     const gesichert = speichereRezepte(existiert ? rezepte.map(r => r.id === rezept.id ? rezept : r) : [...rezepte, rezept]);
-    setView({ name: "detail", id: rezept.id });
+    // Aus dem Sammel-Import einzeln geprüft: zurück zur Übersicht, ohne das gespeicherte Rezept
+    const rest = zurueck && zurueck.gefunden ? zurueck.gefunden.filter(g => g.rezept.id !== rezept.id) : [];
+    setView(rest.length ? { ...zurueck, gefunden: rest } : { name: "detail", id: rezept.id });
     if (gesichert) zeigeToast(hinweis);
   };
 
@@ -2884,7 +2997,7 @@ export default function App() {
       {navKnopf("liste", view.name === "liste" || view.name === "detail", "Rezepte", "buch")}
       {navKnopf("einkauf", imEinkauf, "Einkauf", "korb", { zahl: offenAnzahl })}
       {navKnopf("neu", view.name === "neu", <><span className="kurz">Neu</span><span className="lang">Rezept</span></>, "plus", { cls: "cta", aria: "Neues Rezept" })}
-      {navKnopf("import", view.name === "import" || view.name === "importVorschau", "Import", "import")}
+      {navKnopf("import", view.name === "import" || view.name === "importVorschau" || view.name === "sammelImport", "Import", "import")}
       {navKnopf("einstellungen", view.name === "einstellungen", <><span className="kurz">Mehr</span><span className="seite">Einstellungen</span></>, "zahnrad", { cls: "nurIcon", aria: "Einstellungen" })}
     </nav>
   );
@@ -2936,8 +3049,8 @@ export default function App() {
         ) : view.name === "importVorschau" && view.rezept ? (
           <FormView start={view.rezept} modus="import" kategorien={kategorien}
             aufKategorien={speichereKategorien}
-            speichern={(f) => speichernAusForm(f, "import")}
-            abbrechen={() => setView({ name: "import" })} />
+            speichern={(f) => speichernAusForm(f, "import", view.zurueck)}
+            abbrechen={() => setView(view.zurueck || { name: "import" })} />
         ) : view.name === "detail" && aktuelles ? (
           <DetailView key={aktuelles.id} rezept={aktuelles} online={online}
             bewerten={(w) => aktualisiereRezept({ ...aktuelles, bewertung: w })}
@@ -2968,7 +3081,13 @@ export default function App() {
         ) : view.name === "import" ? (
           <ImportView
             fertig={(rezept) => setView({ name: "importVorschau", rezept })}
+            sammel={({ gefunden, fehlgeschlagen }) => { setView({ name: "sammelImport", gefunden, fehlgeschlagen }); window.scrollTo(0, 0); }}
             fehler={zeigeToast} />
+        ) : view.name === "sammelImport" ? (
+          <SammelImportView gefunden={view.gefunden} fehlgeschlagen={view.fehlgeschlagen} rezepte={rezepte}
+            speichern={speichernSammel}
+            einzeln={(rezept) => setView({ name: "importVorschau", rezept, zurueck: view })}
+            abbrechen={() => setView({ name: "import" })} />
         ) : view.name === "einstellungen" ? (
           <EinstellungenView apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
             theme={theme} setTheme={setTheme} />
