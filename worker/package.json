@@ -1,0 +1,12 @@
+{
+  "name": "rezeptkiste-sync-worker",
+  "private": true,
+  "description": "Sync-Server der Rezeptkiste als Cloudflare Worker",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}
