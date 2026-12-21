@@ -8,7 +8,6 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { opsAnwenden, abgleichUebernehmen, zutatenHinzufuegenOps } from "../src/logik.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { AUFBEWAHRUNG_MS } from "../server/kern.mjs";
