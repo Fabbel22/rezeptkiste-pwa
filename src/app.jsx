@@ -11,6 +11,12 @@ import {
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
   FARB_VORSCHLAEGE, EINZELFARBEN, normalisiereFarbwahl, istStandardFarbwahl, farbPalette, farbCss, normalisiereHex, statusleistenFarbe,
 } from "./logik.mjs";
+import {
+  STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink, codesAlsText,
+  geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
+  erstellOptionenAusJson, anmeldeOptionenAusJson, erstellAntwortAlsJson, anmeldeAntwortAlsJson,
+  passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
+} from "./konto.mjs";
 
 /* ============================================================
    REZEPTKISTE – Rezepte speichern, kochen, einkaufen
@@ -346,6 +352,16 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .sheet{background:var(--karte);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
   max-height:92vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.2);}
 @media (min-width:720px){ .sheet-hg{align-items:center;} .sheet{border-radius:16px;} }
+/* Konto */
+.konto-codes{margin:0;padding-left:28px;columns:2;column-gap:24px;}
+.konto-codes li{padding:4px 0;break-inside:avoid;}
+.konto-codes code,.konto-codefeld{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;}
+@media (max-width:520px){ .konto-codes{columns:1;} }
+.konto-geraete{list-style:none;margin:6px 0 0;padding:0;}
+.konto-geraete li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--linie);}
+.konto-geraete li:last-child{border-bottom:0;}
+.konto-marke{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--linie);border-radius:999px;
+  font-size:11px;font-weight:600;color:var(--ton);vertical-align:1px;}
 /* Verlauf einer geteilten Liste */
 .verlauf-tag{margin:16px 0 4px;font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ton);}
 .verlauf-liste{list-style:none;margin:0;padding:0;}
@@ -500,6 +516,12 @@ function ladeGeraetename() { try { return localStorage.getItem(P + "geraetename"
 function sichereGeraetename(n) { try { localStorage.setItem(P + "geraetename", bereinigeGeraetename(n)); } catch (e) {} }
 /* Sitzungs-Token eines Kontos – wird gesetzt, sobald es eine Anmeldung gibt (noch keine Oberfläche dafür) */
 function ladeSitzung() { try { return localStorage.getItem(P + "sitzung") || ""; } catch (e) { return ""; } }
+function sichereSitzung(t) { try { if (t) localStorage.setItem(P + "sitzung", t); else localStorage.removeItem(P + "sitzung"); } catch (e) {} }
+/* Server des Kontos: aus der Einladung übernommen, sonst Sync-Server, sonst der Standard-Worker */
+function ladeKontoServer() { try { return localStorage.getItem(P + "kontoserver") || ""; } catch (e) { return ""; } }
+function sichereKontoServer(u) { try { if (u) localStorage.setItem(P + "kontoserver", u); else localStorage.removeItem(P + "kontoserver"); } catch (e) {} }
+const kontoServer = (syncUrl) => ladeKontoServer() || String(syncUrl || "").trim() || STANDARD_KONTO_SERVER;
+const sitzungsGeraet = () => ladeGeraetename() || geraetVorschlag(typeof navigator !== "undefined" ? navigator.userAgent : "");
 function ladeZuletzt() {
   try { const j = JSON.parse(localStorage.getItem(P + "zuletzt") || "[]"); return Array.isArray(j) ? j.map(String) : []; }
   catch (e) { return []; }
@@ -2527,6 +2549,413 @@ function VerlaufSheet({ liste, syncUrl, schliessen }) {
   );
 }
 
+/* ---------- Konto ----------
+   Anlegen per Einladungslink, Anmelden mit Wiederherstellungscode, Kontoseite.
+   Ohne Konto funktioniert die App wie bisher; alle Daten bleiben lokal auf dem Gerät. */
+function KontoView({ modus, einladung, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus }) {
+  const server = (einladung && einladung.server) || kontoServer(syncUrl);
+  const anfrage = async (pfad, opts = {}) => {
+    const r = await kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: opts.ohneToken ? undefined : sitzung, ...opts });
+    if (r.abgemeldet) abgemeldet();
+    return r;
+  };
+  if (modus === "anlegen") return <KontoAnlegen einladung={einladung} server={server} anfrage={anfrage} setSitzung={setSitzung} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
+  if (!sitzung || modus === "anmelden") return <KontoAnmelden anfrage={anfrage} server={server} setSitzung={setSitzung} online={online} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
+  return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck} />;
+}
+
+function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck }) {
+  const [name, setName] = useState("");
+  const [status, setStatus] = useState(null);
+  const [fehler, setFehler] = useState("");
+  const [ergebnis, setErgebnis] = useState(null);
+  const [gesichert, setGesichert] = useState(false);
+
+  const anlegen = async () => {
+    if (!name.trim() || status) return;
+    setStatus("laedt"); setFehler("");
+    const r = await anfrage("/registrieren", { methode: "POST", ohneToken: true,
+      body: { einladung: einladung.token, anzeigename: name.trim(), geraet: sitzungsGeraet() } });
+    setStatus(null);
+    if (!r.ok) { setFehler(kontoFehlerText(r, "registrieren")); return; }
+    if (einladung.server) sichereKontoServer(einladung.server);
+    setSitzung(r.daten.sitzung);
+    setErgebnis(r.daten);
+  };
+
+  if (!einladung) {
+    return (
+      <div className="konto" style={{ marginTop: 18 }}>
+        <h1>Konto anlegen</h1>
+        <p className="ton">Konten gibt es nur mit Einladung. Bitte jemanden mit Admin-Konto um einen Einladungslink.</p>
+        <button className="btn leise" onClick={zurueck}>Zurück</button>
+      </div>
+    );
+  }
+
+  if (ergebnis) {
+    const codes = ergebnis.wiederherstellungscodes || [];
+    const text = codesAlsText(ergebnis.nutzer && ergebnis.nutzer.anzeigename, codes);
+    const kopieren = async () => {
+      try { await navigator.clipboard.writeText(text); setStatus("kopiert"); } catch (e) { setStatus("kopierfehler"); }
+    };
+    const herunterladen = () => {
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = "rezeptkiste-wiederherstellungscodes.txt";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus("geladen");
+    };
+    return (
+      <div className="konto" style={{ marginTop: 18 }}>
+        <h1>Deine Wiederherstellungscodes</h1>
+        <p className="ton" style={{ maxWidth: 560 }}>
+          Willkommen, {ergebnis.nutzer && ergebnis.nutzer.anzeigename}! Mit diesen Codes meldest du dich auf anderen Geräten an –
+          jeder Code funktioniert genau einmal. Sie werden <b>nur jetzt</b> angezeigt. Bewahre sie sicher auf,
+          z. B. im Passwortmanager.
+        </p>
+        <div className="panel">
+          <ol className="konto-codes">{codes.map(c => <li key={c}><code>{c}</code></li>)}</ol>
+          <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
+            <button className="btn" onClick={kopieren}>Kopieren</button>
+            <button className="btn leise" onClick={herunterladen}>Als .txt herunterladen</button>
+          </div>
+          {status === "kopiert" && <p className="klein" style={{ color: "var(--gruen)", fontWeight: 600, margin: "8px 0 0" }}>✓ In die Zwischenablage kopiert</p>}
+          {status === "geladen" && <p className="klein" style={{ color: "var(--gruen)", fontWeight: 600, margin: "8px 0 0" }}>✓ Datei heruntergeladen</p>}
+          {status === "kopierfehler" && <p className="klein" style={{ color: "var(--rot)", margin: "8px 0 0" }}>Kopieren ging nicht – bitte herunterladen oder abschreiben.</p>}
+        </div>
+        <label className="umschalter">
+          <input type="checkbox" checked={gesichert} onChange={e => setGesichert(e.target.checked)} />
+          <span>Ich habe die Codes gesichert</span>
+        </label>
+        <button className="btn primaer" style={{ marginTop: 14 }} disabled={!gesichert} onClick={fertig}>Weiter zum Konto</button>
+        {passkeysMoeglich(window) && (
+          <p className="klein ton" style={{ margin: "12px 0 0" }}>Du kannst später im Profil einen Passkey hinzufügen.</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="konto" style={{ marginTop: 18 }}>
+      <h1>Konto anlegen</h1>
+      <p className="ton" style={{ maxWidth: 560 }}>
+        Du wurdest zur Rezeptkiste eingeladen. Mit einem Konto steht in geteilten Einkaufslisten dein Name
+        im Verlauf. Deine Rezepte und Listen bleiben wie bisher auf diesem Gerät.
+      </p>
+      <div className="panel">
+        <label className="feldlabel" htmlFor="konto-name"><b>Wie sollen dich die anderen sehen?</b></label>
+        <input id="konto-name" value={name} maxLength={60} placeholder="z. B. Anna" autoComplete="nickname" enterKeyHint="done"
+          style={{ marginTop: 8 }} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Enter") anlegen(); }} />
+        {fehler && <p className="klein" role="alert" style={{ color: "var(--rot)", margin: "10px 0 0" }}>{fehler}</p>}
+        <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
+          <button className="btn primaer" disabled={!name.trim() || !!status} onClick={anlegen}>
+            {status ? "Wird angelegt …" : "Konto anlegen"}</button>
+          <button className="btn leise" onClick={zurueck}>Abbrechen</button>
+        </div>
+        <p className="klein ton" style={{ margin: "12px 0 0" }}>Server: {server.replace(/^https?:\/\//, "")}</p>
+      </div>
+    </div>
+  );
+}
+
+function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck }) {
+  const [code, setCode] = useState("");
+  const [status, setStatus] = useState(null);
+  const [fehler, setFehler] = useState("");
+  const anmelden = async () => {
+    if (!istVollstaendigerCode(code) || status) return;
+    setStatus("laedt"); setFehler("");
+    const r = await anfrage("/anmelden/code", { methode: "POST", ohneToken: true, body: { code, geraet: sitzungsGeraet() } });
+    setStatus(null);
+    if (!r.ok) { setFehler(kontoFehlerText(r, "code")); return; }
+    setSitzung(r.daten.sitzung);
+    setCode("");
+    fertig();
+  };
+  const [pkHinweis, setPkHinweis] = useState("");
+  const mitPasskey = async () => {
+    if (status) return;
+    setStatus("passkey"); setFehler(""); setPkHinweis("");
+    try {
+      const o = await anfrage("/anmelden/passkey/optionen", { methode: "POST", ohneToken: true, body: {} });
+      if (!o.ok) { setFehler(kontoFehlerText(o, "code")); return; }
+      let cred;
+      try { cred = await navigator.credentials.get({ publicKey: anmeldeOptionenAusJson(o.daten.optionen) }); }
+      catch (e) { if (istPasskeyAbbruch(e)) setPkHinweis(passkeyFehlerText(e)); else setFehler(passkeyFehlerText(e)); return; }
+      if (!cred) return;
+      const r = await anfrage("/anmelden/passkey", { methode: "POST", ohneToken: true,
+        body: { challengeId: o.daten.challengeId, antwort: anmeldeAntwortAlsJson(cred), geraet: sitzungsGeraet() } });
+      if (!r.ok) { setFehler(r.status === 429 ? kontoFehlerText(r, "code") : passkeyFehlerText(r, "anmelden")); return; }
+      setSitzung(r.daten.sitzung);
+      fertig();
+    } finally { setStatus(null); }
+  };
+  return (
+    <div className="konto" style={{ marginTop: 18 }}>
+      <h1>Anmelden</h1>
+      <p className="ton" style={{ maxWidth: 560 }}>
+        Melde dich mit einem deiner Wiederherstellungscodes an. Jeder Code funktioniert nur einmal.
+        Deine Rezepte und Listen auf diesem Gerät bleiben, wie sie sind.
+      </p>
+      <div className="panel">
+        <label className="feldlabel" htmlFor="konto-code"><b>Wiederherstellungscode</b></label>
+        <input id="konto-code" value={code} placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autoComplete="one-time-code"
+          autoCapitalize="characters" spellCheck={false} enterKeyHint="go" inputMode="text"
+          className="konto-codefeld" style={{ marginTop: 8 }}
+          onChange={e => { setCode(formatiereCode(e.target.value)); setFehler(""); }}
+          onKeyDown={e => { if (e.key === "Enter") anmelden(); }} />
+        {!online && <p className="klein ton" style={{ margin: "10px 0 0" }}>Du bist offline – Anmelden geht nur mit Internet.</p>}
+        {fehler && <p className="klein" role="alert" style={{ color: "var(--rot)", margin: "10px 0 0" }}>{fehler}</p>}
+        <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
+          <button className="btn primaer" disabled={!istVollstaendigerCode(code) || !!status} onClick={anmelden}>
+            {status === "laedt" ? "Wird geprüft …" : "Anmelden"}</button>
+          <button className="btn leise" onClick={zurueck}>Abbrechen</button>
+        </div>
+        {passkeysMoeglich(window) && <>
+          <p className="klein ton" style={{ margin: "16px 0 0" }}>Schon einen Passkey in deinem Profil hinterlegt?</p>
+          <button className="btn leise" style={{ marginTop: 8 }} disabled={!!status || !online} onClick={mitPasskey}>
+            {status === "passkey" ? "Warte auf Passkey …" : "Mit Passkey anmelden"}</button>
+          {pkHinweis && <p className="klein ton" style={{ margin: "8px 0 0" }}>{pkHinweis}</p>}
+        </>}
+        <p className="klein ton" style={{ margin: "12px 0 0" }}>
+          Noch kein Konto? Konten gibt es nur per Einladungslink. Server: {server.replace(/^https?:\/\//, "")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck }) {
+  const [konto, setKonto] = useState(null);
+  const [fehler, setFehler] = useState("");
+  const [sicher, setSicher] = useState(null);
+  const [datenLoeschen, setDatenLoeschen] = useState(false);
+  const [einladung, setEinladung] = useState(null);
+  const [rolle, setRolle] = useState("nutzer");
+  const [beschaeftigt, setBeschaeftigt] = useState(false);
+  const [pkName, setPkName] = useState(sitzungsGeraet);
+  const [pkStatus, setPkStatus] = useState(null);
+  const [pkMeldung, setPkMeldung] = useState(null);
+
+  const laden = async () => {
+    setFehler("");
+    const r = await anfrage("");
+    if (r.ok) setKonto(r.daten);
+    else if (!r.abgemeldet) setFehler(kontoFehlerText(r, "konto"));
+  };
+  useEffect(() => { laden(); }, [sitzung]);
+
+  const bestaetigt = (was, fn) => () => { if (sicher === was) { setSicher(null); fn(); } else setSicher(was); };
+
+  const geraetAbmelden = async (id) => {
+    const r = await anfrage("/sitzungen/" + encodeURIComponent(id), { methode: "DELETE" });
+    if (r.ok) { melde("Gerät abgemeldet."); laden(); } else if (!r.abgemeldet) melde(kontoFehlerText(r));
+  };
+
+  const passkeyHinzufuegen = async () => {
+    if (pkStatus) return;
+    setPkStatus("laedt"); setPkMeldung(null);
+    try {
+      const o = await anfrage("/passkeys/optionen", { methode: "POST", body: {} });
+      if (!o.ok) { if (!o.abgemeldet) setPkMeldung({ fehler: true, text: passkeyFehlerText(o, "hinzufuegen") }); return; }
+      let cred;
+      try { cred = await navigator.credentials.create({ publicKey: erstellOptionenAusJson(o.daten.optionen) }); }
+      catch (e) { setPkMeldung({ fehler: !istPasskeyAbbruch(e), text: passkeyFehlerText(e, "hinzufuegen") }); return; }
+      if (!cred) return;
+      const r = await anfrage("/passkeys/registrieren", { methode: "POST",
+        body: { challengeId: o.daten.challengeId, antwort: erstellAntwortAlsJson(cred), name: pkName.trim() || sitzungsGeraet() } });
+      if (!r.ok) { if (!r.abgemeldet) setPkMeldung({ fehler: true, text: passkeyFehlerText(r, "hinzufuegen") }); return; }
+      melde("Passkey hinzugefügt.");
+      laden();
+    } finally { setPkStatus(null); }
+  };
+  const passkeyEntfernen = async (id) => {
+    const r = await anfrage("/passkeys/" + encodeURIComponent(id), { methode: "DELETE" });
+    if (r.ok) { melde("Passkey entfernt."); laden(); } else if (!r.abgemeldet) melde(kontoFehlerText(r));
+  };
+
+  const abmelden = async () => {
+    setBeschaeftigt(true);
+    // Auch offline lokal abmelden; die Sitzung läuft auf dem Server dann von selbst ab.
+    await anfrage("/abmelden", { methode: "POST" });
+    setSitzung("");
+    if (datenLoeschen) {
+      try { for (const k of ["rezepte", "kategorien", "einkauf", "zuletzt"]) localStorage.removeItem(P + k); } catch (e) {}
+      location.reload();
+      return;
+    }
+    melde("Abgemeldet. Deine Daten auf diesem Gerät sind noch da.");
+    zurueck();
+  };
+
+  const kontoLoeschen = async () => {
+    setBeschaeftigt(true);
+    const r = await anfrage("", { methode: "DELETE" });
+    setBeschaeftigt(false);
+    if (!r.ok) { if (!r.abgemeldet) melde(kontoFehlerText(r)); return; }
+    setSitzung("");
+    sichereKontoServer("");
+    melde("Dein Konto wurde gelöscht. Deine Daten auf diesem Gerät sind noch da.");
+    zurueck();
+  };
+
+  const einladen = async () => {
+    setBeschaeftigt(true);
+    const r = await anfrage("/einladungen", { methode: "POST", body: { rolle } });
+    setBeschaeftigt(false);
+    if (!r.ok) { if (!r.abgemeldet) melde(kontoFehlerText(r)); return; }
+    const link = einladungsLink(location.origin + location.pathname, r.daten.einladung, server);
+    setEinladung({ link, laeuftAb: r.daten.laeuftAb });
+  };
+  const einladungTeilen = async () => {
+    const text = "Du bist zur Rezeptkiste eingeladen! Öffne diesen Link, um dein Konto anzulegen (7 Tage gültig, nur einmal nutzbar):\n" + einladung.link;
+    try {
+      if (navigator.share) { await navigator.share({ title: "Einladung zur Rezeptkiste", text }); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(einladung.link); melde("Einladungslink kopiert."); }
+    catch (e) { melde("Kopieren ging nicht – bitte den Link markieren und kopieren."); }
+  };
+
+  if (!konto) {
+    return (
+      <div className="konto" style={{ marginTop: 18 }}>
+        <h1>Konto</h1>
+        {fehler ? <>
+          <p className="ton" role="alert">{online ? fehler : "Du bist offline – die Kontodaten gibt es nur online. Du bleibst angemeldet."}</p>
+          <div className="zeile" style={{ flexWrap: "wrap" }}>
+            <button className="btn leise" onClick={laden}>Erneut versuchen</button>
+            <button className="btn gefahr" onClick={abmelden}>Abmelden</button>
+          </div>
+        </> : <p style={{ textAlign: "center", marginTop: 30 }}><span className="spinner" style={{ display: "inline-block" }} /></p>}
+      </div>
+    );
+  }
+
+  const { nutzer, sitzungen = [], passkeys = [], wiederherstellungscodesUebrig: uebrig = 0 } = konto;
+  const admin = nutzer.rolle === "admin";
+  return (
+    <div className="konto" style={{ marginTop: 18 }}>
+      <h1>Konto</h1>
+      <div className="panel">
+        <h2 style={{ margin: 0 }}>{nutzer.anzeigename}</h2>
+        <p className="klein ton" style={{ margin: "4px 0 0" }}>
+          {admin ? "Admin" : "Mitglied"} · dabei seit {kurzesDatum(nutzer.erstellt)}
+        </p>
+        <p className="klein" style={{ margin: "12px 0 0" }}>
+          Wiederherstellungscodes übrig: <b>{uebrig}</b> von 10
+          {uebrig <= 3 && <span style={{ color: "var(--rot)" }}> – bald aufgebraucht. Neue Codes gibt es in einer späteren Version.</span>}
+        </p>
+      </div>
+
+      <div className="panel">
+        <h3>Angemeldete Geräte</h3>
+        <ul className="konto-geraete">
+          {sitzungen.map(s => (
+            <li key={s.id}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <b>{s.geraet || "Unbekanntes Gerät"}</b>
+                {s.aktuell && <span className="konto-marke">dieses Gerät</span>}
+                <span className="klein ton" style={{ display: "block" }}>angemeldet am {kurzesDatum(s.erstellt)}</span>
+              </span>
+              {!s.aktuell && <button className="btn leise klein" onClick={() => geraetAbmelden(s.id)}>Abmelden</button>}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {passkeysMoeglich(window) && (
+        <div className="panel">
+          <h3>Passkeys</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Mit einem Passkey meldest du dich per Fingerabdruck, Gesicht oder Geräte-PIN an – ohne Code.
+            Freiwillig: Die Wiederherstellungscodes funktionieren weiterhin.
+          </p>
+          {passkeys.length > 0 && (
+            <ul className="konto-geraete">
+              {passkeys.map(pk => (
+                <li key={pk.id}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <b>{pk.name || "Passkey"}</b>
+                    <span className="klein ton" style={{ display: "block" }}>
+                      erstellt am {kurzesDatum(pk.erstellt)} · {pk.zuletztGenutzt ? "zuletzt genutzt am " + kurzesDatum(pk.zuletztGenutzt) : "noch nicht genutzt"}
+                    </span>
+                  </span>
+                  <button className={"btn klein " + (sicher === "pk:" + pk.id ? "gefahr" : "leise")}
+                    onClick={bestaetigt("pk:" + pk.id, () => passkeyEntfernen(pk.id))}>
+                    {sicher === "pk:" + pk.id ? "Wirklich entfernen?" : "Entfernen"}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <label className="feldlabel" htmlFor="passkey-name" style={{ display: "block", marginTop: 12 }}>Name für den neuen Passkey</label>
+          <input id="passkey-name" value={pkName} maxLength={60} placeholder="z. B. Handy" style={{ marginTop: 6 }}
+            onChange={e => setPkName(e.target.value)} />
+          <button className="btn primaer" style={{ marginTop: 10 }} disabled={!!pkStatus || !online} onClick={passkeyHinzufuegen}>
+            {pkStatus ? "Warte auf Passkey …" : "Passkey hinzufügen"}</button>
+          {pkMeldung && <p className="klein" role={pkMeldung.fehler ? "alert" : undefined}
+            style={{ margin: "8px 0 0", color: pkMeldung.fehler ? "var(--rot)" : undefined }}>{pkMeldung.text}</p>}
+          <p className="klein ton" style={{ margin: "12px 0 0" }}>
+            Passkeys gelten nur für diese Web-Adresse ({location.hostname}). Zieht die App auf eine andere Adresse um, musst du sie dort neu anlegen.
+          </p>
+        </div>
+      )}
+
+      {admin && (
+        <div className="panel">
+          <h3>Person einladen</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Erzeugt einen Einladungslink, der 7 Tage gilt und nur einmal benutzt werden kann.
+          </p>
+          <div className="zeile" role="radiogroup" aria-label="Rolle" style={{ marginTop: 10, flexWrap: "wrap" }}>
+            {[["nutzer", "Mitglied"], ["admin", "Admin"]].map(([w, l]) => (
+              <button key={w} role="radio" aria-checked={rolle === w} className={"chip" + (rolle === w ? " on" : "")}
+                onClick={() => { setRolle(w); setEinladung(null); }}>{l}</button>
+            ))}
+          </div>
+          {!einladung ? (
+            <button className="btn primaer" style={{ marginTop: 12 }} disabled={beschaeftigt || !online} onClick={einladen}>Einladungslink erzeugen</button>
+          ) : <>
+            <input readOnly value={einladung.link} aria-label="Einladungslink" style={{ marginTop: 12 }} onFocus={e => e.target.select()} />
+            <div className="zeile" style={{ marginTop: 10, flexWrap: "wrap" }}>
+              <button className="btn primaer" onClick={einladungTeilen}>Teilen</button>
+              <button className="btn leise" onClick={() => setEinladung(null)}>Neuen Link</button>
+            </div>
+            <p className="klein ton" style={{ margin: "8px 0 0" }}>Gültig bis {kurzesDatum(einladung.laeuftAb)}.</p>
+          </>}
+        </div>
+      )}
+
+      <div className="panel">
+        <h3>Abmelden</h3>
+        <label className="umschalter">
+          <input type="checkbox" checked={datenLoeschen} onChange={e => { setDatenLoeschen(e.target.checked); setSicher(null); }} />
+          <span>Auch Rezepte und Listen von diesem Gerät löschen</span>
+        </label>
+        <p className="klein ton" style={{ margin: "6px 0 0" }}>
+          {datenLoeschen ? "Achtung: Rezepte und Einkaufslisten auf diesem Gerät werden gelöscht. Vorher ein Backup exportieren!"
+            : "Standard: Deine Rezepte und Listen bleiben auf diesem Gerät."}
+        </p>
+        <button className={"btn " + (datenLoeschen ? "gefahr" : "leise")} style={{ marginTop: 12 }} disabled={beschaeftigt}
+          onClick={datenLoeschen ? bestaetigt("abmelden", abmelden) : abmelden}>
+          {datenLoeschen ? (sicher === "abmelden" ? "Wirklich alles löschen?" : "Abmelden und Daten löschen") : "Abmelden"}</button>
+      </div>
+
+      <div className="panel">
+        <h3>Konto löschen</h3>
+        <p className="klein ton" style={{ maxWidth: 560 }}>
+          Löscht dein Konto mit allen Anmeldungen und Codes auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
+          Rezepte und Listen auf diesem Gerät bleiben erhalten.
+        </p>
+        <button className="btn gefahr" disabled={beschaeftigt || !online} onClick={bestaetigt("loeschen", kontoLoeschen)}>
+          {sicher === "loeschen" ? "Wirklich endgültig löschen?" : "Konto löschen"}</button>
+      </div>
+      <p style={{ marginTop: 16 }}><button className="btn leise" onClick={zurueck}>Zurück zu den Einstellungen</button></p>
+    </div>
+  );
+}
+
 /* ---------- Import ---------- */
 function ImportView({ fertig, sammel, fehler }) {
   const pdfRef = useRef(null);
@@ -2691,7 +3120,7 @@ function SammelImportView({ gefunden, fehlgeschlagen, rezepte, speichern, einzel
 
 /* ---------- Einstellungen ---------- */
 /* ---------- Farbwahl: eine Hauptfarbe für alles, einzelne Farben nach Wunsch ---------- */
-function FarbWahl({ theme, farbwahl, setFarbwahl }) {
+function FarbWahl({ theme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
   const [modus, setModus] = useState(() => istDunkel(theme) ? "dunkel" : "hell");
   useEffect(() => { setModus(istDunkel(theme) ? "dunkel" : "hell"); }, [theme]);
   const haupt = farbwahl.haupt;
@@ -2753,7 +3182,7 @@ function FarbWahl({ theme, farbwahl, setFarbwahl }) {
   );
 }
 
-function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme, farbwahl, setFarbwahl }) {
+function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
   const backupRef = useRef(null);
   const [syncWert, setSyncWert] = useState(syncUrl);
   const [syncGespeichert, setSyncGespeichert] = useState(false);
@@ -2769,6 +3198,19 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
   return (
     <div className="einstellungen" style={{ marginTop: 18 }}>
       <h1>Einstellungen</h1>
+      <div className="panel">
+        <h3>Konto</h3>
+        {sitzung ? <>
+          <p className="klein ton" style={{ maxWidth: 560 }}>Du bist angemeldet. Geteilte Listen zeigen im Verlauf deinen Namen.</p>
+          <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("uebersicht")}>Konto verwalten</button>
+        </> : <>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Nicht angemeldet. Die App funktioniert auch ohne Konto; mit Konto steht in geteilten Listen dein Name
+            im Verlauf. Konten gibt es nur per Einladung.
+          </p>
+          <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("anmelden")}>Anmelden</button>
+        </>}
+      </div>
       <div className="panel">
         <h3>Darstellung</h3>
         <p className="klein ton" style={{ maxWidth: 560 }}>
@@ -2889,6 +3331,8 @@ export default function App() {
   const [farbwahl, setFarbwahlState] = useState(ladeFarbwahl);
   const [rezeptAnsicht, setRezeptAnsichtState] = useState(ladeRezeptAnsicht);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
+  const [sitzung, setSitzungState] = useState(ladeSitzung);
+  const setSitzung = (t) => { sichereSitzung(t); setSitzungState(t || ""); };
   const toastRef = useRef(null);
 
   useEffect(() => {
@@ -2921,6 +3365,20 @@ export default function App() {
       return neu;
     });
   }, [view.name, view.id]);
+  useEffect(() => {
+    // Einladung zu einem Konto (#einladung=TOKEN): Konto anlegen, Token sofort aus der Adresse entfernen.
+    // Auch wenn die App schon offen ist und nur die Adresse wechselt (hashchange).
+    const pruefen = () => {
+      const e = liesEinladung(window.location.hash);
+      if (!e) return;
+      setView({ name: "konto", modus: "anlegen", einladung: e });
+      try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (x) {}
+      window.scrollTo(0, 0);
+    };
+    pruefen();
+    window.addEventListener("hashchange", pruefen);
+    return () => window.removeEventListener("hashchange", pruefen);
+  }, []);
   useEffect(() => {
     // Einladungslink einer gemeinsamen Liste (#liste=ID) direkt oeffnen
     const m = (window.location.hash || "").match(/#liste=([A-Za-z0-9_-]+)/);
@@ -3126,7 +3584,7 @@ export default function App() {
       {navKnopf("einkauf", imEinkauf, "Einkauf", "korb", { zahl: offenAnzahl })}
       {navKnopf("neu", view.name === "neu", <><span className="kurz">Neu</span><span className="lang">Rezept</span></>, "plus", { cls: "cta", aria: "Neues Rezept" })}
       {navKnopf("import", view.name === "import" || view.name === "importVorschau" || view.name === "sammelImport", "Import", "import")}
-      {navKnopf("einstellungen", view.name === "einstellungen", <><span className="kurz">Mehr</span><span className="seite">Einstellungen</span></>, "zahnrad", { cls: "nurIcon", aria: "Einstellungen" })}
+      {navKnopf("einstellungen", view.name === "einstellungen" || view.name === "konto", <><span className="kurz">Mehr</span><span className="seite">Einstellungen</span></>, "zahnrad", { cls: "nurIcon", aria: "Einstellungen" })}
     </nav>
   );
 
@@ -3218,7 +3676,14 @@ export default function App() {
             abbrechen={() => setView({ name: "import" })} />
         ) : view.name === "einstellungen" ? (
           <EinstellungenView apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
-            theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
+            theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung}
+            zumKonto={(modus) => { setView({ name: "konto", modus }); window.scrollTo(0, 0); }} />
+        ) : view.name === "konto" ? (
+          <KontoView key={view.modus} modus={view.modus} einladung={view.einladung} sitzung={sitzung} setSitzung={setSitzung}
+            abgemeldet={() => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Daten auf diesem Gerät sind noch da."); setView({ name: "konto", modus: "anmelden" }); }}
+            syncUrl={syncUrl} online={online} melde={zeigeToast}
+            setModus={(modus) => setView({ name: "konto", modus })}
+            zurueck={() => { setView({ name: "einstellungen" }); window.scrollTo(0, 0); }} />
         ) : (
           <div className="leer"><p>Dieses Rezept gibt es nicht mehr.</p>
             <button className="btn primaer" onClick={() => setView({ name: "liste" })}>Zur Übersicht</button></div>

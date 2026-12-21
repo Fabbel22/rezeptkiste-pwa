@@ -179,8 +179,8 @@ Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
 ### Konten (Entwurf)
 
 Erster Entwurf für Nutzerkonten im selben Worker (`worker/konto.mjs`, Daten in einer
-D1-Datenbank). Die App nutzt das noch nicht. Konten gibt es nur per Einladung; angemeldet wird
-per Passkey oder per einmaligem Wiederherstellungscode, danach gilt ein Sitzungs-Token
+D1-Datenbank). Konten gibt es nur per Einladung; angemeldet wird per Passkey oder per
+einmaligem Wiederherstellungscode, danach gilt ein Sitzungs-Token
 (`Authorization: Bearer …`, 90 Tage, verlängert sich bei Nutzung). Tokens und Codes stehen
 nur als SHA-256-Hash in der Datenbank. Ohne Datenbank antwortet `/api/konto…` mit 503
 „Konten nicht eingerichtet“; der Listen-Sync ist davon nicht betroffen.
@@ -236,6 +236,19 @@ Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (S
 
 Challenges gelten 5 Minuten und nur einmal. Nach 10 Fehlversuchen (Code, Passkey, Einladung,
 Admin-Token) innerhalb von 15 Minuten antwortet der Worker für diese IP mit 429.
+
+**In der App:** Mehr → Einstellungen → Konto. Admins erzeugen dort unter „Person einladen“ einen
+Einladungslink (`…/#einladung=<token>`, bei eigenem Server mit `&server=<url>`). Wer ihn öffnet,
+legt mit einem Anzeigenamen ein Konto an und bekommt einmalig 10 Wiederherstellungscodes (Kopieren
+oder als .txt; weiter geht es erst nach „Ich habe die Codes gesichert“). Auf anderen Geräten meldet
+man sich mit einem dieser Codes an. Die Kontoseite zeigt die angemeldeten Geräte (einzeln abmeldbar),
+die übrigen Codes, Abmelden (lokale Daten bleiben, außer man wählt es ausdrücklich) und Konto löschen.
+Passkeys sind freiwillig und werden nachträglich auf der Kontoseite hinzugefügt (benennen, entfernen);
+danach bietet die Anmeldung zusätzlich „Mit Passkey anmelden“. Sie gelten nur für die Domain der App
+(`RP_ID`), ein Umzug auf eine andere Adresse heißt: Passkeys neu anlegen. Die Codes bleiben der Rückweg.
+Das Sitzungs-Token liegt in `localStorage` unter `rezeptkiste-sitzung`; antwortet der Server mit 401,
+verwirft die App es und zeigt die Anmeldung. Server der Konten: aus der Einladung, sonst die
+Sync-Server-URL, sonst `https://rezeptkiste-pwa.rezeptkiste.workers.dev`.
 
 ## Daten, Updates & Gerätewechsel
 
