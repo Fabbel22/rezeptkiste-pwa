@@ -4,7 +4,7 @@ import {
   normalisiereImport, parseXmlLokal, fasseZusammen, opsAnwenden, abgleichUebernehmen,
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
-  nachKategorien, kategorieAusOpenFoodFacts, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
+  nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
   aktiveEinkaufsliste, alleTagsVon,
 } from "./logik.mjs";
 
@@ -200,8 +200,32 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   background:#fff center/16px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
 .kachel.done .kreis{background-color:var(--gruen);border-color:var(--gruen);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");}
+.kkopf{display:flex;align-items:center;gap:8px;}
+.kicon{font-size:24px;line-height:1;margin-bottom:4px;}
+.kachel.done .kicon{opacity:.45;filter:grayscale(1);}
+.zeilen{margin-top:6px;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:0 6px 0 12px;}
+.zeilenartikel{gap:4px;padding:0;}
+.zeilenartikel .zhaupt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;}
+.zeilenartikel .kachel-edit{position:static;flex:none;}
+.zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
+.zeilenartikel.done .zzusatz{color:#9AA290;}
+.zicon{font-size:22px;line-height:1;width:28px;text-align:center;flex:none;}
+.zeilenartikel.done .zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
+.zeilenartikel.done .zzusatz{color:#9AA290;}
+.zicon{opacity:.45;filter:grayscale(1);}
+.schalter{display:inline-flex;background:#E7EBDD;border-radius:12px;padding:3px;margin-top:8px;}
+.schalter button{border:none;background:transparent;font:inherit;font-weight:600;font-size:15px;color:var(--ton);
+  min-height:40px;padding:0 18px;border-radius:9px;cursor:pointer;}
+.schalter button.on{background:#fff;color:var(--gruen2);box-shadow:0 1px 3px rgba(35,40,32,.15);}
+.umschalter{display:flex;align-items:center;gap:10px;margin-top:12px;cursor:pointer;font-weight:500;}
+.umschalter input{appearance:none;-webkit-appearance:none;width:46px;height:28px;min-height:0;padding:0;border-radius:999px;
+  background:#C9CFBD;border:none;position:relative;cursor:pointer;transition:background-color .15s ease;flex:none;}
+.umschalter input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s ease;}
+.umschalter input:checked{background:var(--gruen);}
+.umschalter input:checked::after{transform:translateX(18px);}
 .kname{font-size:16.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;hyphens:auto;}
-.kmenge{font-weight:700;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;}
+.kmenge{font-weight:600;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;line-height:1.35;overflow-wrap:anywhere;}
 .knotiz{font-size:13px;color:var(--ton);line-height:1.35;overflow-wrap:anywhere;}
 .kquelle{font-size:12px;color:var(--ton);}
 .kachel-edit{position:absolute;top:6px;right:6px;width:40px;height:40px;display:grid;place-items:center;border:none;
@@ -1385,6 +1409,8 @@ function useOffKategorien(einkauf, aktiv, online) {
 }
 
 const mengeText = (a) => [fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ");
+// Was unter dem Namen steht: die Notiz. Einträge aus Rezepten haben noch Menge und Einheit, die stehen davor.
+const zusatzText = (a) => [mengeText(a), a.notiz].filter(Boolean).join(", ");
 const artikelAusDatei = (roh) => roh.map(a => ({
   key: a.key || "imp-" + uid(),
   name: String(a.name || ""),
@@ -1592,16 +1618,14 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
 function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen }) {
   const [f, setF] = useState({
     name: artikel.name || "",
-    menge: artikel.menge !== null && artikel.menge !== undefined ? fmtMenge(artikel.menge) : "",
-    einheit: artikel.einheit || "",
-    notiz: artikel.notiz || "",
+    notiz: zusatzText(artikel),
     kategorie: istKategorie(artikel.kategorie) ? artikel.kategorie : "",
   });
   const automatisch = KATEGORIEN.find(k => k.id === kategorieVon({ name: f.name }, nachschlagen)).name;
   const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
   const ok = () => {
     if (!f.name.trim()) return;
-    speichern({ name: f.name.trim(), menge: parseNum(f.menge), einheit: f.einheit.trim(), notiz: f.notiz.trim(), kategorie: f.kategorie });
+    speichern({ name: f.name.trim(), menge: null, einheit: "", notiz: f.notiz.trim(), kategorie: f.kategorie });
   };
   useEffect(() => {
     const esc = (e) => { if (e.key === "Escape") schliessen(); };
@@ -1614,28 +1638,14 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
         <h2>Eintrag bearbeiten</h2>
         <label className="feld" htmlFor="as-name">Name</label>
         <input id="as-name" value={f.name} onChange={set("name")} onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-        <div className="zeile" style={{ alignItems: "flex-start" }}>
-          <div style={{ flex: 1 }}>
-            <label className="feld" htmlFor="as-menge">Menge</label>
-            <input id="as-menge" value={f.menge} inputMode="decimal" placeholder="z. B. 500" onChange={set("menge")}
-              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-          </div>
-          <div style={{ flex: 1 }}>
-            <label className="feld" htmlFor="as-einheit">Einheit</label>
-            <input id="as-einheit" value={f.einheit} placeholder="g, ml, Stück …" list="as-einheiten" onChange={set("einheit")}
-              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
-            <datalist id="as-einheiten">
-              {["g", "kg", "ml", "l", "Stück", "Packung", "Dose", "Bund", "Glas", "Flasche", "Becher"].map(x => <option key={x} value={x} />)}
-            </datalist>
-          </div>
-        </div>
+        <label className="feld" htmlFor="as-notiz">Notiz</label>
+        <input id="as-notiz" value={f.notiz} placeholder="z. B. 500 g, 2 Packungen, Bio" onChange={set("notiz")}
+          onKeyDown={e => { if (e.key === "Enter") ok(); }} />
         <label className="feld" htmlFor="as-kategorie">Kategorie</label>
         <select id="as-kategorie" value={f.kategorie} onChange={set("kategorie")}>
           <option value="">Automatisch ({automatisch})</option>
           {KATEGORIEN.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
-        <label className="feld" htmlFor="as-notiz">Notiz</label>
-        <textarea id="as-notiz" rows={2} value={f.notiz} placeholder="z. B. Bio, laktosefrei, die große Packung" onChange={set("notiz")} />
         {artikel.quellen && artikel.quellen.length > 0 && (
           <p className="klein ton" style={{ margin: "10px 0 0" }}>Aus: {artikel.quellen.join(", ")}</p>
         )}
@@ -1649,26 +1659,49 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
   );
 }
 
-function ArtikelKachel({ a, abhaken, bearbeiten }) {
-  const menge = mengeText(a);
+/* Ein Eintrag, je nach Einstellung der Liste als Kachel (Tippen hakt ab, keine Checkbox)
+   oder als Zeile mit Checkbox. */
+function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
+  const zusatz = zusatzText(a);
+  const stift = (
+    <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
+      <Icon name="stift" />
+    </button>
+  );
+  if (!alsKachel) return (
+    <div className={"shopitem artikel zeilenartikel" + (a.checked ? " done" : "")}>
+      <label className="zhaupt">
+        <input type="checkbox" className="haken" checked={!!a.checked} onChange={abhaken} />
+        {icon && <span className="zicon" aria-hidden="true">{icon}</span>}
+        <span className="name">
+          {a.name}
+          {zusatz && <span className="zzusatz">{zusatz}</span>}
+          {a.quellen && a.quellen.length > 1 && <span className="quelle">aus {a.quellen.length} Rezepten</span>}
+        </span>
+      </label>
+      {stift}
+    </div>
+  );
   return (
     <div className={"kachel" + (a.checked ? " done" : "")}>
       <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked}
-        aria-label={(a.checked ? "Erledigt: " : "") + [menge, a.name].filter(Boolean).join(" ")}>
-        <span className="kreis" aria-hidden="true" />
+        aria-label={(a.checked ? "Erledigt: " : "") + [a.name, zusatz].filter(Boolean).join(", ")}>
+        {(icon || a.checked) && (
+          <span className="kkopf" aria-hidden="true">
+            {a.checked && <span className="kreis" />}
+            {icon && <span className="kicon">{icon}</span>}
+          </span>
+        )}
         <span className="kname">{a.name}</span>
-        {menge && <span className="kmenge">{menge}</span>}
-        {a.notiz && <span className="knotiz">{a.notiz}</span>}
+        {zusatz && <span className="kmenge">{zusatz}</span>}
         {a.quellen && a.quellen.length > 1 && <span className="kquelle">aus {a.quellen.length} Rezepten</span>}
       </button>
-      <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
-        <Icon name="stift" />
-      </button>
+      {stift}
     </div>
   );
 }
 
-/* Eine Liste zum Einkaufen: nur die Einträge als Kacheln, alles andere unter „Liste verwalten“ */
+/* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere unter „Liste verwalten“ */
 function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
   const [eingabe, setEingabe] = useState("");
   const [bearbeite, setBearbeite] = useState(null);
@@ -1685,7 +1718,9 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const hinzufuegen = () => {
     const p = parseArtikelEingabe(eingabe);
     if (!p.name) return;
-    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: p.einheit, menge: p.menge, notiz: "", checked: false, quellen: [] } }]);
+    // „500 g Mehl“: Mehl mit der Notiz „500 g“
+    const notiz = [fmtMenge(p.menge), p.einheit].filter(Boolean).join(" ");
+    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: "", menge: null, notiz, checked: false, quellen: [] } }]);
     setEingabe("");
   };
   const namenSpeichern = () => {
@@ -1719,10 +1754,14 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
     catch (e) { melde("Code der Liste: " + s.listeId); }
   };
 
-  const kacheln = (liste) => (
-    <div className="kacheln">
-      {liste.map(a => (
-        <ArtikelKachel key={a.key} a={a}
+  // Darstellung pro Liste, nur auf diesem Gerät (wird nicht synchronisiert)
+  const alsKachel = liste.ansicht !== "liste";
+  const mitIcons = liste.icons !== false;
+  const einstellen = (felder) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, ...felder })));
+  const kacheln = (eintraege) => (
+    <div className={alsKachel ? "kacheln" : "zeilen"}>
+      {eintraege.map(a => (
+        <ArtikelEintrag key={a.key} a={a} alsKachel={alsKachel} icon={mitIcons ? emojiVon(a, nachschlagen) : null}
           abhaken={() => mutiere([{ typ: "haken", key: a.key, checked: !a.checked }])}
           bearbeiten={() => setBearbeite(a.key)} />
       ))}
@@ -1764,7 +1803,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
       {!artikel.length && (
         <div className="leer" style={{ padding: "36px 16px" }}>
           <p>Die Liste ist noch leer.</p>
-          <p className="klein">Tipp oben ein, was du brauchst – „500 g Mehl“ wird zu Menge, Einheit und Name.</p>
+          <p className="klein">Tipp oben ein, was du brauchst – bei „500 g Mehl“ landet „500 g“ in der Notiz.</p>
         </div>
       )}
       {nachKategorien(offen, nachschlagen).map(g => (
@@ -1788,6 +1827,15 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
           {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
           <button className="btn leise" onClick={() => setName(liste.name)}>Umbenennen</button>
         </div>
+        <h3 style={{ marginTop: 18 }}>Darstellung</h3>
+        <div className="schalter" role="group" aria-label="Darstellung der Einträge">
+          <button className={alsKachel ? "on" : ""} aria-pressed={alsKachel} onClick={() => einstellen({ ansicht: "kacheln" })}>Kacheln</button>
+          <button className={!alsKachel ? "on" : ""} aria-pressed={!alsKachel} onClick={() => einstellen({ ansicht: "liste" })}>Liste</button>
+        </div>
+        <label className="umschalter">
+          <input type="checkbox" checked={mitIcons} onChange={e => einstellen({ icons: e.target.checked })} />
+          <span>Icons anzeigen</span>
+        </label>
         <h3 style={{ marginTop: 18 }}>Gemeinsam einkaufen (live)</h3>
         {!s ? (
           <>

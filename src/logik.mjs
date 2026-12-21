@@ -404,33 +404,89 @@ const STAEMME = Object.entries(WOERTER).flatMap(([kat, s]) => s.split(/\s+/).fil
 })));
 const ENDUNGEN = ["", "n", "en", "e", "s", "es", "er", "nen", "chen"];
 
+// Zerlegt einen Namen in Kleinbuchstaben-Wörter (Satzzeichen und Bindestriche trennen)
+function zerlege(name) {
+  const text = " " + String(name || "").toLowerCase().replace(/[()[\],.;:/+&!?"„“-]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  return { text, woerter: text.trim() ? text.trim().split(" ") : [] };
+}
+
+// Wie gut passt ein Stamm zum Namen? 0 = gar nicht.
+function trefferPunkte({ text, woerter }, s) {
+  if (s.wort.includes(" ")) return text.includes(" " + s.wort) ? 200 + s.wort.length : 0; // Wortgruppen wie "passierte tomaten"
+  if (s.ganz) return woerter.includes(s.wort) ? 150 + s.wort.length : 0;
+  let p = 0;
+  for (const w of woerter) {
+    const i = w.lastIndexOf(s.wort);
+    if (i < 0) continue;
+    // Am Wortende (deutsches Kompositum: das letzte Glied bestimmt die Sache) zählt mehr als am Anfang
+    const rest = w.slice(i + s.wort.length);
+    if (ENDUNGEN.includes(rest)) p = Math.max(p, 100 + s.wort.length + (i === 0 ? 1 : 0));
+    else if (i === 0 && s.wort.length >= 4) p = Math.max(p, s.wort.length);
+  }
+  return p;
+}
+
 /** Rät die Kategorie eines Eintrags aus seinem Namen. Gibt null zurück, wenn nichts passt. */
 export function kategorieRaten(name) {
-  const text = " " + String(name || "").toLowerCase().replace(/[()[\],.;:/+&!?"„“-]+/g, " ").replace(/\s+/g, " ").trim() + " ";
-  if (!text.trim()) return null;
-  const woerter = text.trim().split(" ");
+  const z = zerlege(name);
+  if (!z.woerter.length) return null;
   let beste = null, punkte = 0;
   for (const s of STAEMME) {
-    let p = 0;
-    if (s.wort.includes(" ")) {
-      if (text.includes(" " + s.wort)) p = 200 + s.wort.length; // Wortgruppen wie "passierte tomaten"
-    } else if (s.ganz) {
-      if (woerter.includes(s.wort)) p = 150 + s.wort.length;
-    } else {
-      for (const w of woerter) {
-        const i = w.lastIndexOf(s.wort);
-        if (i < 0) continue;
-        // Am Wortende (deutsches Kompositum: das letzte Glied bestimmt die Sache) zählt mehr als am Anfang
-        const rest = w.slice(i + s.wort.length);
-        if (ENDUNGEN.includes(rest)) p = Math.max(p, 100 + s.wort.length + (i === 0 ? 1 : 0));
-        else if (i === 0 && s.wort.length >= 4) p = Math.max(p, s.wort.length);
-      }
-    }
+    let p = trefferPunkte(z, s);
     // Tiefkühl-Kennzeichen schlagen alles andere ("Spinat TK", "TK-Erbsen")
     if (p && s.kat === "tk" && (s.ganz || /tiefk|gefro|tiefge/.test(s.wort))) p += 1000;
     if (p > punkte) { punkte = p; beste = s.kat; }
   }
   return beste;
+}
+
+/* ---------- Icons der Einträge (Emoji, offline) ----------
+   Erst ein Emoji zum Wort, sonst das Emoji der Kategorie. */
+const KATEGORIE_EMOJI = {
+  obst: "🍎", gemuese: "🥦", brot: "🍞", milch: "🧀", fleisch: "🥩", tk: "🧊", vorrat: "🥫",
+  wuerzen: "🧂", suesses: "🍫", getraenke: "🥤", drogerie: "🧴", sonstiges: "🛒",
+};
+const EMOJI_WOERTER = {
+  "🍎": "apfel äpfel", "🍐": "birne", "🍌": "banane", "🍊": "orange mandarine clementine", "🍋": "zitrone limette",
+  "🥝": "kiwi", "🥭": "mango", "🍍": "ananas", "🍇": "traube trauben weintraube", "🍓": "erdbeere",
+  "🫐": "heidelbeere blaubeere beeren", "🍒": "kirsche", "🍑": "pfirsich nektarine aprikose", "🍈": "melone",
+  "🍉": "wassermelone", "🥑": "avocado", "🥥": "kokos kokosmilch kokosnuss",
+  "🍅": "tomate tomaten tomatenmark passierte_tomaten", "🥔": "kartoffel kartoffeln", "🍠": "süßkartoffel",
+  "🧅": "zwiebel zwiebeln schalotte", "🧄": "knoblauch", "🥕": "karotte möhre möhren rüebli", "🫑": "paprika",
+  "🥒": "gurke zucchini", "🍆": "aubergine", "🥦": "brokkoli broccoli", "🥬": "salat kohl spinat mangold rucola wirsing",
+  "🌽": "mais", "🫛": "erbsen zuckerschoten", "🫘": "bohnen kidneybohnen linsen kichererbsen", "🍄": "pilze champignon champignons pfifferling",
+  "🌶️": "chili peperoni", "🫚": "ingwer", "🌿": "petersilie schnittlauch basilikum koriander dill minze thymian rosmarin salbei kräuter",
+  "🎃": "kürbis", "🍞": "brot toast", "🥖": "baguette ciabatta", "🥐": "croissant", "🥨": "brezel laugenbrezel",
+  "🥯": "bagel", "🫓": "fladenbrot wrap tortilla", "🍰": "kuchen torte", "🧁": "muffin",
+  "🥛": "milch vollmilch hafermilch buttermilch sahne schlagsahne kochsahne", "🧀": "käse gouda emmentaler mozzarella parmesan feta camembert brie halloumi",
+  "🧈": "butter margarine", "🥚": "=ei =eier", "🍦": "eis eiscreme", "🍨": "joghurt jogurt quark skyr pudding",
+  "🥩": "fleisch rind steak schnitzel braten gulasch", "🍗": "hähnchen huhn hühnchen pute ente", "🥓": "speck bacon schinken",
+  "🌭": "wurst würstchen bratwurst salami", "🐟": "fisch lachs forelle kabeljau seelachs thunfisch hering fischstäbchen",
+  "🦐": "garnelen shrimps krabben", "🍝": "nudeln pasta spaghetti penne fusilli tagliatelle lasagne makkaroni",
+  "🍚": "reis basmati risotto", "🌾": "mehl grieß haferflocken müsli", "🥣": "cornflakes", "🍬": "zucker bonbons gummibärchen süßigkeiten",
+  "🍯": "honig", "🫙": "marmelade konfitüre pesto", "🥜": "nüsse erdnüsse erdnussbutter mandeln walnüsse haselnüsse cashew",
+  "🍲": "brühe gemüsebrühe fond", "🧂": "salz pfeffer gewürz paprikapulver curry kurkuma zimt muskat kreuzkümmel", "🫒": "öl olivenöl rapsöl sonnenblumenöl oliven",
+  "🍶": "essig balsamico sojasauce sojasoße", "🥫": "dose konserve ketchup", "🍫": "schokolade schoki nutella kakao",
+  "🍪": "keks kekse plätzchen", "🍿": "popcorn", "🍟": "pommes chips",
+  "💧": "wasser mineralwasser sprudel", "🧃": "saft apfelsaft orangensaft schorle", "🥤": "cola limo limonade eistee",
+  "🍺": "bier", "🍷": "wein", "🍾": "sekt prosecco", "☕": "kaffee espresso", "🍵": "tee",
+  "🧻": "klopapier toilettenpapier küchenrolle küchenpapier", "🪥": "zahnpasta zahnbürste", "🧼": "seife spülmittel putzmittel reiniger",
+  "🧴": "shampoo duschgel creme sonnencreme deo deodorant", "🧺": "waschmittel weichspüler", "🗑️": "müllbeutel mülltüten",
+  "🧽": "schwamm", "🔋": "batterien", "💡": "glühbirne", "🕯️": "kerzen", "🧷": "windeln",
+};
+const EMOJI_STAEMME = Object.entries(EMOJI_WOERTER).flatMap(([emoji, s]) => s.split(/\s+/).filter(Boolean).map((w) => ({
+  emoji, ganz: w.startsWith("="), wort: w.replace(/^=/, "").replace(/_/g, " "),
+})));
+
+/** Emoji für einen Eintrag: passend zum Wort, sonst das der Kategorie. */
+export function emojiVon(a, nachschlagen) {
+  const z = zerlege(a && a.name);
+  let beste = null, punkte = 0;
+  for (const s of EMOJI_STAEMME) {
+    const p = trefferPunkte(z, s);
+    if (p > punkte) { punkte = p; beste = s.emoji; }
+  }
+  return beste || KATEGORIE_EMOJI[kategorieVon(a, nachschlagen)];
 }
 
 /** Kategorie, unter der ein Eintrag angezeigt wird: eigene Wahl, sonst Wortliste,
