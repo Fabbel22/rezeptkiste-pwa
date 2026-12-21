@@ -145,12 +145,12 @@ nur als SHA-256-Hash in der Datenbank. Ohne Datenbank antwortet `/api/konto…` 
 
 Einrichten (einmalig, im Ordner `worker/`):
 
-1. Datenbank in der EU anlegen:
+1. Datenbank in der EU anlegen (erledigt, die `database_id` steht schon in `wrangler.jsonc`):
    ```bash
    npx wrangler d1 create rezeptkiste-konten --jurisdiction eu
    ```
-2. In `wrangler.jsonc` den auskommentierten Block `d1_databases` einkommentieren, die
-   ausgegebene `database_id` eintragen und hinter der `observability`-Zeile ein Komma ergänzen.
+2. Den Block `d1_databases` in `wrangler.jsonc` gibt es schon. **Vor dem Merge bzw. Deploy** müssen
+   die Schritte 3 und 4 gelaufen sein, sonst fehlen dem Worker die Tabellen bzw. das Admin-Token.
 3. Tabellen anlegen:
    ```bash
    npx wrangler d1 migrations apply rezeptkiste-konten --remote
