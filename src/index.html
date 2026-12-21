@@ -17,10 +17,66 @@
 <body style="margin:0;background:#F3F5EE">
 <div id="root"></div>
 <!-- APP_SCRIPT -->
+<style>
+#update-hinweis{position:fixed;left:50%;bottom:calc(72px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  z-index:90;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);
+  background:#232820;color:#fff;padding:10px 10px 10px 16px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.25);
+  font:14px/1.4 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;}
+#update-hinweis[hidden]{display:none;}
+#update-hinweis span{white-space:nowrap;}
+#update-hinweis button{font:inherit;border:0;border-radius:8px;cursor:pointer;}
+#update-hinweis .neu-laden{background:#D99A1B;color:#232820;font-weight:600;padding:7px 12px;white-space:nowrap;}
+#update-hinweis .spaeter{background:transparent;color:#C9CFBF;padding:7px 6px;font-size:18px;line-height:1;}
+</style>
+<div id="update-hinweis" role="status" hidden>
+  <span>Neue Version verfügbar</span>
+  <button type="button" class="neu-laden">Neu laden</button>
+  <button type="button" class="spaeter" aria-label="Später">&times;</button>
+</div>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("./sw.js").catch(function () {});
+    var hinweis = document.getElementById("update-hinweis");
+    var wartend = null;
+    var neuLaden = false;
+
+    function zeigen(sw) {
+      wartend = sw;
+      hinweis.hidden = false;
+    }
+    // Ein neuer Service Worker ist installiert und wartet. Nur melden, wenn
+    // schon einer die Seite steuert – beim allerersten Besuch gibt es nichts Neues.
+    function beobachten(sw) {
+      sw.addEventListener("statechange", function () {
+        if (sw.state === "installed" && navigator.serviceWorker.controller) zeigen(sw);
+      });
+    }
+
+    hinweis.querySelector(".neu-laden").addEventListener("click", function () {
+      neuLaden = true;
+      if (wartend) wartend.postMessage({ type: "SKIP_WAITING" });
+      else location.reload();
+    });
+    hinweis.querySelector(".spaeter").addEventListener("click", function () {
+      hinweis.hidden = true;
+    });
+    // Der neue Service Worker hat übernommen -> Seite mit der neuen Version laden
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (neuLaden) location.reload();
+    });
+
+    navigator.serviceWorker.register("./sw.js").then(function (reg) {
+      if (reg.waiting && navigator.serviceWorker.controller) zeigen(reg.waiting);
+      if (reg.installing) beobachten(reg.installing);
+      reg.addEventListener("updatefound", function () {
+        if (reg.installing) beobachten(reg.installing);
+      });
+      // Als installierte App bleibt die Seite oft lange offen:
+      // beim Zurückkehren in die App nach Updates schauen
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") reg.update().catch(function () {});
+      });
+    }).catch(function () {});
   });
 }
 </script>

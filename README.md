@@ -8,10 +8,10 @@ Android und iOS und funktioniert offline.
 | Datei | Zweck |
 |---|---|
 | `index.html` | Die komplette App (React, gebündelt) |
-| `sw.js` | Service Worker – cached die App für Offline-Nutzung |
+| `sw.js` | Service Worker – cached die App für Offline-Nutzung (wird aus `src/sw.js` gebaut) |
 | `manifest.json` | PWA-Manifest (Name, Icons, Farben) |
 | `icon-192.png` / `icon-512.png` | App-Icons |
-| `src/` | Quellcode (app.jsx + main.jsx), Build siehe unten |
+| `src/` | Quellcode (app.jsx, main.jsx, Vorlagen index.html und sw.js), Build siehe unten |
 | `server/rezeptkiste-sync.js` | Sync-Server für gemeinsame Einkaufslisten |
 
 ## Bereitstellen
@@ -116,18 +116,26 @@ Die Daten liegen lokal im Browser-Speicher des Geräts (kein Sync zwischen Gerä
 
 ## Bauen & Veröffentlichen
 
-Der Quellcode liegt in `src/` (`app.jsx`, `main.jsx` und die HTML-Vorlage `index.html`).
-Das Build-Skript bündelt ihn mit esbuild und bettet das Ergebnis in `index.html` ein:
+Der Quellcode liegt in `src/` (`app.jsx`, `main.jsx` und die Vorlagen `index.html` und `sw.js`).
+Das Build-Skript bündelt ihn mit esbuild, bettet das Ergebnis in `index.html` ein und
+erzeugt `sw.js`:
 
 ```bash
 npm install
-npm run build            # schreibt index.html
+npm run build            # schreibt index.html und sw.js
 npm run build -- --dist  # zusätzlich dist/ mit allen Dateien fürs Hosting
 ```
 
-`index.html` bleibt eingecheckt, damit die App auch ohne Build direkt aus dem Repo läuft.
-Nach Änderungen in `src/` also `npm run build` ausführen und `index.html` mit committen –
-die GitHub Action prüft das und schlägt sonst fehl.
+`index.html` und `sw.js` bleiben eingecheckt, damit die App auch ohne Build direkt aus dem
+Repo läuft. Nach Änderungen in `src/` (oder an Manifest/Icons) also `npm run build` ausführen
+und beide Dateien mit committen – die GitHub Action prüft das und schlägt sonst fehl.
+
+**Updates:** Die Cache-Version im Service Worker ist ein Hash über alle ausgelieferten Dateien
+und wird beim Build automatisch gesetzt – von Hand muss nichts mehr erhöht werden. Ändert sich
+die App, ändert sich `sw.js`; der Browser lädt den neuen Service Worker im Hintergrund, und die
+App zeigt oben „Neue Version verfügbar" mit einem Knopf „Neu laden". Wer den Hinweis wegklickt,
+bekommt die neue Version, sobald die App das nächste Mal komplett geschlossen und neu geöffnet
+wird. Nach Updates sucht die App beim Start und jedes Mal, wenn sie wieder in den Vordergrund kommt.
 
 **Automatisches Deployment:** Die Action `.github/workflows/pages.yml` baut bei jedem Push auf
 `master` und veröffentlicht `dist/` auf GitHub Pages. Einmalig nötig: im Repo unter
