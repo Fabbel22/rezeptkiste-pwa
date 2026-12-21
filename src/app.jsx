@@ -394,6 +394,10 @@ async function speichere(key, wert) {
 }
 function ladeApiKey() { try { return localStorage.getItem(P + "apikey") || ""; } catch (e) { return ""; } }
 function sichereApiKey(k) { try { localStorage.setItem(P + "apikey", k); } catch (e) {} }
+function ladeOpenAiKey() { try { return localStorage.getItem(P + "openaikey") || ""; } catch (e) { return ""; } }
+function sichereOpenAiKey(k) { try { localStorage.setItem(P + "openaikey", k); } catch (e) {} }
+function ladeAnbieter() { try { return localStorage.getItem(P + "kiprovider") === "openai" ? "openai" : "anthropic"; } catch (e) { return "anthropic"; } }
+function sichereAnbieter(a) { try { localStorage.setItem(P + "kiprovider", a === "openai" ? "openai" : "anthropic"); } catch (e) {} }
 function ladeSyncUrl() { try { return localStorage.getItem(P + "syncurl") || ""; } catch (e) { return ""; } }
 function sichereSyncUrl(u) { try { localStorage.setItem(P + "syncurl", u); } catch (e) {} }
 function ladeZuletzt() {
@@ -402,6 +406,9 @@ function ladeZuletzt() {
 }
 function sichereZuletzt(l) { try { localStorage.setItem(P + "zuletzt", JSON.stringify(l)); } catch (e) {} }
 let API_KEY = ladeApiKey();
+let OPENAI_KEY = ladeOpenAiKey();
+let KI_ANBIETER = ladeAnbieter();
+const aktiverKiKey = () => (KI_ANBIETER === "openai" ? OPENAI_KEY : API_KEY);
 
 /* ---------- Darstellung: hell, dunkel oder wie das System ---------- */
 const THEMES = [["system", "Wie System"], ["hell", "Hell"], ["dunkel", "Dunkel"]];
@@ -420,12 +427,19 @@ function wendeThemeAn(t) {
   if (meta) meta.setAttribute("content", dunkel ? "#1F2D20" : "#3D5A3E");
 }
 
-/* ---------- Claude-API ---------- */
-async function frageClaude(content) {
+/* ---------- KI-API (Anthropic oder OpenAI, Wahl in den Einstellungen) ---------- */
+const KI_ANBIETER_LISTE = [["anthropic", "Anthropic (Claude)"], ["openai", "OpenAI (ChatGPT)"]];
+const OPENAI_MODELL = "gpt-6.2-astra";
+
+async function frageKI(content) {
   if (typeof navigator !== "undefined" && !navigator.onLine)
     throw new Error("du bist offline - KI-Funktionen brauchen eine Internetverbindung");
-  if (!API_KEY)
+  if (!aktiverKiKey())
     throw new Error("kein API-Key hinterlegt - trag ihn unter Einstellungen ein");
+  return KI_ANBIETER === "openai" ? frageOpenAI(content) : frageAnthropic(content);
+}
+
+async function frageAnthropic(content) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -445,6 +459,32 @@ async function frageClaude(content) {
   return (data.content || []).filter(b => b.type === "text").map(b => b.text).join("\n");
 }
 
+// Anthropic-Inhaltsblöcke ins OpenAI-Chat-Format übersetzen (PDF als Datei, Text bleibt gleich)
+function openAiInhalt(content) {
+  if (typeof content === "string") return content;
+  return (Array.isArray(content) ? content : []).map(b =>
+    b && b.type === "document"
+      ? { type: "file", file: { filename: "rezept.pdf", file_data: "data:" + b.source.media_type + ";base64," + b.source.data } }
+      : b
+  );
+}
+
+async function frageOpenAI(content) {
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + OPENAI_KEY },
+    body: JSON.stringify({
+      model: OPENAI_MODELL,
+      max_completion_tokens: 4000,
+      messages: [{ role: "user", content: openAiInhalt(content) }],
+    }),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message || "API-Fehler");
+  const msg = data.choices && data.choices[0] && data.choices[0].message;
+  return (msg && msg.content) || "";
+}
+
 function parseJsonLoose(text) {
   const clean = text.replace(/```json|```/g, "").trim();
   const start = clean.indexOf("{");
@@ -462,7 +502,7 @@ async function generiereTags(rezept) {
     "Portionen: " + rezept.portionen + "\n" +
     "Zutaten: " + rezept.zutaten.map(z => [fmtMenge(z.menge), z.einheit, z.name].filter(Boolean).join(" ")).join("; ") + "\n" +
     "Zubereitung: " + rezept.schritte.join(" | ").slice(0, 1500);
-  const text = await frageClaude(prompt);
+  const text = await frageKI(prompt);
   const j = parseJsonLoose(text);
   return {
     zutatenTags: Array.isArray(j.zutatenTags) ? j.zutatenTags.map(String) : [],
@@ -480,7 +520,7 @@ async function berechneNaehrwerte(rezept) {
     "Rezept: " + rezept.titel + "\n" +
     "Portionen: " + rezept.portionen + "\n" +
     "Zutaten: " + rezept.zutaten.map(z => [fmtMenge(z.menge), z.einheit, z.name].filter(Boolean).join(" ")).join("; ");
-  const j = parseJsonLoose(await frageClaude(prompt));
+  const j = parseJsonLoose(await frageKI(prompt));
   if (!j.proPortion || typeof j.proPortion !== "object") throw new Error("Antwort unvollstaendig");
   return {
     proPortion: j.proPortion,
@@ -510,7 +550,7 @@ function dateiZuBase64(file) {
 
 async function extrahiereAusPdf(file) {
   const base64 = await dateiZuBase64(file);
-  const text = await frageClaude([
+  const text = await frageKI([
     { type: "document", source: { type: "base64", media_type: "application/pdf", data: base64 } },
     { type: "text", text: EXTRAKT_PROMPT },
   ]);
@@ -524,10 +564,10 @@ async function extrahiereAusXml(file) {
   // Alles Brauchbare (Titel ODER mindestens eine benannte Zutat) wird direkt uebernommen.
   if (lokal && (lokal.titel.trim() || lokal.zutaten.some(z => z.name.trim()))) return lokal;
   // Nur wenn lokal gar nichts erkannt wurde UND ein API-Key hinterlegt ist, hilft die KI aus.
-  if (!API_KEY) {
+  if (!aktiverKiKey()) {
     throw new Error("Diese XML konnte lokal nicht gelesen werden und es ist kein API-Key hinterlegt. Prüfe das Format oder trag unter Einstellungen einen API-Key ein.");
   }
-  const antwort = await frageClaude(EXTRAKT_PROMPT + "\n\nXML-Inhalt:\n" + text.slice(0, 12000));
+  const antwort = await frageKI(EXTRAKT_PROMPT + "\n\nXML-Inhalt:\n" + text.slice(0, 12000));
   return normalisiereImport(parseJsonLoose(antwort));
 }
 
@@ -2082,13 +2122,17 @@ function ImportView({ fertig, fehler }) {
 }
 
 /* ---------- Einstellungen ---------- */
-function EinstellungenView({ apiKey, speichernKey, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme }) {
+function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme }) {
   const backupRef = useRef(null);
   const [syncWert, setSyncWert] = useState(syncUrl);
   const [syncGespeichert, setSyncGespeichert] = useState(false);
   const [wert, setWert] = useState(apiKey);
+  const [oaWert, setOaWert] = useState(openAiKey);
   const [zeigen, setZeigen] = useState(false);
   const [gespeichert, setGespeichert] = useState(false);
+  const openai = anbieter === "openai";
+  const keyWert = openai ? oaWert : wert;
+  const hatKey = openai ? !!openAiKey : !!apiKey;
   return (
     <div className="einstellungen" style={{ marginTop: 18 }}>
       <h1>Einstellungen</h1>
@@ -2105,22 +2149,34 @@ function EinstellungenView({ apiKey, speichernKey, online, backupExport, backupI
         </div>
       </div>
       <div className="panel">
-        <h3>Anthropic API-Key</h3>
+        <h3>KI-Anbieter & API-Key</h3>
         <p className="klein ton" style={{ maxWidth: 560 }}>
-          Für die KI-Funktionen (automatische Schlagwörter, Nährwerte, PDF-Import) braucht die App
-          einen API-Key von console.anthropic.com. Er wird ausschließlich lokal auf diesem Gerät
-          gespeichert und nur an die Anthropic-API gesendet.
+          Für die KI-Funktionen (automatische Schlagwörter, Nährwerte, PDF-Import) nutzt die App
+          Anthropic (Claude) oder OpenAI (ChatGPT). Die Keys werden ausschließlich lokal auf diesem
+          Gerät gespeichert und nur an den gewählten Anbieter gesendet.
         </p>
-        <div className="zeile" style={{ maxWidth: 560, marginTop: 10 }}>
-          <input type={zeigen ? "text" : "password"} value={wert} placeholder="sk-ant-…" autoComplete="off"
-            onChange={e => { setWert(e.target.value); setGespeichert(false); }} />
+        <div className="zeile" role="radiogroup" aria-label="KI-Anbieter" style={{ marginTop: 10, flexWrap: "wrap" }}>
+          {KI_ANBIETER_LISTE.map(([a, label]) => (
+            <button key={a} role="radio" aria-checked={anbieter === a}
+              className={"chip" + (anbieter === a ? " on" : "")}
+              onClick={() => { setAnbieter(a); setGespeichert(false); }}>{label}</button>
+          ))}
+        </div>
+        <p className="klein ton" style={{ maxWidth: 560, marginTop: 12 }}>
+          {openai ? "API-Key von platform.openai.com" : "API-Key von console.anthropic.com"}
+        </p>
+        <div className="zeile" style={{ maxWidth: 560, marginTop: 6 }}>
+          <input type={zeigen ? "text" : "password"} value={keyWert} placeholder={openai ? "sk-…" : "sk-ant-…"} autoComplete="off"
+            aria-label={openai ? "OpenAI API-Key" : "Anthropic API-Key"}
+            onChange={e => { (openai ? setOaWert : setWert)(e.target.value); setGespeichert(false); }} />
           <button className="btn leise" onClick={() => setZeigen(z => !z)} style={{ whiteSpace: "nowrap" }}>
             {zeigen ? "Verbergen" : "Zeigen"}
           </button>
         </div>
         <div className="zeile" style={{ marginTop: 12 }}>
-          <button className="btn primaer" onClick={() => { speichernKey(wert.trim()); setGespeichert(true); }}>Key speichern</button>
+          <button className="btn primaer" onClick={() => { (openai ? speichernOpenAiKey : speichernKey)(keyWert.trim()); setGespeichert(true); }}>Key speichern</button>
           {gespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
+          {!gespeichert && !hatKey && <span className="klein ton">Für diesen Anbieter ist noch kein Key hinterlegt.</span>}
         </div>
       </div>
       <div className="panel">
@@ -2157,7 +2213,7 @@ function EinstellungenView({ apiKey, speichernKey, online, backupExport, backupI
       <div className="panel">
         <h3>Status</h3>
         <p className="klein" style={{ margin: "8px 0 0" }}>
-          Verbindung: {online ? "online" : "offline"} · API-Key: {apiKey ? "hinterlegt" : "noch nicht hinterlegt"}
+          Verbindung: {online ? "online" : "offline"} · KI: {openai ? "OpenAI" : "Anthropic"}, API-Key {hatKey ? "hinterlegt" : "noch nicht hinterlegt"}
         </p>
         <p className="klein ton" style={{ marginTop: 8 }}>
           Offline kannst du Rezepte anlegen, bearbeiten, kochen und die Einkaufsliste nutzen.
@@ -2180,6 +2236,8 @@ export default function App() {
   const [busy, setBusy] = useState(null);
   const [toast, setToast] = useState(null);
   const [apiKey, setApiKey] = useState(ladeApiKey());
+  const [openAiKey, setOpenAiKey] = useState(ladeOpenAiKey());
+  const [anbieter, setAnbieterState] = useState(ladeAnbieter());
   const [syncUrl, setSyncUrl] = useState(ladeSyncUrl());
   const [theme, setThemeState] = useState(ladeTheme);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -2195,7 +2253,8 @@ export default function App() {
     })();
   }, []);
 
-  useEffect(() => { API_KEY = apiKey; }, [apiKey]);
+  useEffect(() => { API_KEY = apiKey; OPENAI_KEY = openAiKey; KI_ANBIETER = anbieter; }, [apiKey, openAiKey, anbieter]);
+  const hatKiKey = anbieter === "openai" ? !!openAiKey : !!apiKey;
   useEffect(() => {
     wendeThemeAn(theme);
     if (theme !== "system" || !window.matchMedia) return;
@@ -2242,6 +2301,8 @@ export default function App() {
     return wert;
   });
   const speichernKey = (k) => { setApiKey(k); sichereApiKey(k); };
+  const speichernOpenAiKey = (k) => { setOpenAiKey(k); sichereOpenAiKey(k); };
+  const setAnbieter = (a) => { setAnbieterState(a); sichereAnbieter(a); };
   const speichernSyncUrl = (u) => { setSyncUrl(u); sichereSyncUrl(u); };
   const setTheme = (t) => { setThemeState(t); sichereTheme(t); };
 
@@ -2270,7 +2331,7 @@ export default function App() {
     if (modus !== "bearbeiten") {
       if (rezept.zutatenTags.length || rezept.kategorieTags.length) {
         // Schlagwörter kamen schon mit dem Import – nicht per KI überschreiben
-      } else if (online && apiKey) {
+      } else if (online && hatKiKey) {
         setBusy("Schlagwörter werden generiert …");
         try {
           const t = await generiereTags(rezept);
@@ -2476,7 +2537,7 @@ export default function App() {
             fertig={(rezept) => setView({ name: "importVorschau", rezept })}
             fehler={zeigeToast} />
         ) : view.name === "einstellungen" ? (
-          <EinstellungenView apiKey={apiKey} speichernKey={speichernKey} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
+          <EinstellungenView apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
             theme={theme} setTheme={setTheme} />
         ) : (
           <div className="leer"><p>Dieses Rezept gibt es nicht mehr.</p>
