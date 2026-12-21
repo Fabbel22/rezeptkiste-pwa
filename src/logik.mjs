@@ -76,23 +76,40 @@ export function normalisiereRezept(r) {
 }
 
 /* ---------- Einkaufslisten ----------
-   Schema 3: mehrere Listen, { listen: [{ id, name, artikel, sync, erstellt, geaendert }] }.
-   Bis Schema 2 gab es genau eine Liste { artikel, sync } – sie wird zur ersten Liste. */
+   Schema 3: mehrere Listen, { listen: [{ id, name, artikel, sync, erstellt, geaendert, inaktiv? }] }.
+   Bis Schema 2 gab es genau eine Liste { artikel, sync } – sie wird zur ersten Liste.
+   `inaktiv: true` legt eine Liste beiseite: Sie bleibt erhalten (und geteilte Listen
+   bleiben im Abgleich), zählt aber nicht beim Badge, nicht im Schnellzugriff und wird
+   nicht als Ziel für Zutaten aus Rezepten angeboten. Fehlt das Feld, ist die Liste aktiv. */
 export const ALTE_LISTE_ID = "einkauf";
 
 const bereinigeArtikelListe = (a) => (Array.isArray(a) ? a : []).filter((x) => istObjekt(x) && x.name);
 
 export function normalisiereListe(l) {
   if (!istObjekt(l)) l = {};
+  const { inaktiv, ...rest } = l;
   return {
-    ...l,
+    ...rest,
     id: l.id ? String(l.id) : uid(),
     name: String(l.name || "").trim() || "Einkaufsliste",
     artikel: bereinigeArtikelListe(l.artikel),
     sync: istObjekt(l.sync) && l.sync.listeId ? l.sync : null,
     erstellt: Number(l.erstellt) || 0,
     geaendert: Number(l.geaendert) || 0,
+    ...(inaktiv === true ? { inaktiv: true } : {}),
   };
+}
+
+export const listeIstAktiv = (l) => !!l && l.inaktiv !== true;
+export const aktiveListen = (einkauf) => ((einkauf && einkauf.listen) || []).filter(listeIstAktiv);
+export const inaktiveListen = (einkauf) => ((einkauf && einkauf.listen) || []).filter((l) => !listeIstAktiv(l));
+
+/** Setzt eine Liste aktiv oder inaktiv. Aktiv heißt: das Feld `inaktiv` fehlt. */
+export function listeAktivSetzen(einkauf, id, aktiv) {
+  return listeAktualisieren(einkauf, id, (l) => {
+    const { inaktiv, ...rest } = l;
+    return aktiv ? rest : { ...rest, inaktiv: true };
+  });
 }
 
 export const neueEinkaufsliste = (name, extra = {}) => {
@@ -123,8 +140,9 @@ export function listeAktualisieren(einkauf, id, fn) {
   return { ...einkauf, listen: listen.map((l) => (l.id === id ? fn(l) : l)) };
 }
 
+/** Offene Artikel aller aktiven Listen (für das Badge im Einkaufs-Tab). */
 export const offeneArtikel = (einkauf) =>
-  ((einkauf && einkauf.listen) || []).reduce((n, l) => n + l.artikel.filter((a) => !a.checked).length, 0);
+  aktiveListen(einkauf).reduce((n, l) => n + l.artikel.filter((a) => !a.checked).length, 0);
 
 const EINHEITEN = "kg|g|mg|ml|cl|dl|l|liter|el|tl|stk\\.?|stück|pck\\.?|pkg\\.?|packung(?:en)?|päckchen|dose(?:n)?|bund|prise(?:n)?|becher|glas|gläser|flasche(?:n)?|beutel|scheibe(?:n)?|zehe(?:n)?|kopf|köpfe|netz|tüte(?:n)?|schale(?:n)?|rolle(?:n)?";
 const ZAHL = "\\d+\\s+\\d+\\s*\\/\\s*\\d+|\\d+\\s*\\/\\s*\\d+|\\d*[½⅓⅔¼¾⅛]|\\d+(?:[.,]\\d+)?";
@@ -652,8 +670,8 @@ export function begruessung(stunde) {
   return { gruss: "Noch wach?", frage: "Wie wär's mit einer Idee für morgen?" };
 }
 
-/** Die Einkaufsliste für den Schnellzugriff: zuletzt geänderte Liste mit offenen Artikeln. */
+/** Die Einkaufsliste für den Schnellzugriff: zuletzt geänderte aktive Liste mit offenen Artikeln. */
 export function aktiveEinkaufsliste(einkauf) {
-  const listen = ((einkauf && einkauf.listen) || []).filter((l) => l.artikel.some((a) => !a.checked));
+  const listen = aktiveListen(einkauf).filter((l) => l.artikel.some((a) => !a.checked));
   return listen.sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0] || null;
 }

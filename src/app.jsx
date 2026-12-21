@@ -5,7 +5,7 @@ import {
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
-  aktiveEinkaufsliste, alleTagsVon,
+  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -199,6 +199,18 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .listenkachel.neu svg{width:22px;height:22px;}
 .listenkachel.neu.offen{flex-direction:column;align-items:stretch;cursor:default;background:var(--karte);}
 .listenkachel.neu.offen:hover{transform:none;box-shadow:none;}
+.kachelrahmen{position:relative;display:flex;flex-direction:column;}
+.kachelrahmen .listenkachel{flex:1;padding-bottom:46px;}
+.kachelaktion{position:absolute;right:10px;bottom:10px;border:none;background:var(--knopf);color:var(--ton);font:inherit;
+  font-size:13px;font-weight:600;border-radius:999px;padding:5px 12px;min-height:0;cursor:pointer;}
+.kachelaktion:hover{color:var(--tinte);}
+.kachelrahmen.inaktiv .listenkachel{background:transparent;border-style:dashed;box-shadow:none;}
+.kachelrahmen.inaktiv .listenkachel > *{opacity:.6;}
+.kachelrahmen.inaktiv .kachelaktion{color:var(--gruen2);}
+.inaktivbereich{margin-top:22px;}
+.inaktivbereich > summary{cursor:pointer;font-weight:600;color:var(--ton);list-style-position:inside;padding:6px 0;}
+.inaktivhinweis{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;
+  padding:10px 14px;border:1px dashed var(--linie);border-radius:12px;}
 .livestatus{font-size:12.5px;font-weight:700;white-space:nowrap;margin-right:10px;}
 .zurueck{display:inline-flex;align-items:center;gap:4px;border:none;background:none;color:var(--gruen2);font:inherit;
   font-weight:600;font-size:15px;cursor:pointer;padding:8px 8px 8px 0;min-height:44px;}
@@ -1499,7 +1511,7 @@ function useOffKategorien(einkauf, aktiv, online) {
   const laeuft = useRef(false);
   const [tick, setTick] = useState(0);
   const fehlend = [];
-  for (const l of einkauf.listen || []) for (const a of l.artikel) {
+  for (const l of (einkauf.listen || []).filter(listeIstAktiv)) for (const a of l.artikel) {
     const k = offSchluessel(a.name);
     if (!a.checked && k && !istKategorie(a.kategorie) && !(k in cache) && !kategorieRaten(a.name) && !fehlend.includes(k)) fehlend.push(k);
   }
@@ -1554,7 +1566,9 @@ function syncStatus(l, verbunden) {
 /* Übersicht aller Listen: Listen öffnen, anlegen, aus Rezepten füllen, gemeinsamer Liste beitreten */
 function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, melde, syncUrl, startCode }) {
   const listen = einkauf.listen || [];
-  const juengste = [...listen].sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0];
+  const aktiv = listen.filter(listeIstAktiv);
+  const inaktiv = listen.filter(l => !listeIstAktiv(l));
+  const juengste = [...aktiv].sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0];
   const [auswahl, setAuswahl] = useState(() => {
     const a = {};
     if (vorauswahl) { const r = rezepte.find(x => x.id === vorauswahl); if (r) a[r.id] = r.portionen; }
@@ -1616,7 +1630,12 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
   });
   const portionen = (r, delta) => setAuswahl(a => ({ ...a, [r.id]: Math.max(1, (a[r.id] || 1) + delta) }));
   const anzahlRezepte = Object.keys(auswahl).length;
-  const zielListe = listen.find(l => l.id === ziel);
+  // Zutaten aus Rezepten gehen nur in aktive Listen
+  const zielListe = aktiv.find(l => l.id === ziel);
+  const aktivSetzen = (l, ja) => {
+    setEinkauf(prev => listeAktivSetzen(prev, l.id, ja));
+    melde(ja ? "„" + l.name + "“ ist wieder aktiv." : "„" + l.name + "“ ist jetzt inaktiv.");
+  };
 
   const ausRezepten = () => {
     const gewaehlt = Object.entries(auswahl)
@@ -1635,13 +1654,13 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     }
   };
 
-  const listenRaster = (
-    <div className="listenraster">
-      {listen.map(l => {
-        const offen = l.artikel.filter(a => !a.checked).length;
-        const erledigt = l.artikel.length - offen;
-        return (
-          <button key={l.id} className="listenkachel" onClick={() => oeffnen(l.id)}>
+  const kachel = (l) => {
+    const offen = l.artikel.filter(a => !a.checked).length;
+    const erledigt = l.artikel.length - offen;
+    const istAktiv = listeIstAktiv(l);
+    return (
+      <div key={l.id} className={"kachelrahmen" + (istAktiv ? "" : " inaktiv")}>
+          <button className="listenkachel" onClick={() => oeffnen(l.id)}>
             <span className="zeile" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
               <span className="lname">{l.name}</span>
               {syncStatus(l, sync.verbunden)}
@@ -1656,8 +1675,16 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
               <span className="lvorschau">{l.artikel.filter(a => !a.checked).slice(0, 4).map(a => a.name).join(" · ")}{offen > 4 ? " …" : ""}</span>
             )}
           </button>
-        );
-      })}
+          <button className="kachelaktion" onClick={() => aktivSetzen(l, !istAktiv)}
+            aria-label={(istAktiv ? "Inaktiv setzen: " : "Aktivieren: ") + l.name}>
+            {istAktiv ? "Inaktiv setzen" : "Aktivieren"}</button>
+      </div>
+    );
+  };
+
+  const listenRaster = (<>
+    <div className="listenraster">
+      {aktiv.map(kachel)}
       {neuName === null ? (
         <button className="listenkachel neu" onClick={() => setNeuName("")}>
           <Icon name="plus" /><span>Neue Liste</span>
@@ -1674,7 +1701,15 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
         </div>
       )}
     </div>
-  );
+    {inaktiv.length > 0 && (
+      <details className="inaktivbereich">
+        <summary>Inaktiv ({inaktiv.length})</summary>
+        <p className="klein ton" style={{ margin: "4px 0 0" }}>
+          Zählen nicht beim Einkaufs-Badge, erscheinen nicht auf der Startseite und nicht als Ziel für Rezepte.</p>
+        <div className="listenraster" style={{ marginTop: 10 }}>{inaktiv.map(kachel)}</div>
+      </details>
+    )}
+  </>);
 
   const rezeptPanel = (
     <div className="panel">
@@ -1697,7 +1732,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
         <label className="feld" htmlFor="ek-ziel">Wohin?</label>
         <select id="ek-ziel" value={zielListe ? ziel : "neu"} onChange={e => setZiel(e.target.value)}>
           <option value="neu">Neue Liste anlegen</option>
-          {listen.map(l => <option key={l.id} value={l.id}>Zu „{l.name}“ hinzufügen</option>)}
+          {aktiv.map(l => <option key={l.id} value={l.id}>Zu „{l.name}“ hinzufügen</option>)}
         </select>
         <button className="btn primaer" style={{ marginTop: 12 }} disabled={!anzahlRezepte} onClick={ausRezepten}>
           {zielListe ? "Hinzufügen" : "Liste erstellen"} ({anzahlRezepte} {anzahlRezepte === 1 ? "Rezept" : "Rezepte"})
@@ -1921,6 +1956,8 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const alsKachel = liste.ansicht !== "liste";
   const mitIcons = liste.icons !== false;
   const einstellen = (felder) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, ...felder })));
+  const istAktiv = listeIstAktiv(liste);
+  const aktivSetzen = (ja) => setEinkauf(prev => listeAktivSetzen(prev, liste.id, ja));
   const kacheln = (eintraege) => (
     <div className={alsKachel ? "kacheln" : "zeilen"}>
       {eintraege.map(a => (
@@ -1958,6 +1995,12 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
         </div>
       )}
 
+      {!istAktiv && (
+        <div className="inaktivhinweis">
+          <span className="klein ton">Diese Liste ist inaktiv: kein Badge, nicht auf der Startseite, kein Ziel für Rezepte.</span>
+          <button className="btn leise klein" onClick={() => aktivSetzen(true)}>Aktivieren</button>
+        </div>
+      )}
       <div className="zeile" style={{ marginTop: 12 }}>
         <input value={eingabe} placeholder="Artikel, z. B. 500 g Mehl" enterKeyHint="done" aria-label="Artikel hinzufügen"
           onChange={e => setEingabe(e.target.value)}
@@ -1998,6 +2041,15 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
           {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
           <button className="btn leise" onClick={() => { setMenue(false); setName(liste.name); }}>Umbenennen</button>
         </div>
+        <label className="umschalter" style={{ marginTop: 16 }}>
+          <input type="checkbox" checked={istAktiv} onChange={e => aktivSetzen(e.target.checked)} />
+          <span>Liste aktiv</span>
+        </label>
+        <p className="klein ton" style={{ margin: "6px 0 0", maxWidth: 620 }}>
+          Inaktive Listen bleiben erhalten, stehen in der Übersicht unter „Inaktiv“, zählen nicht beim Badge,
+          erscheinen nicht auf der Startseite und werden beim Hinzufügen aus Rezepten nicht angeboten.
+          {s && " Der Abgleich der gemeinsamen Liste läuft weiter; der Status gilt nur auf diesem Gerät."}
+        </p>
         <h3 style={{ marginTop: 18 }}>Darstellung</h3>
         <div className="schalter" role="group" aria-label="Darstellung der Einträge">
           <button className={alsKachel ? "on" : ""} aria-pressed={alsKachel} onClick={() => einstellen({ ansicht: "kacheln" })}>Kacheln</button>

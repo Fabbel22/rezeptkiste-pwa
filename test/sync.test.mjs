@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { opsAnwenden, abgleichUebernehmen, zutatenHinzufuegenOps } from "../src/logik.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { AUFBEWAHRUNG_MS } from "../server/kern.mjs";
@@ -103,7 +104,7 @@ test("abgleichUebernehmen: kaputte Server-Antwort löscht die Liste nicht", () =
 });
 
 /* ---------- Zusammenspiel mit den echten Sync-Servern ---------- */
-const NODE_SERVER = new URL("../server/rezeptkiste-sync.mjs", import.meta.url).pathname;
+const NODE_SERVER = fileURLToPath(new URL("../server/rezeptkiste-sync.mjs", import.meta.url));
 
 // Startet den Node-Server auf einem freien Port; liefert { basis, prozess }
 async function starteNodeServer(datei) {
