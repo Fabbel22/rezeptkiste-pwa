@@ -10,6 +10,7 @@ import {
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
   FARB_VORSCHLAEGE, EINZELFARBEN, normalisiereFarbwahl, istStandardFarbwahl, farbPalette, farbCss, normalisiereHex, statusleistenFarbe,
+  zutatenImSchritt,
 } from "./logik.mjs";
 import {
   STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink, codesAlsText,
@@ -218,6 +219,10 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .cook ul.mise{list-style:none;padding:0;margin:14px 0;}
 .cook ul.mise li{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.14);display:flex;gap:12px;font-size:17px;}
 .cook ul.mise b{min-width:96px;color:#F2CE79;font-variant-numeric:tabular-nums;}
+.cook .schrittzutaten{margin-top:18px;padding:10px 14px 2px;border-radius:12px;background:rgba(255,255,255,.07);}
+.cook .schrittzutaten ul.mise{margin:6px 0 4px;}
+.cook .schrittzutaten ul.mise li{font-size:16px;padding:7px 0;}
+.cook .schrittzutaten ul.mise li:last-child{border-bottom:0;}
 .portion{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;}
 .portion button{width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,.16);
   color:inherit;font-size:18px;cursor:pointer;font-weight:700;}
@@ -1745,6 +1750,8 @@ function KochModus({ rezept, schliessen }) {
   const stundenMatch = schrittText.match(/(\d+)\s*(?:std\b|stunden?)/i);
   const timerMin = timerMatch ? parseInt(timerMatch[1], 10) : (stundenMatch ? parseInt(stundenMatch[1], 10) * 60 : null);
   const fortschritt = ((idx) / gesamt) * 100;
+  // Zutaten, die im aktuellen Schritt vorkommen (Text-Erkennung, klappt auch bei alten Rezepten)
+  const schrittZutaten = useMemo(() => (idx > 0 ? zutatenImSchritt(schrittText, rezept.zutaten) : []), [idx, schrittText, rezept.zutaten]);
 
   return (
     <div className="cook" role="dialog" aria-label="Kochmodus">
@@ -1780,6 +1787,19 @@ function KochModus({ rezept, schliessen }) {
           <>
             <div className="klein" style={{ opacity: .7, marginBottom: 10 }}>Schritt {idx} von {gesamt}</div>
             <div className="schritttext">{schrittText}</div>
+            {schrittZutaten.length ? (
+              <div className="schrittzutaten">
+                <div className="klein" style={{ opacity: .7 }}>Dafür brauchst du</div>
+                <ul className="mise">
+                  {schrittZutaten.map(z => (
+                    <li key={z.id}>
+                      <b>{[fmtMenge(z.menge !== null && z.menge !== undefined ? z.menge * faktor : null), z.einheit].filter(Boolean).join(" ") || "–"}</b>
+                      <span>{z.name}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {timerMin ? <StepTimer key={idx + "-" + timerMin} minuten={timerMin} /> : null}
           </>
         )}

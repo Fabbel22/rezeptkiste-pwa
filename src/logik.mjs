@@ -1101,3 +1101,54 @@ export function farbCss(wahl) {
     + `:root:root[data-theme="dunkel"]{${dunkel}}`
     + `@media (prefers-color-scheme:dark){:root:root:not([data-theme="hell"]){${dunkel}}}`;
 }
+
+/* ---------- Zutaten pro Schritt (Kochmodus) ---------- */
+
+// Wörter, die in Zutatennamen nur beschreiben und nichts über die Zutat selbst sagen
+const SCHRITT_FUELLWOERTER = new Set([
+  "frisch", "frische", "frischer", "gerieben", "geriebener", "geriebene", "gehackt", "gehackte", "gewürfelt",
+  "gewürfelte", "gepresst", "gepresste", "geschält", "geschälte", "getrocknet", "getrocknete", "gemahlen",
+  "gemahlener", "fein", "feine", "grob", "groß", "große", "großer", "klein", "kleine", "kleiner", "rot", "rote",
+  "roter", "rotes", "grün", "grüne", "grüner", "gelb", "gelbe", "weiß", "weiße", "light", "mager", "magerer",
+  "natur", "dose", "dosen", "glas", "abgetropft", "aufgetaut", "optional", "oder", "und", "mit", "ohne", "für",
+  "aus", "zum", "zur", "der", "die", "das", "den", "dem", "von", "nach", "plus", "etwas", "ca", "stück", "stücke",
+  "scheiben", "streifen", "würfel", "würfeln", "ringen", "röschen", "stiften", "spalten", "halbiert", "geviertelt",
+  "kühlregal", "packung", "beutel", "max", "fett", "edelsüß", "scharf", "mittelscharf", "zehe", "zehen",
+]);
+
+function schrittWoerter(text) {
+  return String(text || "").toLowerCase().split(/[^a-zäöüß]+/).filter(Boolean);
+}
+
+// Kennwörter einer Zutat: der Name vor Komma/Klammer, ohne Füllwörter
+export function zutatKennwoerter(name) {
+  // Bei Bindestrich-Wörtern zählt nur der letzte Teil: Gyros-Gewürz → Gewürz, TK-Erbsen → Erbsen
+  const kern = String(name || "").split(/[,(]/)[0].replace(/[A-Za-zÄÖÜäöüß]+-(?=[A-Za-zÄÖÜäöüß])/g, "");
+  return [...new Set(schrittWoerter(kern).filter((w) => (w.length >= 3 || w === "öl") && !SCHRITT_FUELLWOERTER.has(w)))];
+}
+
+// Passt ein Wort aus dem Schritt zu einem Kennwort der Zutat? Deckt Mehrzahl und
+// zusammengesetzte Wörter ab: Hähnchen ↔ Hähnchenbrustfilet, Öl ↔ Olivenöl, Käse ↔ Reibekäse.
+function wortPasst(schrittWort, kenn) {
+  if (schrittWort === kenn) return true;
+  if (schrittWort.length >= 4 && kenn.startsWith(schrittWort)) return true;          // Pute → Putenbrust, Knoblauch → Knoblauchzehen
+  if (kenn.length >= 4 && schrittWort.startsWith(kenn) && schrittWort.length - kenn.length <= 3) return true; // Zwiebel → Zwiebeln
+  if ((schrittWort.length >= 4 || schrittWort === "öl") && kenn.endsWith(schrittWort)) return true; // Öl → Olivenöl
+  // Gemeinsamer Wortstamm: Kartoffelspalten ↔ Kartoffeln, Zwiebelringe ↔ Zwiebel
+  let n = 0;
+  while (n < schrittWort.length && n < kenn.length && schrittWort[n] === kenn[n]) n++;
+  return n >= 6 && n >= 0.75 * Math.min(schrittWort.length, kenn.length);
+}
+
+/**
+ * Welche Zutaten werden in diesem Schritt erwähnt? Gibt die Zutaten in Rezept-Reihenfolge zurück.
+ * Rein textbasiert, damit es für alle Rezepte funktioniert – auch für importierte und alte.
+ */
+export function zutatenImSchritt(schrittText, zutaten) {
+  const woerter = schrittWoerter(schrittText).filter((w) => w.length >= 2);
+  if (!woerter.length) return [];
+  return (zutaten || []).filter((z) => {
+    const kenn = zutatKennwoerter(z && z.name);
+    return kenn.some((k) => woerter.some((w) => wortPasst(w, k)));
+  });
+}
