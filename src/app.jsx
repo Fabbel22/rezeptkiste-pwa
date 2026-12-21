@@ -14,6 +14,8 @@ import {
 import {
   STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink, codesAlsText,
   geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
+  erstellOptionenAusJson, anmeldeOptionenAusJson, erstellAntwortAlsJson, anmeldeAntwortAlsJson,
+  passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
 } from "./konto.mjs";
 
 /* ============================================================
@@ -2628,6 +2630,9 @@ function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck 
           <span>Ich habe die Codes gesichert</span>
         </label>
         <button className="btn primaer" style={{ marginTop: 14 }} disabled={!gesichert} onClick={fertig}>Weiter zum Konto</button>
+        {passkeysMoeglich(window) && (
+          <p className="klein ton" style={{ margin: "12px 0 0" }}>Du kannst später im Profil einen Passkey hinzufügen.</p>
+        )}
       </div>
     );
   }
@@ -2669,6 +2674,24 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
     setCode("");
     fertig();
   };
+  const [pkHinweis, setPkHinweis] = useState("");
+  const mitPasskey = async () => {
+    if (status) return;
+    setStatus("passkey"); setFehler(""); setPkHinweis("");
+    try {
+      const o = await anfrage("/anmelden/passkey/optionen", { methode: "POST", ohneToken: true, body: {} });
+      if (!o.ok) { setFehler(kontoFehlerText(o, "code")); return; }
+      let cred;
+      try { cred = await navigator.credentials.get({ publicKey: anmeldeOptionenAusJson(o.daten.optionen) }); }
+      catch (e) { if (istPasskeyAbbruch(e)) setPkHinweis(passkeyFehlerText(e)); else setFehler(passkeyFehlerText(e)); return; }
+      if (!cred) return;
+      const r = await anfrage("/anmelden/passkey", { methode: "POST", ohneToken: true,
+        body: { challengeId: o.daten.challengeId, antwort: anmeldeAntwortAlsJson(cred), geraet: sitzungsGeraet() } });
+      if (!r.ok) { setFehler(r.status === 429 ? kontoFehlerText(r, "code") : passkeyFehlerText(r, "anmelden")); return; }
+      setSitzung(r.daten.sitzung);
+      fertig();
+    } finally { setStatus(null); }
+  };
   return (
     <div className="konto" style={{ marginTop: 18 }}>
       <h1>Anmelden</h1>
@@ -2687,9 +2710,15 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
         {fehler && <p className="klein" role="alert" style={{ color: "var(--rot)", margin: "10px 0 0" }}>{fehler}</p>}
         <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
           <button className="btn primaer" disabled={!istVollstaendigerCode(code) || !!status} onClick={anmelden}>
-            {status ? "Wird geprüft …" : "Anmelden"}</button>
+            {status === "laedt" ? "Wird geprüft …" : "Anmelden"}</button>
           <button className="btn leise" onClick={zurueck}>Abbrechen</button>
         </div>
+        {passkeysMoeglich(window) && <>
+          <p className="klein ton" style={{ margin: "16px 0 0" }}>Schon einen Passkey in deinem Profil hinterlegt?</p>
+          <button className="btn leise" style={{ marginTop: 8 }} disabled={!!status || !online} onClick={mitPasskey}>
+            {status === "passkey" ? "Warte auf Passkey …" : "Mit Passkey anmelden"}</button>
+          {pkHinweis && <p className="klein ton" style={{ margin: "8px 0 0" }}>{pkHinweis}</p>}
+        </>}
         <p className="klein ton" style={{ margin: "12px 0 0" }}>
           Noch kein Konto? Konten gibt es nur per Einladungslink. Server: {server.replace(/^https?:\/\//, "")}
         </p>
@@ -2706,6 +2735,9 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
   const [einladung, setEinladung] = useState(null);
   const [rolle, setRolle] = useState("nutzer");
   const [beschaeftigt, setBeschaeftigt] = useState(false);
+  const [pkName, setPkName] = useState(sitzungsGeraet);
+  const [pkStatus, setPkStatus] = useState(null);
+  const [pkMeldung, setPkMeldung] = useState(null);
 
   const laden = async () => {
     setFehler("");
@@ -2720,6 +2752,28 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
   const geraetAbmelden = async (id) => {
     const r = await anfrage("/sitzungen/" + encodeURIComponent(id), { methode: "DELETE" });
     if (r.ok) { melde("Gerät abgemeldet."); laden(); } else if (!r.abgemeldet) melde(kontoFehlerText(r));
+  };
+
+  const passkeyHinzufuegen = async () => {
+    if (pkStatus) return;
+    setPkStatus("laedt"); setPkMeldung(null);
+    try {
+      const o = await anfrage("/passkeys/optionen", { methode: "POST", body: {} });
+      if (!o.ok) { if (!o.abgemeldet) setPkMeldung({ fehler: true, text: passkeyFehlerText(o, "hinzufuegen") }); return; }
+      let cred;
+      try { cred = await navigator.credentials.create({ publicKey: erstellOptionenAusJson(o.daten.optionen) }); }
+      catch (e) { setPkMeldung({ fehler: !istPasskeyAbbruch(e), text: passkeyFehlerText(e, "hinzufuegen") }); return; }
+      if (!cred) return;
+      const r = await anfrage("/passkeys/registrieren", { methode: "POST",
+        body: { challengeId: o.daten.challengeId, antwort: erstellAntwortAlsJson(cred), name: pkName.trim() || sitzungsGeraet() } });
+      if (!r.ok) { if (!r.abgemeldet) setPkMeldung({ fehler: true, text: passkeyFehlerText(r, "hinzufuegen") }); return; }
+      melde("Passkey hinzugefügt.");
+      laden();
+    } finally { setPkStatus(null); }
+  };
+  const passkeyEntfernen = async (id) => {
+    const r = await anfrage("/passkeys/" + encodeURIComponent(id), { methode: "DELETE" });
+    if (r.ok) { melde("Passkey entfernt."); laden(); } else if (!r.abgemeldet) melde(kontoFehlerText(r));
   };
 
   const abmelden = async () => {
@@ -2779,7 +2833,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
     );
   }
 
-  const { nutzer, sitzungen = [], wiederherstellungscodesUebrig: uebrig = 0 } = konto;
+  const { nutzer, sitzungen = [], passkeys = [], wiederherstellungscodesUebrig: uebrig = 0 } = konto;
   const admin = nutzer.rolle === "admin";
   return (
     <div className="konto" style={{ marginTop: 18 }}>
@@ -2810,6 +2864,43 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
           ))}
         </ul>
       </div>
+
+      {passkeysMoeglich(window) && (
+        <div className="panel">
+          <h3>Passkeys</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Mit einem Passkey meldest du dich per Fingerabdruck, Gesicht oder Geräte-PIN an – ohne Code.
+            Freiwillig: Die Wiederherstellungscodes funktionieren weiterhin.
+          </p>
+          {passkeys.length > 0 && (
+            <ul className="konto-geraete">
+              {passkeys.map(pk => (
+                <li key={pk.id}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <b>{pk.name || "Passkey"}</b>
+                    <span className="klein ton" style={{ display: "block" }}>
+                      erstellt am {kurzesDatum(pk.erstellt)} · {pk.zuletztGenutzt ? "zuletzt genutzt am " + kurzesDatum(pk.zuletztGenutzt) : "noch nicht genutzt"}
+                    </span>
+                  </span>
+                  <button className={"btn klein " + (sicher === "pk:" + pk.id ? "gefahr" : "leise")}
+                    onClick={bestaetigt("pk:" + pk.id, () => passkeyEntfernen(pk.id))}>
+                    {sicher === "pk:" + pk.id ? "Wirklich entfernen?" : "Entfernen"}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <label className="feldlabel" htmlFor="passkey-name" style={{ display: "block", marginTop: 12 }}>Name für den neuen Passkey</label>
+          <input id="passkey-name" value={pkName} maxLength={60} placeholder="z. B. Handy" style={{ marginTop: 6 }}
+            onChange={e => setPkName(e.target.value)} />
+          <button className="btn primaer" style={{ marginTop: 10 }} disabled={!!pkStatus || !online} onClick={passkeyHinzufuegen}>
+            {pkStatus ? "Warte auf Passkey …" : "Passkey hinzufügen"}</button>
+          {pkMeldung && <p className="klein" role={pkMeldung.fehler ? "alert" : undefined}
+            style={{ margin: "8px 0 0", color: pkMeldung.fehler ? "var(--rot)" : undefined }}>{pkMeldung.text}</p>}
+          <p className="klein ton" style={{ margin: "12px 0 0" }}>
+            Passkeys gelten nur für diese Web-Adresse ({location.hostname}). Zieht die App auf eine andere Adresse um, musst du sie dort neu anlegen.
+          </p>
+        </div>
+      )}
 
       {admin && (
         <div className="panel">
