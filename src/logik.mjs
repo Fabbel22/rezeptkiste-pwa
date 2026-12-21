@@ -46,7 +46,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const textListe = (a) => (Array.isArray(a) ? a.filter((x) => x !== null && x !== undefined).map(String) : []);
 
 /* ---------- Schema & Migration ---------- */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export function normalisiereRezept(r) {
   if (!istObjekt(r)) r = {};
@@ -75,9 +75,92 @@ export function normalisiereRezept(r) {
   return x;
 }
 
-function normalisiereEinkauf(e) {
-  if (!istObjekt(e) || !Array.isArray(e.artikel)) return { artikel: [] };
-  return { ...e, artikel: e.artikel.filter((a) => istObjekt(a) && a.name) };
+/* ---------- Einkaufslisten ----------
+   Schema 3: mehrere Listen, { listen: [{ id, name, artikel, sync, erstellt, geaendert }] }.
+   Bis Schema 2 gab es genau eine Liste { artikel, sync } – sie wird zur ersten Liste. */
+export const ALTE_LISTE_ID = "einkauf";
+
+const bereinigeArtikelListe = (a) => (Array.isArray(a) ? a : []).filter((x) => istObjekt(x) && x.name);
+
+export function normalisiereListe(l) {
+  if (!istObjekt(l)) l = {};
+  return {
+    ...l,
+    id: l.id ? String(l.id) : uid(),
+    name: String(l.name || "").trim() || "Einkaufsliste",
+    artikel: bereinigeArtikelListe(l.artikel),
+    sync: istObjekt(l.sync) && l.sync.listeId ? l.sync : null,
+    erstellt: Number(l.erstellt) || 0,
+    geaendert: Number(l.geaendert) || 0,
+  };
+}
+
+export const neueEinkaufsliste = (name, extra = {}) => {
+  const jetzt = Date.now();
+  return normalisiereListe({ id: uid(), name, artikel: [], sync: null, erstellt: jetzt, geaendert: jetzt, ...extra });
+};
+
+export function normalisiereEinkauf(e) {
+  if (!istObjekt(e)) return { listen: [] };
+  if (Array.isArray(e.listen)) {
+    const gesehen = new Set();
+    const listen = e.listen.filter(istObjekt).map(normalisiereListe).filter((l) => {
+      if (gesehen.has(l.id)) return false;
+      gesehen.add(l.id);
+      return true;
+    });
+    return { listen };
+  }
+  // Altes Format (eine Liste): nur übernehmen, wenn sie Inhalt hat oder geteilt ist
+  const artikel = bereinigeArtikelListe(e.artikel);
+  if (!artikel.length && !(istObjekt(e.sync) && e.sync.listeId)) return { listen: [] };
+  return { listen: [normalisiereListe({ ...e, id: ALTE_LISTE_ID, name: "Einkaufsliste", artikel })] };
+}
+
+/** Wendet eine Funktion auf genau eine Liste an, die übrigen bleiben dieselben Objekte. */
+export function listeAktualisieren(einkauf, id, fn) {
+  const listen = (einkauf && einkauf.listen) || [];
+  return { ...einkauf, listen: listen.map((l) => (l.id === id ? fn(l) : l)) };
+}
+
+export const offeneArtikel = (einkauf) =>
+  ((einkauf && einkauf.listen) || []).reduce((n, l) => n + l.artikel.filter((a) => !a.checked).length, 0);
+
+const EINHEITEN = "kg|g|mg|ml|cl|dl|l|liter|el|tl|stk\\.?|stück|pck\\.?|pkg\\.?|packung(?:en)?|päckchen|dose(?:n)?|bund|prise(?:n)?|becher|glas|gläser|flasche(?:n)?|beutel|scheibe(?:n)?|zehe(?:n)?|kopf|köpfe|netz|tüte(?:n)?|schale(?:n)?|rolle(?:n)?";
+const ZAHL = "\\d+\\s+\\d+\\s*\\/\\s*\\d+|\\d+\\s*\\/\\s*\\d+|\\d*[½⅓⅔¼¾⅛]|\\d+(?:[.,]\\d+)?";
+const EINGABE = new RegExp("^(" + ZAHL + ")(?:\\s*(" + EINHEITEN + ")\\s+|\\s+)(.+)$", "i");
+
+/**
+ * Liest eine Schnelleingabe wie „500 g Mehl“, „2 Zwiebeln“ oder „Milch“.
+ * Ohne erkennbare Menge bleibt der ganze Text der Name.
+ */
+export function parseArtikelEingabe(text) {
+  const t = String(text || "").trim().replace(/\s+/g, " ");
+  const m = t.match(EINGABE);
+  if (m && m[3].trim()) {
+    return { menge: parseNum(m[1]), einheit: m[2] || "", name: m[3].trim() };
+  }
+  return { menge: null, einheit: "", name: t };
+}
+
+/**
+ * Operationen, um Zutaten (aus fasseZusammen) in eine bestehende Liste zu übernehmen:
+ * gleiche Zutat mit gleicher Einheit wird aufaddiert (und wieder offen), alles andere ergänzt.
+ */
+export function zutatenHinzufuegenOps(bestehend, neue) {
+  const ops = [];
+  const nachKey = new Map((bestehend || []).map((a) => [a.key, a]));
+  for (const n of neue || []) {
+    const alt = nachKey.get(n.key);
+    if (!alt) { ops.push({ typ: "ergaenzen", artikel: n }); continue; }
+    const menge = alt.menge === null || alt.menge === undefined
+      ? n.menge
+      : (n.menge === null || n.menge === undefined ? alt.menge : Number(alt.menge) + Number(n.menge));
+    const quellen = [...new Set([...(alt.quellen || []), ...(n.quellen || [])])];
+    ops.push({ typ: "aendern", key: alt.key, felder: { menge, quellen } });
+    if (alt.checked) ops.push({ typ: "haken", key: alt.key, checked: false });
+  }
+  return ops;
 }
 
 /**
@@ -87,7 +170,7 @@ function normalisiereEinkauf(e) {
  * der Aufrufer sichert deren Rohtext, bevor er etwas überschreibt.
  */
 export function migriereDaten(roh) {
-  const daten = { rezepte: [], kategorien: [], einkauf: { artikel: [] } };
+  const daten = { rezepte: [], kategorien: [], einkauf: { listen: [] } };
   const unlesbar = [];
   for (const key of Object.keys(daten)) {
     const text = roh ? roh[key] : null;
@@ -201,6 +284,15 @@ export function fasseZusammen(auswahl) {
 }
 
 /* ---------- Gemeinsame Liste (Live-Sync) ---------- */
+// Felder, die eine "aendern"-Operation setzen darf (Key und Haken bleiben)
+export const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "quellen"];
+
+function artikelAendern(a, felder) {
+  const neu = { ...a };
+  for (const f of AENDERBARE_FELDER) if (f in felder) neu[f] = felder[f];
+  return neu.name ? neu : a;
+}
+
 export function opsAnwenden(artikel, ops) {
   let neu = Array.isArray(artikel) ? [...artikel] : [];
   for (const op of ops || []) {
@@ -208,7 +300,11 @@ export function opsAnwenden(artikel, ops) {
     if (op.typ === "setzen" && Array.isArray(op.artikel)) neu = [...op.artikel];
     else if (op.typ === "leeren") neu = [];
     else if (op.typ === "ergaenzen" && op.artikel && op.artikel.name)
-      neu = [...neu.filter((a) => a.key !== op.artikel.key), op.artikel];
+      neu = neu.some((a) => a.key === op.artikel.key)
+        ? neu.map((a) => (a.key === op.artikel.key ? op.artikel : a))
+        : [...neu, op.artikel];
+    else if (op.typ === "aendern" && op.felder && typeof op.felder === "object")
+      neu = neu.map((a) => (a.key === op.key ? artikelAendern(a, op.felder) : a));
     else if (op.typ === "haken")
       neu = neu.map((a) => a.key === op.key ? { ...a, checked: !!op.checked } : a);
     else if (op.typ === "entfernen") neu = neu.filter((a) => a.key !== op.key);
@@ -242,8 +338,8 @@ export function leseBackup(j) {
 /**
  * Führt ein Backup mit dem vorhandenen Bestand zusammen. Nichts Vorhandenes
  * verschwindet: Rezepte mit gleicher ID werden durch die Backup-Fassung ersetzt,
- * alle anderen bleiben. Kategorien werden vereinigt. Die Einkaufsliste wird nur
- * übernommen, wenn lokal noch keine existiert.
+ * alle anderen bleiben. Kategorien werden vereinigt. Einkaufslisten aus dem Backup
+ * kommen dazu, sofern es lokal keine Liste mit derselben ID gibt.
  */
 export function backupZusammenfuehren(bestand, backup) {
   const importiert = backup.rezepte.map(normalisiereRezept);
@@ -252,15 +348,18 @@ export function backupZusammenfuehren(bestand, backup) {
   const ergebnis = {
     rezepte: [...map.values()],
     kategorien: bestand.kategorien || [],
-    einkauf: bestand.einkauf || { artikel: [] },
+    einkauf: bestand.einkauf || { listen: [] },
     anzahl: importiert.length,
   };
   if (Array.isArray(backup.kategorien)) {
     ergebnis.kategorien = [...new Set([...ergebnis.kategorien, ...textListe(backup.kategorien)])];
   }
-  const ek = backup.einkauf;
-  if (istObjekt(ek) && Array.isArray(ek.artikel) && ek.artikel.length && !(ergebnis.einkauf.artikel || []).length) {
-    ergebnis.einkauf = normalisiereEinkauf(ek);
-  }
+  const lokal = ergebnis.einkauf.listen || [];
+  const vorhanden = new Set(lokal.map((l) => l.id));
+  const syncVorhanden = new Set(lokal.filter((l) => l.sync).map((l) => l.sync.listeId));
+  const neu = normalisiereEinkauf(backup.einkauf).listen
+    .filter((l) => (l.artikel.length || l.sync) && !vorhanden.has(l.id) && !(l.sync && syncVorhanden.has(l.sync.listeId)))
+    .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l));
+  if (neu.length) ergebnis.einkauf = { ...ergebnis.einkauf, listen: [...lokal, ...neu] };
   return ergebnis;
 }

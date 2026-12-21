@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
   normalisiereImport, parseXmlLokal, fasseZusammen, opsAnwenden, abgleichUebernehmen,
-  leseBackup, backupZusammenfuehren,
+  leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
+  parseArtikelEingabe, zutatenHinzufuegenOps,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -164,6 +165,57 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .tabelle.nwt th{font-size:12px;color:var(--ton);padding:6px;font-weight:700;text-align:right;
   text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--linie);}
 @media (max-width:560px){ .zutzeile{grid-template-columns:60px 58px 1fr 44px;gap:6px;} .zutzeile input{padding:9px 8px;} }
+/* Einkaufslisten: Übersicht und Einträge als Kacheln */
+.listenraster{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:16px;}
+.listenkachel{display:flex;flex-direction:column;gap:6px;text-align:left;font:inherit;color:inherit;cursor:pointer;
+  background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:14px 16px;min-height:96px;
+  box-shadow:0 1px 2px rgba(35,40,32,.05);transition:transform .12s ease,box-shadow .12s ease;}
+.listenkachel:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(35,40,32,.10);}
+.listenkachel .lname{font-family:'Fraunces',serif;font-weight:600;font-size:19px;line-height:1.25;min-width:0;overflow-wrap:anywhere;}
+.listenkachel .fortschritt{display:block;margin:4px 0 0;}
+.listenkachel .lvorschau{font-size:13px;color:var(--ton);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.listenkachel.neu{align-items:center;justify-content:center;flex-direction:row;gap:8px;border-style:dashed;border-width:1.5px;
+  background:transparent;color:var(--gruen2);font-weight:600;box-shadow:none;}
+.listenkachel.neu svg{width:22px;height:22px;}
+.listenkachel.neu.offen{flex-direction:column;align-items:stretch;cursor:default;background:var(--karte);}
+.listenkachel.neu.offen:hover{transform:none;box-shadow:none;}
+.livestatus{font-size:12.5px;font-weight:700;white-space:nowrap;margin-right:10px;}
+.zurueck{display:inline-flex;align-items:center;gap:4px;border:none;background:none;color:var(--gruen2);font:inherit;
+  font-weight:600;font-size:15px;cursor:pointer;padding:8px 8px 8px 0;min-height:44px;}
+.zurueck svg{width:20px;height:20px;}
+.listenkopf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;}
+.listenkopf h1{cursor:text;overflow-wrap:anywhere;}
+.namefeld{font-family:'Fraunces',serif;font-size:24px;font-weight:600;flex:1;min-width:200px;}
+.kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px;}
+@media (max-width:400px){ .kacheln{grid-template-columns:1fr 1fr;gap:8px;} }
+.kachel{position:relative;display:flex;background:var(--karte);border:1px solid var(--linie);border-radius:14px;
+  box-shadow:0 1px 2px rgba(35,40,32,.05);min-height:104px;}
+.kachel-haupt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px;
+  border:none;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:14px;user-select:none;}
+.kachel-haupt:active{background:#F3F5EE;}
+.kreis{width:26px;height:26px;flex:none;border:2px solid #B9C2AC;border-radius:50%;margin-bottom:6px;
+  background:#fff center/16px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
+.kachel.done .kreis{background-color:var(--gruen);border-color:var(--gruen);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");}
+.kname{font-size:16.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;hyphens:auto;}
+.kmenge{font-weight:700;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;}
+.knotiz{font-size:13px;color:var(--ton);line-height:1.35;overflow-wrap:anywhere;}
+.kquelle{font-size:12px;color:var(--ton);}
+.kachel-edit{position:absolute;top:6px;right:6px;width:40px;height:40px;display:grid;place-items:center;border:none;
+  background:transparent;color:var(--ton);border-radius:10px;cursor:pointer;}
+.kachel-edit:hover{background:#EDF1E4;color:var(--gruen2);}
+.kachel-edit svg{width:18px;height:18px;}
+.kachel.done{background:#F1F3EC;box-shadow:none;}
+.kachel.done .kname,.kachel.done .kmenge{color:#9AA290;text-decoration:line-through;text-decoration-thickness:1.5px;}
+.kachel.done .knotiz,.kachel.done .kquelle{color:#A9B09F;}
+.abschnitt{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:22px;}
+.abschnitt .btn{min-height:36px;padding:0 12px;}
+.verwalten{margin-top:26px;}
+.verwalten summary{cursor:pointer;font-family:'Fraunces',serif;font-weight:600;font-size:17px;list-style-position:inside;min-height:28px;}
+.sheet-hg{position:fixed;inset:0;background:rgba(35,40,32,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center;}
+.sheet{background:#fff;width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+  max-height:92vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.2);}
+@media (min-width:720px){ .sheet-hg{align-items:center;} .sheet{border-radius:16px;} }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
 `;
 
@@ -337,9 +389,10 @@ function rezeptAlsText(r) {
     + "\n\nZutaten:\n" + z + "\n\nZubereitung:\n" + s + "\n\n– geteilt aus der Rezeptkiste";
 }
 
-function listeAlsText(artikel) {
-  return "Einkaufsliste:\n" + artikel.map(a =>
+function listeAlsText(name, artikel) {
+  return name + ":\n" + artikel.map(a =>
     (a.checked ? "[x] " : "[ ] ") + [fmtMenge(a.menge), a.einheit, a.name].filter(Boolean).join(" ")
+    + (a.notiz ? " (" + a.notiz + ")" : "")
   ).join("\n") + "\n\n– geteilt aus der Rezeptkiste";
 }
 
@@ -421,6 +474,8 @@ const ICONS = {
   buch: "M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 7.5h8M8 11h5",
   korb: "M3 9h18l-1.8 10.2a2 2 0 0 1-2 1.8H6.8a2 2 0 0 1-2-1.8zM8 9l3.5-6M16 9l-3.5-6M9 13.5v3.5M15 13.5v3.5",
   plus: "M12 5v14M5 12h14",
+  stift: "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4",
+  zurueck: "M15 5l-7 7 7 7",
   import: "M12 3v12M7 10l5 5 5-5M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17",
   zahnrad: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.4 7.4 0 0 1-1.8 1l-.3 2h-4l-.3-2a7.4 7.4 0 0 1-1.8-1l-1.9.7-2-3.4 1.6-1.2a7.6 7.6 0 0 1 0-3L3 9.3l2-3.4 1.9.7a7.4 7.4 0 0 1 1.8-1l.3-2h4l.3 2a7.4 7.4 0 0 1 1.8 1l1.9-.7 2 3.4-1.6 1.2a7.6 7.6 0 0 1 0 3z",
 };
@@ -974,95 +1029,120 @@ function KochModus({ rezept, schliessen }) {
   );
 }
 
-/* ---------- Einkaufsliste ---------- */
-function EinkaufView({ rezepte, einkauf, setEinkauf, vorauswahl, teilenListe, melde, syncUrl, startCode }) {
-  const [auswahl, setAuswahl] = useState(() => {
-    const a = {};
-    if (vorauswahl) { const r = rezepte.find(x => x.id === vorauswahl); if (r) a[r.id] = r.portionen; }
-    return a;
-  });
-  const [neuArtikel, setNeuArtikel] = useState("");
-  const [beitrittCode, setBeitrittCode] = useState(startCode || "");
-  const [verbunden, setVerbunden] = useState(true);
-  const dateiRef = useRef(null);
+/* ---------- Einkaufslisten ---------- */
+/* Live-Sync aller geteilten Listen. Läuft, solange eine Einkaufs-Ansicht offen ist.
+   Alle Änderungen laufen als Operationen, damit sie live synchronisiert werden können. */
+function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv) {
   const ekRef = useRef(einkauf);
   ekRef.current = einkauf;
-  const abgleichLaeuft = useRef(false);
+  const laeuft = useRef({});
+  const [verbunden, setVerbunden] = useState({});
+  const markiere = (id, ok) => setVerbunden(v => (v[id] === ok ? v : { ...v, [id]: ok }));
 
-  const sync = einkauf.sync || null;
-  const artikel = einkauf.artikel || [];
-
-  /* Alle Aenderungen laufen als Operationen, damit sie live synchronisiert werden koennen */
-  const mutiere = (ops) => {
-    setEinkauf(prev => ({
-      ...prev,
-      artikel: opsAnwenden(prev.artikel || [], ops),
-      sync: prev.sync ? { ...prev.sync, ausstehend: [...(prev.sync.ausstehend || []), ...ops] } : prev.sync,
-    }));
-    setTimeout(abgleichen, 60);
-  };
-
-  const abgleichen = async () => {
-    const s = (ekRef.current || {}).sync;
-    if (!s || !syncUrl || abgleichLaeuft.current) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) { setVerbunden(false); return; }
-    abgleichLaeuft.current = true;
+  const abgleichen = async (id) => {
+    const l = ((ekRef.current || {}).listen || []).find(x => x.id === id);
+    const s = l && l.sync;
+    if (!s || !syncUrl || laeuft.current[id]) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) { markiere(id, false); return; }
+    laeuft.current[id] = true;
     try {
       const anzahl = (s.ausstehend || []).length;
       const res = anzahl
         ? await sendeOps(syncUrl, s.listeId, s.ausstehend)
         : await holeListe(syncUrl, s.listeId);
-      setEinkauf(prev => abgleichUebernehmen(prev, s.listeId, anzahl, res));
-      setVerbunden(true);
-    } catch (e) { setVerbunden(false); }
-    abgleichLaeuft.current = false;
+      setEinkauf(prev => listeAktualisieren(prev, id, x => abgleichUebernehmen(x, s.listeId, anzahl, res)));
+      markiere(id, true);
+    } catch (e) { markiere(id, false); }
+    laeuft.current[id] = false;
   };
 
+  const mutiere = (id, ops) => {
+    if (!ops.length) return;
+    setEinkauf(prev => listeAktualisieren(prev, id, l => ({
+      ...l,
+      artikel: opsAnwenden(l.artikel, ops),
+      geaendert: Date.now(),
+      sync: l.sync ? { ...l.sync, ausstehend: [...(l.sync.ausstehend || []), ...ops] } : l.sync,
+    })));
+    setTimeout(() => abgleichen(id), 60);
+  };
+
+  const syncIds = (einkauf.listen || []).filter(l => l.sync).map(l => l.id).join(",");
   useEffect(() => {
-    if (!sync) return;
-    abgleichen();
-    const t = setInterval(abgleichen, 4000);
-    const auf = () => abgleichen();
-    window.addEventListener("online", auf);
-    return () => { clearInterval(t); window.removeEventListener("online", auf); };
-  }, [sync ? sync.listeId : null, syncUrl]);
+    if (!aktiv || !syncIds || !syncUrl) return;
+    const alle = () => syncIds.split(",").forEach(abgleichen);
+    alle();
+    const t = setInterval(alle, 4000);
+    window.addEventListener("online", alle);
+    return () => { clearInterval(t); window.removeEventListener("online", alle); };
+  }, [aktiv, syncIds, syncUrl]);
 
-  useEffect(() => { if (startCode && !sync) beitreten(startCode); }, []);
+  return { verbunden, abgleichen, mutiere };
+}
 
-  const starteGemeinsam = async () => {
-    if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
-    try {
-      const res = await erstelleListe(syncUrl, artikel);
-      setEinkauf(prev => ({ ...prev, artikel: res.artikel, sync: { listeId: res.id, version: res.version, ausstehend: [] } }));
-      melde("Gemeinsame Liste gestartet – teile die Einladung.");
-    } catch (e) { melde("Sync-Server nicht erreichbar: " + (e.message || "unbekannter Fehler")); }
+const mengeText = (a) => [fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ");
+const artikelAusDatei = (roh) => roh.map(a => ({
+  key: a.key || "imp-" + uid(),
+  name: String(a.name || ""),
+  einheit: String(a.einheit || ""),
+  menge: a.menge === null || a.menge === undefined || a.menge === "" ? null : parseNum(a.menge),
+  notiz: String(a.notiz || ""),
+  checked: !!a.checked,
+  quellen: Array.isArray(a.quellen) ? a.quellen.map(String) : [],
+})).filter(a => a.name);
+
+function syncStatus(l, verbunden) {
+  if (!l.sync) return null;
+  const ok = verbunden[l.id] !== false;
+  return (
+    <span className="livestatus" style={{ color: ok ? "var(--gruen)" : "var(--rot)" }}>
+      <span className="punkt" style={{ background: ok ? "var(--gruen)" : "var(--rot)" }} />{ok ? "live" : "getrennt"}
+    </span>
+  );
+}
+
+/* Übersicht aller Listen: Listen öffnen, anlegen, aus Rezepten füllen, gemeinsamer Liste beitreten */
+function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, melde, syncUrl, startCode }) {
+  const listen = einkauf.listen || [];
+  const juengste = [...listen].sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0];
+  const [auswahl, setAuswahl] = useState(() => {
+    const a = {};
+    if (vorauswahl) { const r = rezepte.find(x => x.id === vorauswahl); if (r) a[r.id] = r.portionen; }
+    return a;
+  });
+  const [ziel, setZiel] = useState(juengste ? juengste.id : "neu");
+  const [neuName, setNeuName] = useState(null);
+  const [beitrittCode, setBeitrittCode] = useState(startCode || "");
+  const dateiRef = useRef(null);
+
+  const anlegen = (liste) => {
+    setEinkauf(prev => ({ ...prev, listen: [...(prev.listen || []), liste] }));
+    return liste;
+  };
+
+  const neueListeAnlegen = () => {
+    const l = anlegen(neueEinkaufsliste((neuName || "").trim() || "Einkaufsliste"));
+    setNeuName(null);
+    oeffnen(l.id);
   };
 
   const beitreten = async (code) => {
     const id = String(code || "").trim().replace(/^.*#liste=/, "");
     if (!id) return;
+    const schonDa = listen.find(l => l.sync && l.sync.listeId === id);
+    if (schonDa) { oeffnen(schonDa.id); return; }
     if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
     try {
       const res = await holeListe(syncUrl, id);
-      setEinkauf({ artikel: res.artikel, sync: { listeId: id, version: res.version, ausstehend: [] } });
+      const l = anlegen(neueEinkaufsliste("Gemeinsame Liste", {
+        artikel: res.artikel, sync: { listeId: id, version: res.version, ausstehend: [] },
+      }));
       setBeitrittCode("");
       melde("Gemeinsamer Liste beigetreten.");
+      oeffnen(l.id);
     } catch (e) { melde("Liste nicht gefunden oder Server nicht erreichbar."); }
   };
-
-  const verlassen = () => setEinkauf(prev => ({ artikel: prev.artikel || [], sync: null }));
-
-  const codeTeilen = async () => {
-    if (!sync) return;
-    const link = location.origin + location.pathname + "#liste=" + sync.listeId;
-    const text = "Mach bei unserer Einkaufsliste mit!\nRezeptkiste öffnen → Einkauf → „Beitreten“ → Code: "
-      + sync.listeId + "\nOder direkt per Link: " + link;
-    try {
-      if (navigator.share) { await navigator.share({ title: "Gemeinsame Einkaufsliste", text }); return; }
-    } catch (e) { if (e && e.name === "AbortError") return; }
-    try { await navigator.clipboard.writeText(text); melde("Einladung in die Zwischenablage kopiert."); }
-    catch (e) { melde("Code der Liste: " + sync.listeId); }
-  };
+  useEffect(() => { if (startCode) beitreten(startCode); }, []);
 
   const geteilteListeLaden = async (file) => {
     if (!file) return;
@@ -1071,15 +1151,9 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, vorauswahl, teilenListe, me
       const roh = j && j.typ === "einkaufsliste" && Array.isArray(j.artikel)
         ? j.artikel : (Array.isArray(j) ? j : null);
       if (!roh) throw new Error("keine Einkaufsliste erkannt");
-      mutiere([{ typ: "setzen", artikel: roh.map(a => ({
-        key: a.key || "imp-" + uid(),
-        name: String(a.name || ""),
-        einheit: String(a.einheit || ""),
-        menge: a.menge === null || a.menge === undefined || a.menge === "" ? null : Number(a.menge),
-        checked: !!a.checked,
-        quellen: Array.isArray(a.quellen) ? a.quellen : [],
-      })).filter(a => a.name) }]);
+      const l = anlegen(neueEinkaufsliste(String((j && j.name) || "Geteilte Liste"), { artikel: artikelAusDatei(roh) }));
       melde("Geteilte Liste übernommen.");
+      oeffnen(l.id);
     } catch (e) {
       melde("Import fehlgeschlagen: " + (e.message || "ungültige Datei"));
     }
@@ -1091,79 +1165,70 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, vorauswahl, teilenListe, me
     return n;
   });
   const portionen = (r, delta) => setAuswahl(a => ({ ...a, [r.id]: Math.max(1, (a[r.id] || 1) + delta) }));
+  const anzahlRezepte = Object.keys(auswahl).length;
+  const zielListe = listen.find(l => l.id === ziel);
 
-  const erstellen = () => {
-    const liste = Object.entries(auswahl)
+  const ausRezepten = () => {
+    const gewaehlt = Object.entries(auswahl)
       .map(([id, port]) => ({ rezept: rezepte.find(r => r.id === id), portionen: port }))
       .filter(x => x.rezept);
-    mutiere([{ typ: "setzen", artikel: fasseZusammen(liste) }]);
+    const zutaten = fasseZusammen(gewaehlt);
+    if (zielListe) {
+      sync.mutiere(zielListe.id, zutatenHinzufuegenOps(zielListe.artikel, zutaten));
+      melde(zutaten.length + " Zutaten zu „" + zielListe.name + "“ hinzugefügt.");
+      oeffnen(zielListe.id);
+    } else {
+      const titel = gewaehlt.map(x => x.rezept.titel).filter(Boolean);
+      const name = titel.length > 2 ? titel.slice(0, 2).join(", ") + " …" : titel.join(", ");
+      const l = anlegen(neueEinkaufsliste(name || "Einkaufsliste", { artikel: zutaten }));
+      oeffnen(l.id);
+    }
   };
 
-  const abhaken = (a) => mutiere([{ typ: "haken", key: a.key, checked: !a.checked }]);
-  const eigenerArtikel = () => {
-    const n = neuArtikel.trim();
-    if (!n) return;
-    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: n, einheit: "", menge: null, checked: false, quellen: [] } }]);
-    setNeuArtikel("");
-  };
-
-  const sortiert = [...artikel].sort((a, b) => (a.checked === b.checked ? 0 : a.checked ? 1 : -1));
-  const offen = artikel.filter(a => !a.checked).length;
-  const ausstehend = sync ? (sync.ausstehend || []).length : 0;
-
-  // Im Laden zählt die Liste: ist sie gefüllt, steht sie oben
-  const listePanel = (
-    <div className="panel">
-      <div className="zeile" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
-        <h2>Deine Liste</h2>
-        <span className="klein" style={{ fontWeight: 600 }}>
-          {sync && <span style={{ marginRight: 10, color: verbunden ? "var(--gruen)" : "var(--rot)" }}>
-            <span className="punkt" style={{ background: verbunden ? "var(--gruen)" : "var(--rot)" }} />{verbunden ? "live" : "getrennt"}
-          </span>}
-          {artikel.length > 0 && <span className="ton">{offen ? offen + " offen" : "alles erledigt"}</span>}
-        </span>
-      </div>
-      {artikel.length > 0 && (
-        <div className="fortschritt" role="progressbar" aria-label="Erledigt" aria-valuemin={0}
-          aria-valuemax={artikel.length} aria-valuenow={artikel.length - offen}>
-          <i style={{ width: ((artikel.length - offen) / artikel.length * 100) + "%" }} />
-        </div>
-      )}
-      <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
-        onChange={e => { geteilteListeLaden(e.target.files[0]); e.target.value = ""; }} />
-      {!artikel.length ? (
-        <p className="klein ton">Noch leer. Wähle Rezepte aus und erstelle die Liste – gleiche Zutaten werden automatisch zusammengefasst.</p>
+  const listenRaster = (
+    <div className="listenraster">
+      {listen.map(l => {
+        const offen = l.artikel.filter(a => !a.checked).length;
+        const erledigt = l.artikel.length - offen;
+        return (
+          <button key={l.id} className="listenkachel" onClick={() => oeffnen(l.id)}>
+            <span className="zeile" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+              <span className="lname">{l.name}</span>
+              {syncStatus(l, sync.verbunden)}
+            </span>
+            <span className="klein ton">
+              {!l.artikel.length ? "leer" : offen ? offen + " offen · " + l.artikel.length + " Artikel" : "alles erledigt"}
+            </span>
+            {l.artikel.length > 0 && (
+              <span className="fortschritt"><i style={{ width: (erledigt / l.artikel.length * 100) + "%" }} /></span>
+            )}
+            {offen > 0 && (
+              <span className="lvorschau">{l.artikel.filter(a => !a.checked).slice(0, 4).map(a => a.name).join(" · ")}{offen > 4 ? " …" : ""}</span>
+            )}
+          </button>
+        );
+      })}
+      {neuName === null ? (
+        <button className="listenkachel neu" onClick={() => setNeuName("")}>
+          <Icon name="plus" /><span>Neue Liste</span>
+        </button>
       ) : (
-        <div style={{ marginTop: 4 }}>
-          {sortiert.map(a => (
-            <label key={a.key} className={"shopitem artikel" + (a.checked ? " done" : "")}>
-              <input type="checkbox" className="haken" checked={a.checked} onChange={() => abhaken(a)} />
-              <span className="menge">{[fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ")}</span>
-              <span className="name">
-                {a.name}
-                {a.quellen && a.quellen.length > 1 && <span className="quelle">aus {a.quellen.length} Rezepten</span>}
-              </span>
-            </label>
-          ))}
+        <div className="listenkachel neu offen">
+          <input autoFocus value={neuName} placeholder="Name, z. B. Wocheneinkauf" enterKeyHint="done"
+            onChange={e => setNeuName(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") neueListeAnlegen(); if (e.key === "Escape") setNeuName(null); }} />
+          <span className="zeile">
+            <button className="btn primaer" onClick={neueListeAnlegen} style={{ flex: 1 }}>Anlegen</button>
+            <button className="btn leise" onClick={() => setNeuName(null)}>Abbrechen</button>
+          </span>
         </div>
       )}
-      <div className="zeile" style={{ marginTop: 12 }}>
-        <input value={neuArtikel} placeholder="Artikel ergänzen …" enterKeyHint="done"
-          onChange={e => setNeuArtikel(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter") eigenerArtikel(); }} />
-        <button className="btn primaer" onClick={eigenerArtikel} disabled={!neuArtikel.trim()}
-          style={{ whiteSpace: "nowrap" }} aria-label="Artikel hinzufügen">+ Dazu</button>
-      </div>
-      <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-        {artikel.length > 0 && <button className="btn" onClick={teilenListe}>Teilen</button>}
-        <button className="btn leise" onClick={() => dateiRef.current && dateiRef.current.click()}>Geteilte Liste laden</button>
-        {artikel.length > 0 && <button className="btn gefahr" onClick={() => mutiere([{ typ: "leeren" }])}>Liste leeren</button>}
-      </div>
     </div>
   );
-  const auswahlPanel = (
+
+  const rezeptPanel = (
     <div className="panel">
-      <h3>{artikel.length ? "Neue Liste aus Rezepten" : "Rezepte auswählen"}</h3>
+      <h3>Zutaten aus Rezepten</h3>
       {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an – dann kannst du hier auswählen.</p>}
       {rezepte.map(r => (
         <div key={r.id} className="shopitem">
@@ -1178,61 +1243,279 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, vorauswahl, teilenListe, me
           )}
         </div>
       ))}
-      <button className="btn primaer" style={{ marginTop: 14 }}
-        disabled={!Object.keys(auswahl).length} onClick={erstellen}>
-        Einkaufsliste erstellen ({Object.keys(auswahl).length} {Object.keys(auswahl).length === 1 ? "Rezept" : "Rezepte"})
-      </button>
-      {artikel.length > 0 && <p className="klein ton" style={{ marginTop: 8 }}>Hinweis: „Erstellen“ ersetzt die aktuelle Liste oben{sync ? " – auch bei allen Verbundenen" : ""}.</p>}
+      {rezepte.length > 0 && <>
+        <label className="feld" htmlFor="ek-ziel">Wohin?</label>
+        <select id="ek-ziel" value={zielListe ? ziel : "neu"} onChange={e => setZiel(e.target.value)}>
+          <option value="neu">Neue Liste anlegen</option>
+          {listen.map(l => <option key={l.id} value={l.id}>Zu „{l.name}“ hinzufügen</option>)}
+        </select>
+        <button className="btn primaer" style={{ marginTop: 12 }} disabled={!anzahlRezepte} onClick={ausRezepten}>
+          {zielListe ? "Hinzufügen" : "Liste erstellen"} ({anzahlRezepte} {anzahlRezepte === 1 ? "Rezept" : "Rezepte"})
+        </button>
+        {zielListe && <p className="klein ton" style={{ marginTop: 8 }}>Gleiche Zutaten werden zusammengezählt, die Liste bleibt sonst wie sie ist.</p>}
+      </>}
     </div>
   );
 
   return (
     <div style={{ marginTop: 18 }}>
-      <h1>Einkaufsliste</h1>
-
-      {artikel.length ? <>{listePanel}{auswahlPanel}</> : <>{auswahlPanel}{listePanel}</>}
+      <h1>Einkaufslisten</h1>
+      {vorauswahl ? <>{rezeptPanel}{listenRaster}</> : <>{listenRaster}{rezeptPanel}</>}
 
       <div className="panel">
-        <h3>Gemeinsam einkaufen (live)</h3>
-        {!sync ? (
+        <h3>Gemeinsame Liste beitreten</h3>
+        <p className="klein ton" style={{ maxWidth: 620, margin: "6px 0 0" }}>
+          Hat dir jemand einen Code oder Einladungslink geschickt? Die gemeinsame Liste kommt als neue Liste dazu.
+          {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
+        </p>
+        <div className="zeile" style={{ marginTop: 12 }}>
+          <input value={beitrittCode} placeholder="Code oder Einladungslink"
+            onChange={e => setBeitrittCode(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") beitreten(beitrittCode); }} />
+          <button className="btn leise" disabled={!syncUrl || !beitrittCode.trim()}
+            onClick={() => beitreten(beitrittCode)} style={{ whiteSpace: "nowrap" }}>Beitreten</button>
+        </div>
+        <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
+          onChange={e => { geteilteListeLaden(e.target.files[0]); e.target.value = ""; }} />
+        <button className="btn leise" style={{ marginTop: 10 }} onClick={() => dateiRef.current && dateiRef.current.click()}>
+          Geteilte Liste aus Datei laden</button>
+      </div>
+    </div>
+  );
+}
+
+/* Eintrag bearbeiten: Name, Menge, Einheit und eine freie Notiz */
+function ArtikelSheet({ artikel, speichern, entfernen, schliessen }) {
+  const [f, setF] = useState({
+    name: artikel.name || "",
+    menge: artikel.menge !== null && artikel.menge !== undefined ? fmtMenge(artikel.menge) : "",
+    einheit: artikel.einheit || "",
+    notiz: artikel.notiz || "",
+  });
+  const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
+  const ok = () => {
+    if (!f.name.trim()) return;
+    speichern({ name: f.name.trim(), menge: parseNum(f.menge), einheit: f.einheit.trim(), notiz: f.notiz.trim() });
+  };
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") schliessen(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  return (
+    <div className="sheet-hg" onClick={schliessen}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Eintrag bearbeiten" onClick={e => e.stopPropagation()}>
+        <h2>Eintrag bearbeiten</h2>
+        <label className="feld" htmlFor="as-name">Name</label>
+        <input id="as-name" value={f.name} onChange={set("name")} onKeyDown={e => { if (e.key === "Enter") ok(); }} />
+        <div className="zeile" style={{ alignItems: "flex-start" }}>
+          <div style={{ flex: 1 }}>
+            <label className="feld" htmlFor="as-menge">Menge</label>
+            <input id="as-menge" value={f.menge} inputMode="decimal" placeholder="z. B. 500" onChange={set("menge")}
+              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <label className="feld" htmlFor="as-einheit">Einheit</label>
+            <input id="as-einheit" value={f.einheit} placeholder="g, ml, Stück …" list="as-einheiten" onChange={set("einheit")}
+              onKeyDown={e => { if (e.key === "Enter") ok(); }} />
+            <datalist id="as-einheiten">
+              {["g", "kg", "ml", "l", "Stück", "Packung", "Dose", "Bund", "Glas", "Flasche", "Becher"].map(x => <option key={x} value={x} />)}
+            </datalist>
+          </div>
+        </div>
+        <label className="feld" htmlFor="as-notiz">Notiz</label>
+        <textarea id="as-notiz" rows={2} value={f.notiz} placeholder="z. B. Bio, laktosefrei, die große Packung" onChange={set("notiz")} />
+        {artikel.quellen && artikel.quellen.length > 0 && (
+          <p className="klein ton" style={{ margin: "10px 0 0" }}>Aus: {artikel.quellen.join(", ")}</p>
+        )}
+        <div className="zeile" style={{ marginTop: 18, flexWrap: "wrap" }}>
+          <button className="btn primaer" onClick={ok} disabled={!f.name.trim()} style={{ flex: 1 }}>Speichern</button>
+          <button className="btn leise" onClick={schliessen}>Abbrechen</button>
+          <button className="btn gefahr" onClick={entfernen}>Entfernen</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ArtikelKachel({ a, abhaken, bearbeiten }) {
+  const menge = mengeText(a);
+  return (
+    <div className={"kachel" + (a.checked ? " done" : "")}>
+      <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked}
+        aria-label={(a.checked ? "Erledigt: " : "") + [menge, a.name].filter(Boolean).join(" ")}>
+        <span className="kreis" aria-hidden="true" />
+        <span className="kname">{a.name}</span>
+        {menge && <span className="kmenge">{menge}</span>}
+        {a.notiz && <span className="knotiz">{a.notiz}</span>}
+        {a.quellen && a.quellen.length > 1 && <span className="kquelle">aus {a.quellen.length} Rezepten</span>}
+      </button>
+      <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
+        <Icon name="stift" />
+      </button>
+    </div>
+  );
+}
+
+/* Eine Liste zum Einkaufen: nur die Einträge als Kacheln, alles andere unter „Liste verwalten“ */
+function EinkaufListeView({ liste, sync, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
+  const [eingabe, setEingabe] = useState("");
+  const [bearbeite, setBearbeite] = useState(null);
+  const [name, setName] = useState(null);
+  const [sicher, setSicher] = useState(null);
+  const mutiere = (ops) => sync.mutiere(liste.id, ops);
+  const artikel = liste.artikel;
+  const offen = artikel.filter(a => !a.checked);
+  const erledigt = artikel.filter(a => a.checked);
+  const s = liste.sync;
+  const verbunden = sync.verbunden[liste.id] !== false;
+  const ausstehend = s ? (s.ausstehend || []).length : 0;
+
+  const hinzufuegen = () => {
+    const p = parseArtikelEingabe(eingabe);
+    if (!p.name) return;
+    mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: p.einheit, menge: p.menge, notiz: "", checked: false, quellen: [] } }]);
+    setEingabe("");
+  };
+  const namenSpeichern = () => {
+    if (name !== null && name.trim()) umbenennen(name.trim());
+    setName(null);
+  };
+  const bestaetigt = (was, fn) => () => {
+    if (sicher === was) { setSicher(null); fn(); } else setSicher(was);
+  };
+
+  const starteGemeinsam = async () => {
+    if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
+    try {
+      const res = await erstelleListe(syncUrl, artikel);
+      setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({
+        ...l, artikel: res.artikel, sync: { listeId: res.id, version: res.version, ausstehend: [] },
+      })));
+      melde("Gemeinsame Liste gestartet – teile die Einladung.");
+    } catch (e) { melde("Sync-Server nicht erreichbar: " + (e.message || "unbekannter Fehler")); }
+  };
+  const verlassen = () => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, sync: null })));
+  const codeTeilen = async () => {
+    if (!s) return;
+    const link = location.origin + location.pathname + "#liste=" + s.listeId;
+    const text = "Mach bei unserer Einkaufsliste „" + liste.name + "“ mit!\nRezeptkiste öffnen → Einkauf → „Beitreten“ → Code: "
+      + s.listeId + "\nOder direkt per Link: " + link;
+    try {
+      if (navigator.share) { await navigator.share({ title: "Gemeinsame Einkaufsliste", text }); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(text); melde("Einladung in die Zwischenablage kopiert."); }
+    catch (e) { melde("Code der Liste: " + s.listeId); }
+  };
+
+  const kacheln = (liste) => (
+    <div className="kacheln">
+      {liste.map(a => (
+        <ArtikelKachel key={a.key} a={a}
+          abhaken={() => mutiere([{ typ: "haken", key: a.key, checked: !a.checked }])}
+          bearbeiten={() => setBearbeite(a.key)} />
+      ))}
+    </div>
+  );
+  const aktuellBearbeitet = bearbeite && artikel.find(a => a.key === bearbeite);
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button className="zurueck" onClick={zurueck}><Icon name="zurueck" />Alle Listen</button>
+      <div className="listenkopf">
+        {name === null ? (
+          <h1 onClick={() => setName(liste.name)} title="Umbenennen">{liste.name}</h1>
+        ) : (
+          <input className="namefeld" autoFocus value={name} aria-label="Name der Liste" enterKeyHint="done"
+            onChange={e => setName(e.target.value)} onBlur={namenSpeichern}
+            onKeyDown={e => { if (e.key === "Enter") namenSpeichern(); if (e.key === "Escape") setName(null); }} />
+        )}
+        <span className="klein" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+          {syncStatus(liste, sync.verbunden)}
+          {artikel.length > 0 && <span className="ton">{offen.length ? offen.length + " offen" : "alles erledigt"}</span>}
+        </span>
+      </div>
+      {artikel.length > 0 && (
+        <div className="fortschritt" role="progressbar" aria-label="Erledigt" aria-valuemin={0}
+          aria-valuemax={artikel.length} aria-valuenow={erledigt.length}>
+          <i style={{ width: (erledigt.length / artikel.length * 100) + "%" }} />
+        </div>
+      )}
+
+      <div className="zeile" style={{ marginTop: 12 }}>
+        <input value={eingabe} placeholder="Artikel, z. B. 500 g Mehl" enterKeyHint="done" aria-label="Artikel hinzufügen"
+          onChange={e => setEingabe(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") hinzufuegen(); }} />
+        <button className="btn primaer" onClick={hinzufuegen} disabled={!eingabe.trim()}
+          style={{ whiteSpace: "nowrap" }} aria-label="Artikel hinzufügen">+ Dazu</button>
+      </div>
+
+      {!artikel.length && (
+        <div className="leer" style={{ padding: "36px 16px" }}>
+          <p>Die Liste ist noch leer.</p>
+          <p className="klein">Tipp oben ein, was du brauchst – „500 g Mehl“ wird zu Menge, Einheit und Name.</p>
+        </div>
+      )}
+      {offen.length > 0 && kacheln(offen)}
+      {erledigt.length > 0 && <>
+        <div className="abschnitt">
+          <h3>Erledigt ({erledigt.length})</h3>
+          <button className="btn leise klein" onClick={() => mutiere(erledigt.map(a => ({ typ: "entfernen", key: a.key })))}>
+            Erledigte entfernen</button>
+        </div>
+        {kacheln(erledigt)}
+      </>}
+
+      <details className="panel verwalten">
+        <summary>Liste verwalten{s ? " · gemeinsam" : ""}</summary>
+        <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
+          {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
+          <button className="btn leise" onClick={() => setName(liste.name)}>Umbenennen</button>
+        </div>
+        <h3 style={{ marginTop: 18 }}>Gemeinsam einkaufen (live)</h3>
+        {!s ? (
           <>
             <p className="klein ton" style={{ maxWidth: 620 }}>
-              Verbinde die Liste mit eurem Sync-Server: Alle Verbundenen sehen dieselbe Liste,
-              können abhaken und ergänzen – auch während jemand gerade im Laden steht.
-              {!syncUrl && " Dafür zuerst unter ⚙ Einstellungen die Sync-Server-URL eintragen (der Server liegt im App-Paket unter server/)."}
+              Alle Verbundenen sehen diese Liste, können abhaken, ergänzen und bearbeiten – auch während jemand im Laden steht.
+              {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
             </p>
-            <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-              <button className="btn primaer" disabled={!syncUrl} onClick={starteGemeinsam}>Gemeinsame Liste starten</button>
-              <span className="zeile">
-                <input value={beitrittCode} placeholder="Code oder Einladungslink" style={{ maxWidth: 220 }}
-                  onChange={e => setBeitrittCode(e.target.value)}
-                  onKeyDown={e => { if (e.key === "Enter") beitreten(beitrittCode); }} />
-                <button className="btn leise" disabled={!syncUrl || !beitrittCode.trim()}
-                  onClick={() => beitreten(beitrittCode)} style={{ whiteSpace: "nowrap" }}>Beitreten</button>
-              </span>
-            </div>
-            <p className="klein ton" style={{ marginTop: 8 }}>Beim Beitreten wird deine aktuelle Liste durch die gemeinsame ersetzt.</p>
+            <button className="btn primaer" disabled={!syncUrl} onClick={starteGemeinsam}>Gemeinsame Liste starten</button>
           </>
         ) : (
           <>
             <p className="klein" style={{ margin: "6px 0 0" }}>
               <span className="punkt" style={{ background: verbunden ? "var(--gruen)" : "var(--rot)" }} />
               {verbunden ? "Verbunden" : "Getrennt – Änderungen werden nachgereicht"}
-              {" · Code: "}<b>{sync.listeId}</b>
+              {" · Code: "}<b>{s.listeId}</b>
               {ausstehend > 0 && <> {" · "}{ausstehend} Änderung{ausstehend === 1 ? "" : "en"} ausstehend</>}
             </p>
             <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
               <button className="btn" onClick={codeTeilen}>Einladung teilen</button>
-              <button className="btn leise" onClick={abgleichen}>Jetzt aktualisieren</button>
+              <button className="btn leise" onClick={() => sync.abgleichen(liste.id)}>Jetzt aktualisieren</button>
               <button className="btn gefahr" onClick={verlassen}>Verlassen</button>
             </div>
             <p className="klein ton" style={{ marginTop: 8 }}>
-              Aktualisiert sich alle paar Sekunden automatisch. Offline gemachte Änderungen werden gesendet, sobald du wieder online bist.
               Der Code ist der Zugriffsschlüssel – nur mit Leuten teilen, die mitlesen dürfen.
             </p>
           </>
         )}
-      </div>
+        <div className="zeile" style={{ marginTop: 18, flexWrap: "wrap" }}>
+          {artikel.length > 0 && (
+            <button className="btn gefahr" onClick={bestaetigt("leeren", () => mutiere([{ typ: "leeren" }]))}>
+              {sicher === "leeren" ? "Wirklich leeren?" : "Liste leeren"}</button>
+          )}
+          <button className="btn gefahr" onClick={bestaetigt("loeschen", loeschen)}>
+            {sicher === "loeschen" ? "Wirklich löschen?" : "Liste löschen"}</button>
+        </div>
+        {s && <p className="klein ton" style={{ marginTop: 8 }}>Löschen entfernt die Liste nur auf diesem Gerät, die anderen behalten sie.</p>}
+      </details>
+
+      {aktuellBearbeitet && (
+        <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet}
+          schliessen={() => setBearbeite(null)}
+          speichern={(felder) => { mutiere([{ typ: "aendern", key: aktuellBearbeitet.key, felder }]); setBearbeite(null); }}
+          entfernen={() => { mutiere([{ typ: "entfernen", key: aktuellBearbeitet.key }]); setBearbeite(null); }} />
+      )}
     </div>
   );
 }
@@ -1381,7 +1664,7 @@ export default function App() {
   const [geladen, setGeladen] = useState(false);
   const [rezepte, setRezepte] = useState([]);
   const [kategorien, setKategorien] = useState([]);
-  const [einkauf, setEinkaufState] = useState({ artikel: [] });
+  const [einkauf, setEinkaufState] = useState({ listen: [] });
   const [view, setView] = useState({ name: "liste" });
   const [busy, setBusy] = useState(null);
   const [toast, setToast] = useState(null);
@@ -1395,7 +1678,7 @@ export default function App() {
       const d = await ladeAlles();
       setRezepte(Array.isArray(d.rezepte) ? d.rezepte : []);
       setKategorien(Array.isArray(d.kategorien) ? d.kategorien : []);
-      setEinkaufState(d.einkauf && Array.isArray(d.einkauf.artikel) ? d.einkauf : { artikel: [] });
+      setEinkaufState(d.einkauf && Array.isArray(d.einkauf.listen) ? d.einkauf : { listen: [] });
       setGeladen(true);
     })();
   }, []);
@@ -1511,12 +1794,12 @@ export default function App() {
     if (m) zeigeToast(m);
   };
 
-  const teilenListe = async () => {
+  const teilenListe = async (liste) => {
     const m = await teileInhalt({
-      titel: "Einkaufsliste",
-      text: listeAlsText(einkauf.artikel || []),
-      dateiName: "einkaufsliste.json",
-      daten: { app: "rezeptkiste", typ: "einkaufsliste", version: SCHEMA_VERSION, artikel: einkauf.artikel || [] },
+      titel: liste.name,
+      text: listeAlsText(liste.name, liste.artikel),
+      dateiName: (liste.name.replace(/[^\wäöüÄÖÜß-]+/g, "-").toLowerCase() || "einkaufsliste") + ".einkaufsliste.json",
+      daten: { app: "rezeptkiste", typ: "einkaufsliste", version: SCHEMA_VERSION, name: liste.name, artikel: liste.artikel },
     });
     if (m) zeigeToast(m);
   };
@@ -1554,8 +1837,11 @@ export default function App() {
   };
 
   const aktuelles = view.id ? rezepte.find(r => r.id === view.id) : null;
+  const imEinkauf = view.name === "einkauf" || view.name === "einkaufListe";
+  const einkaufSync = useEinkaufSync(einkauf, setEinkauf, syncUrl, imEinkauf);
+  const offeneListe = view.name === "einkaufListe" ? (einkauf.listen || []).find(l => l.id === view.listeId) : null;
 
-  const offenAnzahl = (einkauf.artikel || []).filter(a => !a.checked).length;
+  const offenAnzahl = offeneArtikel(einkauf);
   const navKnopf = (name, aktiv, label, icon, extra = {}) => (
     <button key={name} className={"navbtn" + (aktiv ? " on" : "") + (extra.cls ? " " + extra.cls : "")}
       aria-current={aktiv ? "page" : undefined} aria-label={extra.aria} title={extra.aria}
@@ -1568,7 +1854,7 @@ export default function App() {
   const nav = () => (
     <nav className="tabs" aria-label="Hauptnavigation">
       {navKnopf("liste", view.name === "liste" || view.name === "detail", "Rezepte", "buch")}
-      {navKnopf("einkauf", view.name === "einkauf", "Einkauf", "korb", { zahl: offenAnzahl })}
+      {navKnopf("einkauf", imEinkauf, "Einkauf", "korb", { zahl: offenAnzahl })}
       {navKnopf("neu", view.name === "neu", <><span className="kurz">Neu</span><span className="lang">Rezept</span></>, "plus", { cls: "cta", aria: "Neues Rezept" })}
       {navKnopf("import", view.name === "import" || view.name === "importVorschau", "Import", "import")}
       {navKnopf("einstellungen", view.name === "einstellungen", <span className="kurz">Mehr</span>, "zahnrad", { cls: "nurIcon", aria: "Einstellungen" })}
@@ -1628,9 +1914,20 @@ export default function App() {
             teilen={() => teilenRezept(aktuelles)} />
         ) : view.name === "einkauf" ? (
           <EinkaufView key={view.vorauswahl || view.beitretenCode || "einkauf"} rezepte={rezepte}
-            einkauf={einkauf} setEinkauf={setEinkauf} vorauswahl={view.vorauswahl}
-            teilenListe={teilenListe} melde={zeigeToast}
-            syncUrl={syncUrl} startCode={view.beitretenCode} />
+            einkauf={einkauf} setEinkauf={setEinkauf} sync={einkaufSync} vorauswahl={view.vorauswahl}
+            oeffnen={(listeId) => { setView({ name: "einkaufListe", listeId }); window.scrollTo(0, 0); }}
+            melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} />
+        ) : view.name === "einkaufListe" && offeneListe ? (
+          <EinkaufListeView key={offeneListe.id} liste={offeneListe} sync={einkaufSync}
+            zurueck={() => setView({ name: "einkauf" })}
+            umbenennen={(name) => setEinkauf(prev => listeAktualisieren(prev, offeneListe.id, l => ({ ...l, name })))}
+            loeschen={() => {
+              setEinkauf(prev => ({ ...prev, listen: prev.listen.filter(l => l.id !== offeneListe.id) }));
+              setView({ name: "einkauf" });
+              zeigeToast("Liste „" + offeneListe.name + "“ gelöscht.");
+            }}
+            teilen={() => teilenListe(offeneListe)} setEinkauf={setEinkauf}
+            melde={zeigeToast} syncUrl={syncUrl} />
         ) : view.name === "import" ? (
           <ImportView
             fertig={(rezept) => setView({ name: "importVorschau", rezept })}

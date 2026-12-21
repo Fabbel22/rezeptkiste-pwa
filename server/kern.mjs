@@ -37,10 +37,14 @@ export function bereinigeArtikel(liste) {
     name: String((a && a.name) || "").slice(0, 200),
     einheit: String((a && a.einheit) || "").slice(0, 40),
     menge: a && typeof a.menge === "number" && isFinite(a.menge) ? a.menge : null,
+    notiz: String((a && a.notiz) || "").slice(0, 300),
     checked: !!(a && a.checked),
     quellen: Array.isArray(a && a.quellen) ? a.quellen.slice(0, 20).map((q) => String(q).slice(0, 120)) : [],
   })).filter((a) => a.name);
 }
+
+/** Felder, die eine "aendern"-Operation setzen darf (Key und Haken bleiben). */
+const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "quellen"];
 
 export function opsAnwenden(artikel, ops) {
   let neu = [...artikel];
@@ -50,7 +54,15 @@ export function opsAnwenden(artikel, ops) {
     else if (op.typ === "leeren") neu = [];
     else if (op.typ === "ergaenzen") {
       const [a] = bereinigeArtikel([op.artikel]);
-      if (a) neu = [...neu.filter((x) => x.key !== a.key), a];
+      if (a) neu = neu.some((x) => x.key === a.key) ? neu.map((x) => (x.key === a.key ? a : x)) : [...neu, a];
+    } else if (op.typ === "aendern" && op.felder && typeof op.felder === "object") {
+      neu = neu.map((x) => {
+        if (x.key !== String(op.key)) return x;
+        const geaendert = { ...x };
+        for (const f of AENDERBARE_FELDER) if (f in op.felder) geaendert[f] = op.felder[f];
+        const [a] = bereinigeArtikel([{ ...geaendert, key: x.key, checked: x.checked }]);
+        return a || x;
+      });
     } else if (op.typ === "haken") {
       neu = neu.map((x) => (x.key === String(op.key) ? { ...x, checked: !!op.checked } : x));
     } else if (op.typ === "entfernen") {
