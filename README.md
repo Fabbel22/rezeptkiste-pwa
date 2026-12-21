@@ -18,7 +18,7 @@ Android und iOS und funktioniert offline.
 
 Der Service Worker braucht **HTTPS** (oder `localhost`). Am einfachsten:
 
-- **GitHub Pages / Netlify / Cloudflare Pages**: alle Dateien (außer `src/`) in ein Repo bzw. per Drag&Drop hochladen – fertig.
+- **GitHub Pages / Netlify / Cloudflare Pages**: alle Dateien (außer `src/`) in ein Repo bzw. per Drag&Drop hochladen – fertig. Für GitHub Pages übernimmt das die GitHub Action (siehe „Bauen & Veröffentlichen").
 - **Lokal testen**: `npx serve .` im Ordner, dann `http://localhost:3000` öffnen.
 
 ## Auf dem Handy installieren
@@ -114,11 +114,22 @@ Aktivität werden nach 90 Tagen serverseitig gelöscht.
 
 Die Daten liegen lokal im Browser-Speicher des Geräts (kein Sync zwischen Geräten).
 
-## Selbst bauen (optional)
+## Bauen & Veröffentlichen
+
+Der Quellcode liegt in `src/` (`app.jsx`, `main.jsx` und die HTML-Vorlage `index.html`).
+Das Build-Skript bündelt ihn mit esbuild und bettet das Ergebnis in `index.html` ein:
 
 ```bash
-npm install react react-dom esbuild
-npx esbuild src/main.jsx --bundle --minify --jsx=automatic \
-  --define:process.env.NODE_ENV='"production"' --outfile=app.js
-# app.js anschließend in index.html einbetten (oder als <script src="app.js"> einbinden)
+npm install
+npm run build            # schreibt index.html
+npm run build -- --dist  # zusätzlich dist/ mit allen Dateien fürs Hosting
 ```
+
+`index.html` bleibt eingecheckt, damit die App auch ohne Build direkt aus dem Repo läuft.
+Nach Änderungen in `src/` also `npm run build` ausführen und `index.html` mit committen –
+die GitHub Action prüft das und schlägt sonst fehl.
+
+**Automatisches Deployment:** Die Action `.github/workflows/pages.yml` baut bei jedem Push auf
+`master` und veröffentlicht `dist/` auf GitHub Pages. Einmalig nötig: im Repo unter
+*Settings → Pages → Build and deployment* als *Source* „GitHub Actions" wählen.
+Bei Pull Requests wird nur gebaut und geprüft, nicht veröffentlicht.
