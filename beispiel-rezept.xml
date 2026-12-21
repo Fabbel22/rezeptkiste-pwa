@@ -23,4 +23,26 @@
     <schritt nr="5" titel="Gnocchi unterheben">Gnocchi in die Cheddar-Sauce geben und vorsichtig schwenken, bis alles überzogen ist. Sofort servieren.</schritt>
   </zubereitung>
   <notizen>Für mehr Protein: 300g Hähnchenstreifen oder gewürfelten Kochschinken mitbraten, oder 150g TK-Erbsen/Brokkoli unterrühren. Der Senf hebt den Käsegeschmack, ohne dass man ihn herausschmeckt. Wer mag, streut zum Schluss noch etwas Cheddar drüber und gratiniert alles 3 Min unter dem Grill.</notizen>
+  <schlagwoerter>
+    <kategorien>
+      <schlagwort>vegetarisch</schlagwort>
+      <schlagwort>schnell</schlagwort>
+      <schlagwort>Hauptgericht</schlagwort>
+    </kategorien>
+    <hauptzutaten>
+      <schlagwort>Gnocchi</schlagwort>
+      <schlagwort>Cheddar</schlagwort>
+      <schlagwort>Milch</schlagwort>
+    </hauptzutaten>
+  </schlagwoerter>
+  <naehrwerte hinweis="Grob geschätzt, ohne Toppings">
+    <naehrwert bezeichnung="Energie" pro_portion="780" einheit="kcal"/>
+    <naehrwert bezeichnung="Fett" pro_portion="34" einheit="g"/>
+    <naehrwert bezeichnung="davon gesättigte Fettsäuren" pro_portion="20" einheit="g"/>
+    <naehrwert bezeichnung="Kohlenhydrate" pro_portion="88" einheit="g"/>
+    <naehrwert bezeichnung="davon Zucker" pro_portion="8" einheit="g"/>
+    <naehrwert bezeichnung="Eiweiß" pro_portion="28" einheit="g"/>
+    <naehrwert bezeichnung="Ballaststoffe" pro_portion="4" einheit="g"/>
+    <naehrwert bezeichnung="Salz" pro_portion="2,6" einheit="g"/>
+  </naehrwerte>
 </rezept>

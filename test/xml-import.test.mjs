@@ -106,3 +106,42 @@ test("Leere Zutaten werden verworfen, fehlende Portionen werden 4", () => {
   assert.deepEqual(r.zutaten.map((z) => z.name), ["Mehl"]);
   assert.equal(r.portionen, 4);
 });
+
+test("Beispieldatei: Schlagwörter und Nährwerte werden übernommen", async () => {
+  const xml = await readFile(new URL("../beispiel-rezept.xml", import.meta.url), "utf8");
+  const r = lies(xml);
+  assert.deepEqual(r.kategorieTags, ["vegetarisch", "schnell", "Hauptgericht"]);
+  assert.deepEqual(r.zutatenTags, ["Gnocchi", "Cheddar", "Milch"]);
+  assert.equal(r.naehrwerte.quelle, "import");
+  assert.equal(r.naehrwerte.hinweis, "Grob geschätzt, ohne Toppings");
+  assert.deepEqual(r.naehrwerte.proPortion, {
+    kcal: 780, fett: 34, gesaettigt: 20, kohlenhydrate: 88, zucker: 8, eiweiss: 28, ballaststoffe: 4, salz: 2.6,
+  });
+});
+
+test("Ohne Schlagwörter und Nährwerte bleiben die Felder leer", () => {
+  const r = lies("<rezept><titel>Suppe</titel></rezept>");
+  assert.deepEqual(r.kategorieTags, []);
+  assert.deepEqual(r.zutatenTags, []);
+  assert.equal(r.naehrwerte, null);
+});
+
+test("Englisches Schema für Schlagwörter und Nährwerte", () => {
+  const r = lies(`<recipe><title>Pancakes</title>
+    <categories><category>Breakfast</category><category>sweet</category></categories>
+    <keywords><keyword>quick</keyword><keyword>sweet</keyword></keywords>
+    <nutrition>
+      <nutrient name="Energy (kcal)" value="350"/>
+      <nutrient name="Energy (kJ)" value="1465"/>
+      <nutrient><name>Protein</name><value>12.5</value></nutrient>
+      <nutrient name="Saturated fat">4</nutrient>
+      <nutrient name="Vitamin C" value="3"/>
+    </nutrition></recipe>`);
+  assert.deepEqual(r.kategorieTags, ["Breakfast", "sweet", "quick"]);
+  assert.deepEqual(r.naehrwerte.proPortion, { kcal: 350, eiweiss: 12.5, gesaettigt: 4 });
+});
+
+test("Nährwerte ohne erkennbare Bezeichnung ergeben keine Tabelle", () => {
+  const r = lies(`<rezept><titel>X</titel><naehrwerte><naehrwert bezeichnung="Vitamin C" pro_portion="3"/></naehrwerte></rezept>`);
+  assert.equal(r.naehrwerte, null);
+});
