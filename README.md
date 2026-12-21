@@ -32,10 +32,15 @@ Danach startet die App wie eine native App im Vollbild – auch offline.
 
 ## API-Key für KI-Funktionen
 
-Automatische Schlagwörter, Nährwertberechnung und PDF-Import nutzen die
-Anthropic-API. Dafür in der App unter **⚙ Einstellungen** einen API-Key von
-https://console.anthropic.com eintragen. Der Key wird nur lokal auf dem Gerät
-gespeichert (localStorage) und ausschließlich an die Anthropic-API gesendet.
+Automatische Schlagwörter, Nährwertberechnung und PDF-Import nutzen ein
+KI-Modell. Wählbar sind zwei Anbieter:
+
+- **Anthropic (Claude)** – API-Key von https://console.anthropic.com
+- **OpenAI (ChatGPT)** – API-Key von https://platform.openai.com
+
+In der App unter **⚙ Einstellungen → KI-Anbieter & API-Key** den Anbieter wählen
+und den passenden Key eintragen. Die Keys werden nur lokal auf dem Gerät
+gespeichert (localStorage) und ausschließlich an den gewählten Anbieter gesendet.
 
 ### Unterstütztes XML-Schema (Import ohne API)
 
