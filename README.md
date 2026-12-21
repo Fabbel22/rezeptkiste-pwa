@@ -134,6 +134,67 @@ Lokal ausprobieren mit `npx wrangler dev`; die Sync-Tests laufen mit
 `SYNC_TEST_URL=http://localhost:8787 npm test` auch gegen diesen (oder den echten) Worker.
 Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
 
+### Konten (Entwurf)
+
+Erster Entwurf für Nutzerkonten im selben Worker (`worker/konto.mjs`, Daten in einer
+D1-Datenbank). Die App nutzt das noch nicht. Konten gibt es nur per Einladung; angemeldet wird
+per Passkey oder per einmaligem Wiederherstellungscode, danach gilt ein Sitzungs-Token
+(`Authorization: Bearer …`, 90 Tage, verlängert sich bei Nutzung). Tokens und Codes stehen
+nur als SHA-256-Hash in der Datenbank. Ohne Datenbank antwortet `/api/konto…` mit 503
+„Konten nicht eingerichtet“; der Listen-Sync ist davon nicht betroffen.
+
+Einrichten (einmalig, im Ordner `worker/`):
+
+1. Datenbank in der EU anlegen:
+   ```bash
+   npx wrangler d1 create rezeptkiste-konten --jurisdiction eu
+   ```
+2. In `wrangler.jsonc` den auskommentierten Block `d1_databases` einkommentieren, die
+   ausgegebene `database_id` eintragen und hinter der `observability`-Zeile ein Komma ergänzen.
+3. Tabellen anlegen:
+   ```bash
+   npx wrangler d1 migrations apply rezeptkiste-konten --remote
+   ```
+4. Admin-Token als Secret setzen (langer Zufallswert, z. B. aus einem Passwortmanager):
+   ```bash
+   npx wrangler secret put ADMIN_TOKEN
+   ```
+5. `npx wrangler deploy` (oder auf master pushen, falls der Cloudflare-Deploy verbunden ist).
+6. Erste Einladung (für ein Admin-Konto) erzeugen:
+   ```bash
+   curl -X POST https://rezeptkiste-pwa.<name>.workers.dev/api/konto/einladungen \
+     -H "Authorization: Bearer <ADMIN_TOKEN>" -H "Content-Type: application/json" \
+     -d '{"rolle":"admin"}'
+   ```
+   Die Antwort enthält `einladung` (einmalig, 7 Tage gültig). Damit registrieren:
+   ```bash
+   curl -X POST https://rezeptkiste-pwa.<name>.workers.dev/api/konto/registrieren \
+     -H "Content-Type: application/json" -d '{"einladung":"…","anzeigename":"Fabian"}'
+   ```
+   Die Antwort enthält das Sitzungs-Token und 10 Wiederherstellungscodes – sicher aufheben.
+
+Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (Standard
+`https://fabbel22.github.io`, mehrere durch Komma getrennt) unter `vars` setzen. CORS für
+`/api/konto` erlaubt nur `APP_ORIGIN` und `http://localhost:*`.
+
+| Endpunkt | Zweck |
+|---|---|
+| `POST /api/konto/einladungen` `{rolle?}` | Einladung erzeugen (angemeldeter Admin oder `ADMIN_TOKEN`) |
+| `POST /api/konto/registrieren` `{einladung, anzeigename, geraet?}` | Konto anlegen → Sitzung + 10 Codes |
+| `POST /api/konto/anmelden/code` `{code, geraet?}` | Anmelden mit Wiederherstellungscode (je Code einmal) |
+| `POST /api/konto/anmelden/passkey/optionen` | WebAuthn-Optionen zum Anmelden → `{challengeId, optionen}` |
+| `POST /api/konto/anmelden/passkey` `{challengeId, antwort, geraet?}` | Anmelden mit Passkey |
+| `GET /api/konto` | eigene Daten, Passkeys, Sitzungen, Anzahl übriger Codes |
+| `POST /api/konto/passkeys/optionen` | WebAuthn-Optionen zum Hinzufügen eines Passkeys |
+| `POST /api/konto/passkeys/registrieren` `{challengeId, antwort, name?}` | Passkey speichern |
+| `DELETE /api/konto/passkeys/:id` | eigenen Passkey entfernen |
+| `POST /api/konto/abmelden` | aktuelle Sitzung beenden |
+| `DELETE /api/konto/sitzungen/:id` | eine eigene Sitzung (anderes Gerät) beenden |
+| `DELETE /api/konto` | Konto löschen (Passkeys, Codes, Sitzungen werden entfernt) |
+
+Challenges gelten 5 Minuten und nur einmal. Nach 10 Fehlversuchen (Code, Passkey, Einladung,
+Admin-Token) innerhalb von 15 Minuten antwortet der Worker für diese IP mit 429.
+
 ## Daten, Updates & Gerätewechsel
 
 - Alle Daten liegen lokal im Gerätespeicher (localStorage) und **überleben App-Updates** –

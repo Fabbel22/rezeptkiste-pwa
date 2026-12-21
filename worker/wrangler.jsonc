@@ -9,4 +9,23 @@
   // SQLite-basierte Durable Objects gibt es auch im kostenlosen Plan
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Liste"] }],
   "observability": { "enabled": true }
+
+  // Nutzerkonten (Entwurf, siehe README „Konten (Entwurf)“). Solange dieser Block auskommentiert
+  // ist, antworten alle /api/konto-Endpunkte mit 503 „Konten nicht eingerichtet“; der Listen-Sync
+  // läuft davon unabhängig weiter. Zum Einschalten:
+  //   1. cd worker && npx wrangler d1 create rezeptkiste-konten --jurisdiction eu
+  //   2. die ausgegebene database_id unten eintragen und die Kommentarzeichen entfernen
+  //      (auch das Komma am Ende der "observability"-Zeile oben ergänzen)
+  //   3. npx wrangler d1 migrations apply rezeptkiste-konten --remote
+  //   4. npx wrangler secret put ADMIN_TOKEN
+  // "d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "rezeptkiste-konten",
+  //     "database_id": "HIER-DIE-DATABASE-ID-EINTRAGEN",
+  //     "migrations_dir": "migrations"
+  //   }
+  // ],
+  // Optional, Standard ist die GitHub-Pages-Adresse der App:
+  // "vars": { "RP_ID": "fabbel22.github.io", "APP_ORIGIN": "https://fabbel22.github.io" }
 }
