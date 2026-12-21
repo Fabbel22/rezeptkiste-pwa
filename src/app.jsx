@@ -4,7 +4,7 @@ import {
   normalisiereImport, parseXmlLokal, fasseZusammen, opsAnwenden, abgleichUebernehmen,
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
-  nachKategorien, kategorieAusOpenFoodFacts,
+  nachKategorien, kategorieAusOpenFoodFacts, emojiVon,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -198,6 +198,9 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   background:#fff center/16px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
 .kachel.done .kreis{background-color:var(--gruen);border-color:var(--gruen);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");}
+.kkopf{display:flex;align-items:center;gap:8px;}
+.kicon{font-size:24px;line-height:1;margin-bottom:4px;}
+.kachel.done .kicon{opacity:.45;filter:grayscale(1);}
 .kname{font-size:16.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;hyphens:auto;}
 .kmenge{font-weight:700;color:var(--gruen2);font-variant-numeric:tabular-nums;font-size:15px;}
 .knotiz{font-size:13px;color:var(--ton);line-height:1.35;overflow-wrap:anywhere;}
@@ -1391,13 +1394,13 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
   );
 }
 
-function ArtikelKachel({ a, abhaken, bearbeiten }) {
+function ArtikelKachel({ a, nachschlagen, abhaken, bearbeiten }) {
   const menge = mengeText(a);
   return (
     <div className={"kachel" + (a.checked ? " done" : "")}>
       <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked}
         aria-label={(a.checked ? "Erledigt: " : "") + [menge, a.name].filter(Boolean).join(" ")}>
-        <span className="kreis" aria-hidden="true" />
+        <span className="kkopf" aria-hidden="true"><span className="kreis" /><span className="kicon">{emojiVon(a, nachschlagen)}</span></span>
         <span className="kname">{a.name}</span>
         {menge && <span className="kmenge">{menge}</span>}
         {a.notiz && <span className="knotiz">{a.notiz}</span>}
@@ -1464,7 +1467,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const kacheln = (liste) => (
     <div className="kacheln">
       {liste.map(a => (
-        <ArtikelKachel key={a.key} a={a}
+        <ArtikelKachel key={a.key} a={a} nachschlagen={nachschlagen}
           abhaken={() => mutiere([{ typ: "haken", key: a.key, checked: !a.checked }])}
           bearbeiten={() => setBearbeite(a.key)} />
       ))}
