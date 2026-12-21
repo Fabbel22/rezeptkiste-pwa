@@ -3,7 +3,8 @@ import {
   uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
   normalisiereImport, parseXmlLokal, fasseZusammen, opsAnwenden, abgleichUebernehmen,
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
-  parseArtikelEingabe, zutatenHinzufuegenOps,
+  parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
+  nachKategorien, kategorieAusOpenFoodFacts,
 } from "./logik.mjs";
 
 /* ============================================================
@@ -189,11 +190,11 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px;}
 @media (max-width:400px){ .kacheln{grid-template-columns:1fr 1fr;gap:8px;} }
 .kachel{position:relative;display:flex;background:var(--karte);border:1px solid var(--linie);border-radius:14px;
-  box-shadow:0 1px 2px rgba(35,40,32,.05);min-height:104px;}
-.kachel-haupt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px;
+  box-shadow:0 1px 2px rgba(35,40,32,.05);min-height:88px;}
+.kachel-haupt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;
   border:none;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:14px;user-select:none;}
 .kachel-haupt:active{background:#F3F5EE;}
-.kreis{width:26px;height:26px;flex:none;border:2px solid #B9C2AC;border-radius:50%;margin-bottom:6px;
+.kreis{width:26px;height:26px;flex:none;border:2px solid #B9C2AC;border-radius:50%;margin-bottom:4px;
   background:#fff center/16px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
 .kachel.done .kreis{background-color:var(--gruen);border-color:var(--gruen);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");}
@@ -208,6 +209,9 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .kachel.done{background:#F1F3EC;box-shadow:none;}
 .kachel.done .kname,.kachel.done .kmenge{color:#9AA290;text-decoration:line-through;text-decoration-thickness:1.5px;}
 .kachel.done .knotiz,.kachel.done .kquelle{color:#A9B09F;}
+.katkopf{display:flex;align-items:baseline;gap:8px;margin-top:20px;padding-bottom:2px;border-bottom:1px solid var(--linie);}
+.katkopf h3{font-size:16px;color:var(--gruen2);}
+.kacheln{margin-top:10px;}
 .abschnitt{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:22px;}
 .abschnitt .btn{min-height:36px;padding:0 12px;}
 .verwalten{margin-top:26px;}
@@ -1080,6 +1084,48 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv) {
   return { verbunden, abgleichen, mutiere };
 }
 
+/* Kategorien für Einträge, die die eigene Wortliste nicht kennt, bei Open Food Facts
+   nachschlagen (freie Produktdatenbank, gut für Markenprodukte). Ergebnisse – auch
+   „nichts gefunden“ – merkt sich das Gerät, jeder Name wird nur einmal gefragt.
+   Höchstens eine Anfrage alle 7 Sekunden (Open Food Facts erlaubt 10 Suchen pro Minute). */
+const OFF_CACHE = P + "off-kategorien";
+function ladeOffCache() { try { return JSON.parse(localStorage.getItem(OFF_CACHE)) || {}; } catch (e) { return {}; } }
+const offSchluessel = (name) => String(name || "").trim().toLowerCase();
+
+function useOffKategorien(einkauf, aktiv, online) {
+  const [cache, setCache] = useState(ladeOffCache);
+  const laeuft = useRef(false);
+  const [tick, setTick] = useState(0);
+  const fehlend = [];
+  for (const l of einkauf.listen || []) for (const a of l.artikel) {
+    const k = offSchluessel(a.name);
+    if (!a.checked && k && !istKategorie(a.kategorie) && !(k in cache) && !kategorieRaten(a.name) && !fehlend.includes(k)) fehlend.push(k);
+  }
+  const naechster = fehlend[0] || null;
+  useEffect(() => {
+    if (!aktiv || !online || !naechster || laeuft.current) return;
+    laeuft.current = true;
+    let warten = 7000;
+    (async () => {
+      let kat = null, ok = false;
+      try {
+        const res = await fetch("https://search.openfoodfacts.org/search?q=" + encodeURIComponent(naechster)
+          + "&page_size=10&langs=de&fields=categories");
+        if (res.ok) { kat = kategorieAusOpenFoodFacts(await res.json()); ok = true; }
+        else if (res.status === 429) warten = 60000;
+      } catch (e) { warten = 30000; }
+      if (ok) setCache(c => {
+        const neu = { ...c, [naechster]: kat || "" };
+        try { localStorage.setItem(OFF_CACHE, JSON.stringify(neu)); } catch (e) {}
+        return neu;
+      });
+      // Pause vor der nächsten Anfrage; danach stößt die Änderung von `tick` den Effekt erneut an
+      setTimeout(() => { laeuft.current = false; setTick(t => t + 1); }, warten);
+    })();
+  }, [aktiv, online, naechster, tick]);
+  return (name) => cache[offSchluessel(name)] || null;
+}
+
 const mengeText = (a) => [fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ");
 const artikelAusDatei = (roh) => roh.map(a => ({
   key: a.key || "imp-" + uid(),
@@ -1285,17 +1331,19 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
 }
 
 /* Eintrag bearbeiten: Name, Menge, Einheit und eine freie Notiz */
-function ArtikelSheet({ artikel, speichern, entfernen, schliessen }) {
+function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen }) {
   const [f, setF] = useState({
     name: artikel.name || "",
     menge: artikel.menge !== null && artikel.menge !== undefined ? fmtMenge(artikel.menge) : "",
     einheit: artikel.einheit || "",
     notiz: artikel.notiz || "",
+    kategorie: istKategorie(artikel.kategorie) ? artikel.kategorie : "",
   });
+  const automatisch = KATEGORIEN.find(k => k.id === kategorieVon({ name: f.name }, nachschlagen)).name;
   const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
   const ok = () => {
     if (!f.name.trim()) return;
-    speichern({ name: f.name.trim(), menge: parseNum(f.menge), einheit: f.einheit.trim(), notiz: f.notiz.trim() });
+    speichern({ name: f.name.trim(), menge: parseNum(f.menge), einheit: f.einheit.trim(), notiz: f.notiz.trim(), kategorie: f.kategorie });
   };
   useEffect(() => {
     const esc = (e) => { if (e.key === "Escape") schliessen(); };
@@ -1323,6 +1371,11 @@ function ArtikelSheet({ artikel, speichern, entfernen, schliessen }) {
             </datalist>
           </div>
         </div>
+        <label className="feld" htmlFor="as-kategorie">Kategorie</label>
+        <select id="as-kategorie" value={f.kategorie} onChange={set("kategorie")}>
+          <option value="">Automatisch ({automatisch})</option>
+          {KATEGORIEN.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
+        </select>
         <label className="feld" htmlFor="as-notiz">Notiz</label>
         <textarea id="as-notiz" rows={2} value={f.notiz} placeholder="z. B. Bio, laktosefrei, die große Packung" onChange={set("notiz")} />
         {artikel.quellen && artikel.quellen.length > 0 && (
@@ -1358,7 +1411,7 @@ function ArtikelKachel({ a, abhaken, bearbeiten }) {
 }
 
 /* Eine Liste zum Einkaufen: nur die Einträge als Kacheln, alles andere unter „Liste verwalten“ */
-function EinkaufListeView({ liste, sync, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
+function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
   const [eingabe, setEingabe] = useState("");
   const [bearbeite, setBearbeite] = useState(null);
   const [name, setName] = useState(null);
@@ -1456,7 +1509,12 @@ function EinkaufListeView({ liste, sync, zurueck, umbenennen, loeschen, teilen, 
           <p className="klein">Tipp oben ein, was du brauchst – „500 g Mehl“ wird zu Menge, Einheit und Name.</p>
         </div>
       )}
-      {offen.length > 0 && kacheln(offen)}
+      {nachKategorien(offen, nachschlagen).map(g => (
+        <section key={g.id} aria-label={g.name}>
+          <div className="katkopf"><h3>{g.name}</h3><span className="klein ton">{g.artikel.length}</span></div>
+          {kacheln(g.artikel)}
+        </section>
+      ))}
       {erledigt.length > 0 && <>
         <div className="abschnitt">
           <h3>Erledigt ({erledigt.length})</h3>
@@ -1511,7 +1569,7 @@ function EinkaufListeView({ liste, sync, zurueck, umbenennen, loeschen, teilen, 
       </details>
 
       {aktuellBearbeitet && (
-        <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet}
+        <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet} nachschlagen={nachschlagen}
           schliessen={() => setBearbeite(null)}
           speichern={(felder) => { mutiere([{ typ: "aendern", key: aktuellBearbeitet.key, felder }]); setBearbeite(null); }}
           entfernen={() => { mutiere([{ typ: "entfernen", key: aktuellBearbeitet.key }]); setBearbeite(null); }} />
@@ -1839,6 +1897,7 @@ export default function App() {
   const aktuelles = view.id ? rezepte.find(r => r.id === view.id) : null;
   const imEinkauf = view.name === "einkauf" || view.name === "einkaufListe";
   const einkaufSync = useEinkaufSync(einkauf, setEinkauf, syncUrl, imEinkauf);
+  const offNachschlagen = useOffKategorien(einkauf, imEinkauf, online);
   const offeneListe = view.name === "einkaufListe" ? (einkauf.listen || []).find(l => l.id === view.listeId) : null;
 
   const offenAnzahl = offeneArtikel(einkauf);
@@ -1918,7 +1977,7 @@ export default function App() {
             oeffnen={(listeId) => { setView({ name: "einkaufListe", listeId }); window.scrollTo(0, 0); }}
             melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} />
         ) : view.name === "einkaufListe" && offeneListe ? (
-          <EinkaufListeView key={offeneListe.id} liste={offeneListe} sync={einkaufSync}
+          <EinkaufListeView key={offeneListe.id} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
             zurueck={() => setView({ name: "einkauf" })}
             umbenennen={(name) => setEinkauf(prev => listeAktualisieren(prev, offeneListe.id, l => ({ ...l, name })))}
             loeschen={() => {

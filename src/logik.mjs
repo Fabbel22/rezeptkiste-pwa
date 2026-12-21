@@ -285,7 +285,7 @@ export function fasseZusammen(auswahl) {
 
 /* ---------- Gemeinsame Liste (Live-Sync) ---------- */
 // Felder, die eine "aendern"-Operation setzen darf (Key und Haken bleiben)
-export const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "quellen"];
+export const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "kategorie", "quellen"];
 
 function artikelAendern(a, felder) {
   const neu = { ...a };
@@ -362,4 +362,129 @@ export function backupZusammenfuehren(bestand, backup) {
     .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l));
   if (neu.length) ergebnis.einkauf = { ...ergebnis.einkauf, listen: [...lokal, ...neu] };
   return ergebnis;
+}
+
+/* ---------- Kategorien der Einkaufsliste ----------
+   Reihenfolge = typischer Weg durch den Supermarkt. Eine Kategorie wird zuerst
+   über die eigene Wortliste geraten (offline), Unbekanntes optional über
+   Open Food Facts (siehe kategorieAusOpenFoodFacts). */
+export const KATEGORIEN = [
+  { id: "obst", name: "Obst" },
+  { id: "gemuese", name: "Gemüse & Kräuter" },
+  { id: "brot", name: "Brot & Backwaren" },
+  { id: "milch", name: "Milch, Käse & Eier" },
+  { id: "fleisch", name: "Fleisch, Wurst & Fisch" },
+  { id: "tk", name: "Tiefkühl" },
+  { id: "vorrat", name: "Vorrat & Konserven" },
+  { id: "wuerzen", name: "Gewürze, Öl & Saucen" },
+  { id: "suesses", name: "Süßes & Snacks" },
+  { id: "getraenke", name: "Getränke" },
+  { id: "drogerie", name: "Drogerie & Haushalt" },
+  { id: "sonstiges", name: "Sonstiges" },
+];
+const KATEGORIE_IDS = new Set(KATEGORIEN.map((k) => k.id));
+export const istKategorie = (id) => KATEGORIE_IDS.has(id);
+
+// Wortstämme je Kategorie. "=" vorne heißt: nur als ganzes Wort (sonst trifft "ei" auch "Brei").
+const WOERTER = {
+  obst: "apfel äpfel birne banane orange mandarine clementine zitrone limette grapefruit kiwi mango ananas traube trauben erdbeere himbeere heidelbeere blaubeere brombeere johannisbeere stachelbeere kirsche pflaume zwetschge aprikose pfirsich nektarine melone wassermelone feige granatapfel papaya maracuja passionsfrucht litschi physalis rhabarber beeren obst avocado datteln",
+  gemuese: "tomate tomaten kartoffel kartoffeln zwiebel zwiebeln schalotte knoblauch karotte möhre möhren rüebli paprika gurke zucchini aubergine brokkoli broccoli blumenkohl kohl kohlrabi rotkohl weißkohl spitzkohl wirsing grünkohl rosenkohl spinat salat rucola feldsalat eisberg lauch porree sellerie fenchel spargel pilze champignon champignons pfifferling kürbis rote_bete bete radieschen rettich ingwer chili peperoni mais erbsen bohnen zuckerschoten pastinake süßkartoffel rübe frühlingszwiebel lauchzwiebel petersilie schnittlauch basilikum koriander dill minze thymian rosmarin salbei oregano kräuter kresse gemüse artischocke okra mangold",
+  brot: "brot brötchen semmel toast baguette ciabatta croissant brezel laugenbrezel bagel wrap tortilla fladenbrot knäckebrot zwieback kuchen torte muffin hefezopf",
+  milch: "milch vollmilch joghurt jogurt quark skyr sahne schmand crème_fraîche creme_fraiche saure_sahne butter margarine käse gouda emmentaler mozzarella parmesan feta hirtenkäse frischkäse mascarpone ricotta camembert brie halloumi bergkäse cheddar reibekäse =ei =eier buttermilch kefir pudding milchreis schlagsahne kochsahne",
+  fleisch: "fleisch hackfleisch hack rind rinder schwein hähnchen huhn hühnchen pute putenbrust ente lamm kalb gulasch schnitzel steak filet braten wurst würstchen bratwurst salami schinken speck bacon chorizo leberwurst aufschnitt lachs thunfisch fisch forelle kabeljau seelachs garnelen shrimps krabben muscheln hering =hähnchenbrust",
+  tk: "=tk tiefkühl tiefgekühlt tiefgefroren gefroren fischstäbchen eis eiscreme pommes kroketten tiefkühlpizza rahmspinat",
+  vorrat: "nudeln pasta spaghetti penne fusilli tagliatelle lasagne makkaroni reis basmati risotto couscous bulgur quinoa linsen kichererbsen haferflocken müsli cornflakes mehl zucker puderzucker backpulver hefe trockenhefe vanillezucker stärke speisestärke grieß dose konserve tomatenmark passierte_tomaten dosentomaten kokosmilch brühe gemüsebrühe fond paniermehl semmelbrösel honig marmelade konfitüre nutella erdnussbutter nüsse mandeln walnüsse haselnüsse cashew sonnenblumenkerne kerne rosinen trockenobst",
+  wuerzen: "salz pfeffer gewürz paprikapulver curry kurkuma zimt muskat kreuzkümmel kümmel oregano_getrocknet chiliflocken öl olivenöl rapsöl sonnenblumenöl sesamöl essig balsamico senf ketchup mayo mayonnaise sojasauce sojasoße sauce soße pesto dressing sambal sriracha tahini worcestershire",
+  suesses: "schokolade schoki keks kekse plätzchen chips gummibärchen bonbons süßigkeiten riegel müsliriegel popcorn salzstangen cracker erdnüsse lakritz praline",
+  getraenke: "wasser mineralwasser sprudel saft apfelsaft orangensaft schorle limo limonade cola bier wein sekt prosecco kaffee espresso tee kakao smoothie eistee energy",
+  drogerie: "spülmittel spültabs geschirrspüler waschmittel weichspüler klopapier toilettenpapier küchenrolle küchenpapier taschentücher zahnpasta zahnbürste zahnseide shampoo duschgel seife deo deodorant creme sonnencreme rasierer windeln tampons binden wattepads müllbeutel mülltüten alufolie frischhaltefolie backpapier gefrierbeutel schwamm putzmittel reiniger allzweckreiniger glasreiniger entkalker batterien glühbirne kerzen servietten",
+};
+const STAEMME = Object.entries(WOERTER).flatMap(([kat, s]) => s.split(/\s+/).filter(Boolean).map((w) => ({
+  kat, ganz: w.startsWith("="), wort: w.replace(/^=/, "").replace(/_/g, " "),
+})));
+const ENDUNGEN = ["", "n", "en", "e", "s", "es", "er", "nen", "chen"];
+
+/** Rät die Kategorie eines Eintrags aus seinem Namen. Gibt null zurück, wenn nichts passt. */
+export function kategorieRaten(name) {
+  const text = " " + String(name || "").toLowerCase().replace(/[()[\],.;:/+&!?"„“-]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  if (!text.trim()) return null;
+  const woerter = text.trim().split(" ");
+  let beste = null, punkte = 0;
+  for (const s of STAEMME) {
+    let p = 0;
+    if (s.wort.includes(" ")) {
+      if (text.includes(" " + s.wort)) p = 200 + s.wort.length; // Wortgruppen wie "passierte tomaten"
+    } else if (s.ganz) {
+      if (woerter.includes(s.wort)) p = 150 + s.wort.length;
+    } else {
+      for (const w of woerter) {
+        const i = w.lastIndexOf(s.wort);
+        if (i < 0) continue;
+        // Am Wortende (deutsches Kompositum: das letzte Glied bestimmt die Sache) zählt mehr als am Anfang
+        const rest = w.slice(i + s.wort.length);
+        if (ENDUNGEN.includes(rest)) p = Math.max(p, 100 + s.wort.length + (i === 0 ? 1 : 0));
+        else if (i === 0 && s.wort.length >= 4) p = Math.max(p, s.wort.length);
+      }
+    }
+    // Tiefkühl-Kennzeichen schlagen alles andere ("Spinat TK", "TK-Erbsen")
+    if (p && s.kat === "tk" && (s.ganz || /tiefk|gefro|tiefge/.test(s.wort))) p += 1000;
+    if (p > punkte) { punkte = p; beste = s.kat; }
+  }
+  return beste;
+}
+
+/** Kategorie, unter der ein Eintrag angezeigt wird: eigene Wahl, sonst Wortliste,
+    sonst nachgeschlagen (Open-Food-Facts-Cache), sonst "sonstiges". */
+export const kategorieVon = (a, nachschlagen) =>
+  (a && istKategorie(a.kategorie) ? a.kategorie
+    : kategorieRaten(a && a.name) || (nachschlagen && a && nachschlagen(a.name))) || "sonstiges";
+
+/** Offene Einträge nach Kategorien gruppiert, in Laden-Reihenfolge; leere Gruppen fallen weg. */
+export function nachKategorien(artikel, nachschlagen) {
+  const gruppen = new Map(KATEGORIEN.map((k) => [k.id, []]));
+  for (const a of artikel || []) gruppen.get(kategorieVon(a, nachschlagen)).push(a);
+  return KATEGORIEN.map((k) => ({ ...k, artikel: gruppen.get(k.id) })).filter((g) => g.artikel.length);
+}
+
+// Open-Food-Facts-Kategorien → unsere Kategorien. Reihenfolge zählt: "Tiefkühl" vor "Gemüse",
+// Getränke vor Obst (Saft), Konserven vor Gemüse (Dosenmais).
+const OFF_REGELN = [
+  ["tk", ["en:frozen-foods", "en:frozen-desserts", "en:ice-creams", "en:frozen-vegetables", "en:frozen-fishes", "en:frozen-pizzas"]],
+  ["getraenke", ["en:beverages", "en:waters", "en:soft-drinks", "en:coffees", "en:teas", "en:alcoholic-beverages", "en:juices-and-nectars"]],
+  ["vorrat", ["en:canned-foods", "en:pastas", "en:rices", "en:legumes", "en:flours", "en:sugars", "en:breakfast-cereals",
+    "en:cereals-and-their-products", "en:spreads", "en:honeys", "en:jams", "en:nuts", "en:dried-fruits", "en:broths"]],
+  ["milch", ["en:dairies", "en:cheeses", "en:yogurts", "en:milks", "en:butters", "en:creams", "en:eggs", "en:dairy-desserts"]],
+  ["fleisch", ["en:meats", "en:prepared-meats", "en:sausages", "en:hams", "en:poultries", "en:fishes", "en:seafood", "en:fishes-and-their-products"]],
+  ["brot", ["en:breads", "en:pastries", "en:viennoiseries", "en:cakes", "en:crackers-appetizers"]],
+  ["suesses", ["en:sweet-snacks", "en:salty-snacks", "en:chocolates", "en:confectioneries", "en:biscuits", "en:candies", "en:chips-and-fries", "en:snacks", "en:cocoa-and-its-products"]],
+  ["wuerzen", ["en:condiments", "en:sauces", "en:spices", "en:vegetable-oils", "en:fats", "en:vinegars", "en:salts", "en:mustards", "en:ketchup"]],
+  ["obst", ["en:fruits", "en:fresh-fruits", "en:tropical-fruits"]],
+  ["gemuese", ["en:vegetables", "en:fresh-vegetables", "en:potatoes", "en:herbs", "en:mushrooms"]],
+];
+
+/** Kategorie eines Open-Food-Facts-Produkts (Feld "categories" bzw. "categories_tags"), oder null. */
+export function kategorieAusTags(tags) {
+  const t = new Set(Array.isArray(tags) ? tags : []);
+  for (const [kat, liste] of OFF_REGELN) if (liste.some((x) => t.has(x))) return kat;
+  return null;
+}
+
+/**
+ * Wertet eine Suchantwort von Open Food Facts aus (search.openfoodfacts.org: "hits",
+ * world.openfoodfacts.org: "products"). Die häufigste Kategorie der Treffer gewinnt,
+ * aber nur, wenn sie mindestens 40 % der zuordenbaren Treffer stellt.
+ */
+export function kategorieAusOpenFoodFacts(antwort) {
+  const produkte = (antwort && (antwort.hits || antwort.products)) || [];
+  const zaehler = new Map();
+  let gesamt = 0;
+  for (const p of produkte) {
+    const k = kategorieAusTags(p && (p.categories || p.categories_tags));
+    if (!k) continue;
+    gesamt++;
+    zaehler.set(k, (zaehler.get(k) || 0) + 1);
+  }
+  let beste = null, n = 0;
+  for (const [k, c] of zaehler) if (c > n) { beste = k; n = c; }
+  return beste && n / gesamt >= 0.4 ? beste : null;
 }

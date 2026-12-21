@@ -11,7 +11,7 @@ import { opsAnwenden, abgleichUebernehmen, zutatenHinzufuegenOps } from "../src/
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { AUFBEWAHRUNG_MS } from "../server/kern.mjs";
 
-const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, notiz: "", checked, quellen: [] });
+const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, notiz: "", kategorie: "", checked, quellen: [] });
 
 /* ---------- Operationen ---------- */
 test("opsAnwenden: abhaken, ergänzen, entfernen, setzen, leeren", () => {

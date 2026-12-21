@@ -38,13 +38,14 @@ export function bereinigeArtikel(liste) {
     einheit: String((a && a.einheit) || "").slice(0, 40),
     menge: a && typeof a.menge === "number" && isFinite(a.menge) ? a.menge : null,
     notiz: String((a && a.notiz) || "").slice(0, 300),
+    kategorie: String((a && a.kategorie) || "").slice(0, 30),
     checked: !!(a && a.checked),
     quellen: Array.isArray(a && a.quellen) ? a.quellen.slice(0, 20).map((q) => String(q).slice(0, 120)) : [],
   })).filter((a) => a.name);
 }
 
 /** Felder, die eine "aendern"-Operation setzen darf (Key und Haken bleiben). */
-const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "quellen"];
+const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "kategorie", "quellen"];
 
 export function opsAnwenden(artikel, ops) {
   let neu = [...artikel];
