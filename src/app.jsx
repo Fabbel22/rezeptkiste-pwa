@@ -223,6 +223,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zeilen{margin-top:6px;background:var(--karte);border:1px solid var(--linie);border-radius:14px;padding:0 6px 0 12px;}
 .zeilenartikel{gap:4px;padding:0;}
 .zeilenartikel .zhaupt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;}
+.zeilenartikel .zhaupt,.kachel-haupt{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 .zeilenartikel .kachel-edit{position:static;flex:none;}
 .zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
 .zeilenartikel.done .zzusatz{color:var(--gedimmt);}
@@ -257,8 +258,10 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .kacheln{margin-top:10px;}
 .abschnitt{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:22px;}
 .abschnitt .btn{min-height:36px;padding:0 12px;}
-.verwalten{margin-top:26px;}
-.verwalten summary{cursor:pointer;font-family:'Fraunces',serif;font-weight:600;font-size:17px;list-style-position:inside;min-height:28px;}
+.zahnradknopf{display:inline-grid;place-items:center;width:44px;height:44px;margin:-8px -8px -8px 2px;border:none;background:transparent;
+  color:var(--ton);border-radius:12px;cursor:pointer;font:inherit;line-height:1;}
+.zahnradknopf:hover{background:#EDF1E4;color:var(--gruen2);}
+.zahnradknopf svg{width:24px;height:24px;}
 .sheet-hg{position:fixed;inset:0;background:rgba(35,40,32,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center;}
 .sheet{background:var(--karte);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));
   max-height:92vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.2);}
@@ -1734,8 +1737,44 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
 
 /* Ein Eintrag, je nach Einstellung der Liste als Kachel (Tippen hakt ab, keine Checkbox)
    oder als Zeile mit Checkbox. */
+/* Gedrückt halten (ca. ½ s) löst `aktion` aus; der Klick danach (Abhaken) wird geschluckt.
+   Rechtsklick bzw. das Kontextmenü am Handy löst dasselbe aus. */
+function useLangDruck(aktion, ms = 450) {
+  const timer = useRef(null);
+  const start = useRef(null);
+  const ausgeloest = useRef(false);
+  const stopp = () => { clearTimeout(timer.current); timer.current = null; };
+  const ausloesen = () => {
+    stopp();
+    ausgeloest.current = true;
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
+    aktion();
+  };
+  return {
+    onPointerDown: (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      ausgeloest.current = false;
+      start.current = { x: e.clientX, y: e.clientY };
+      stopp();
+      timer.current = setTimeout(ausloesen, ms);
+    },
+    onPointerMove: (e) => {
+      // Wer scrollt, will nicht bearbeiten
+      if (timer.current && start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) stopp();
+    },
+    onPointerUp: stopp,
+    onPointerCancel: stopp,
+    onPointerLeave: stopp,
+    onContextMenu: (e) => { e.preventDefault(); if (!ausgeloest.current) ausloesen(); },
+    onClickCapture: (e) => {
+      if (ausgeloest.current) { e.preventDefault(); e.stopPropagation(); ausgeloest.current = false; }
+    },
+  };
+}
+
 function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
   const zusatz = zusatzText(a);
+  const druck = useLangDruck(bearbeiten);
   const stift = (
     <button className="kachel-edit" onClick={bearbeiten} aria-label={"„" + a.name + "“ bearbeiten"} title="Bearbeiten">
       <Icon name="stift" />
@@ -1743,7 +1782,7 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
   );
   if (!alsKachel) return (
     <div className={"shopitem artikel zeilenartikel" + (a.checked ? " done" : "")}>
-      <label className="zhaupt">
+      <label className="zhaupt" {...druck}>
         <input type="checkbox" className="haken" checked={!!a.checked} onChange={abhaken} />
         {icon && <span className="zicon" aria-hidden="true">{icon}</span>}
         <span className="name">
@@ -1757,7 +1796,7 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
   );
   return (
     <div className={"kachel" + (a.checked ? " done" : "")}>
-      <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked}
+      <button className="kachel-haupt" onClick={abhaken} aria-pressed={!!a.checked} {...druck}
         aria-label={(a.checked ? "Erledigt: " : "") + [a.name, zusatz].filter(Boolean).join(", ")}>
         {(icon || a.checked) && (
           <span className="kkopf" aria-hidden="true">
@@ -1774,12 +1813,19 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
   );
 }
 
-/* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere unter „Liste verwalten“ */
+/* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im Zahnrad-Menü der Liste */
 function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
   const [eingabe, setEingabe] = useState("");
   const [bearbeite, setBearbeite] = useState(null);
   const [name, setName] = useState(null);
   const [sicher, setSicher] = useState(null);
+  const [menue, setMenue] = useState(false);
+  useEffect(() => {
+    if (!menue) return;
+    const esc = (e) => { if (e.key === "Escape") setMenue(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [menue]);
   const mutiere = (ops) => sync.mutiere(liste.id, ops);
   const artikel = liste.artikel;
   const offen = artikel.filter(a => !a.checked);
@@ -1853,9 +1899,12 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
             onChange={e => setName(e.target.value)} onBlur={namenSpeichern}
             onKeyDown={e => { if (e.key === "Enter") namenSpeichern(); if (e.key === "Escape") setName(null); }} />
         )}
-        <span className="klein" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+        <span className="klein" style={{ fontWeight: 600, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}>
           {syncStatus(liste, sync.verbunden)}
           {artikel.length > 0 && <span className="ton">{offen.length ? offen.length + " offen" : "alles erledigt"}</span>}
+          <button className="zahnradknopf" onClick={() => setMenue(true)} aria-label="Einstellungen der Liste" title="Einstellungen der Liste">
+            <Icon name="zahnrad" />
+          </button>
         </span>
       </div>
       {artikel.length > 0 && (
@@ -1894,11 +1943,16 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
         {kacheln(erledigt)}
       </>}
 
-      <details className="panel verwalten">
-        <summary>Liste verwalten{s ? " · gemeinsam" : ""}</summary>
+      {menue && (
+      <div className="sheet-hg" onClick={() => setMenue(false)}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Einstellungen der Liste" onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2>Einstellungen der Liste</h2>
+          <button className="zahnradknopf" onClick={() => setMenue(false)} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
         <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
           {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
-          <button className="btn leise" onClick={() => setName(liste.name)}>Umbenennen</button>
+          <button className="btn leise" onClick={() => { setMenue(false); setName(liste.name); }}>Umbenennen</button>
         </div>
         <h3 style={{ marginTop: 18 }}>Darstellung</h3>
         <div className="schalter" role="group" aria-label="Darstellung der Einträge">
@@ -1945,7 +1999,9 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
             {sicher === "loeschen" ? "Wirklich löschen?" : "Liste löschen"}</button>
         </div>
         {s && <p className="klein ton" style={{ marginTop: 8 }}>Löschen entfernt die Liste nur auf diesem Gerät, die anderen behalten sie.</p>}
-      </details>
+      </div>
+      </div>
+      )}
 
       {aktuellBearbeitet && (
         <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet} nachschlagen={nachschlagen}
