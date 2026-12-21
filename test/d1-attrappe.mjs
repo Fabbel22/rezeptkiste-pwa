@@ -35,3 +35,29 @@ export function d1(sqlite) {
     },
   };
 }
+
+/**
+ * Konten-Datenbank mit einem angemeldeten Konto, z. B. für die Listen-Endpunkte, die seit
+ * „Sync nur mit Anmeldung“ eine Sitzung verlangen. Liefert { DB, sqlite, sitzung, nutzer, konto }.
+ */
+export async function kontoUmgebung(anzeigename = "Anna") {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { bearbeiteKonto } = await import("../worker/konto.mjs");
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(await ladeMigration());
+  const env = { DB: d1(sqlite), ADMIN_TOKEN: "admin-test" };
+  const konto = async (methode, p, { token, body } = {}) => {
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const res = await bearbeiteKonto(new Request("https://sync.test/api/konto" + p, {
+      method: methode, headers, body: body ? JSON.stringify(body) : undefined,
+    }), env);
+    return res.json();
+  };
+  const neuesKonto = async (name) => {
+    const { einladung } = await konto("POST", "/einladungen", { token: env.ADMIN_TOKEN, body: {} });
+    return konto("POST", "/registrieren", { body: { einladung, anzeigename: name } });
+  };
+  const erstes = await neuesKonto(anzeigename);
+  return { DB: env.DB, ADMIN_TOKEN: env.ADMIN_TOKEN, sqlite, sitzung: erstes.sitzung, nutzer: erstes.nutzer, konto, neuesKonto };
+}

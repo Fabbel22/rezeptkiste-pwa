@@ -77,7 +77,7 @@ export function istErlaubterOrigin(origin, env) {
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin); // Entwicklung
 }
 
-function corsHeader(request, env) {
+export function corsHeader(request, env) {
   const origin = request.headers.get("Origin");
   const h = {
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
@@ -164,9 +164,10 @@ async function angemeldet(db, request, jetzt) {
 
 /**
  * Für andere Teile des Workers (z. B. die Listen-Historie): Konto zum Bearer-Token der Anfrage,
- * nur lesend. Liefert { id, anzeigename } oder null – auch ohne DB oder bei einem Fehler.
+ * nur lesend. Liefert { id, anzeigename } oder null – auch ohne DB; bei einem Datenbankfehler
+ * ebenfalls null, außer mit { strikt: true } (dann wirft es).
  */
-export async function kontoZurAnfrage(request, env, jetzt = Date.now()) {
+export async function kontoZurAnfrage(request, env, jetzt = Date.now(), { strikt = false } = {}) {
   const token = bearerToken(request);
   if (!token || !env || !env.DB) return null;
   try {
@@ -175,7 +176,8 @@ export async function kontoZurAnfrage(request, env, jetzt = Date.now()) {
         WHERE s.token_hash = ? AND s.laeuft_ab > ? AND n.geloescht_am IS NULL`,
     ).bind(await sha256(token), jetzt).first();
     return zeile ? { id: zeile.id, anzeigename: zeile.anzeigename } : null;
-  } catch {
+  } catch (e) {
+    if (strikt) throw e; // z. B. Datenbank nicht erreichbar: nicht als „abgemeldet“ melden
     return null;
   }
 }

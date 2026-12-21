@@ -54,16 +54,20 @@ async function registriere(anzeigename = "Anna", rolle = "nutzer") {
 
 /* ---------- Ohne Datenbank, CORS, Weiterleitung ---------- */
 
-test("ohne DB-Binding antworten die Konten-Endpunkte mit 503, Listen laufen weiter", async () => {
+test("ohne DB-Binding antworten Konten und Listen mit 503", async () => {
   env = {};
   const r = await api("GET", "", { ueberApp: true });
   assert.equal(r.status, 503);
   assert.equal(r.daten.fehler, "Konten nicht eingerichtet");
-  // Listen-Pfad bleibt unverändert (hier ohne LISTEN-Binding nur der Pfad-Check)
-  const liste = await bearbeiteAnfrage(new Request("https://sync.test/api/listen/a.b"), {});
-  assert.equal(liste.status, 404);
-  const pre = await bearbeiteAnfrage(new Request("https://sync.test/api/listen", { method: "OPTIONS" }), {});
-  assert.equal(pre.headers.get("Access-Control-Allow-Origin"), "*");
+  // Listen gibt es nur noch mit Anmeldung – ohne Konten-Datenbank also gar nicht
+  for (const [methode, pfad] of [["POST", "/api/listen"], ["GET", "/api/listen/abc"], ["POST", "/api/listen/abc/ops"], ["GET", "/api/listen/abc/historie"]]) {
+    const liste = await bearbeiteAnfrage(new Request("https://sync.test" + pfad, { method: methode, body: methode === "POST" ? "{}" : undefined }), {});
+    assert.equal(liste.status, 503, methode + " " + pfad);
+  }
+  // Preflight geht trotzdem, aber nur für erlaubte Herkünfte
+  const pre = await bearbeiteAnfrage(new Request("https://sync.test/api/listen", { method: "OPTIONS", headers: { Origin: APP } }), {});
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("Access-Control-Allow-Origin"), APP);
 });
 
 test("CORS: nur die App und localhost, Authorization erlaubt", async () => {

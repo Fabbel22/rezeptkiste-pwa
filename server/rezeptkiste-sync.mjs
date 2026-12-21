@@ -2,7 +2,11 @@
    Start:  node server/rezeptkiste-sync.mjs     (Node 20+, keine Abhängigkeiten)
    Port:   Umgebungsvariable PORT (Standard 8787)
    Daten:  listen.json neben dieser Datei (per DATEN_DATEI überschreibbar)
-   Ohne eigenen Server geht es auch mit dem Cloudflare Worker in worker/ (siehe README). */
+   Ohne eigenen Server geht es auch mit dem Cloudflare Worker in worker/ (siehe README).
+   Nur für lokale Entwicklung bzw. das eigene Netz: Dieser Server kennt keine Konten und prüft
+   keine Anmeldung (der Worker schon – dort gibt es /api/listen nur mit gültiger Sitzung).
+   Eine Prüfung hier hieße, für jede Anfrage den Konten-Worker zu fragen; das lohnt sich für
+   einen Entwicklungsserver nicht. Mitgeschickte Bearer-Tokens werden ignoriert. */
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";

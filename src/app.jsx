@@ -5,7 +5,7 @@ import {
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
-  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit, bereinigeGeraetename,
+  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit,
   istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
@@ -511,9 +511,8 @@ function ladeAnbieter() { try { return localStorage.getItem(P + "kiprovider") ==
 function sichereAnbieter(a) { try { localStorage.setItem(P + "kiprovider", a === "openai" ? "openai" : "anthropic"); } catch (e) {} }
 function ladeSyncUrl() { try { return localStorage.getItem(P + "syncurl") || ""; } catch (e) { return ""; } }
 function sichereSyncUrl(u) { try { localStorage.setItem(P + "syncurl", u); } catch (e) {} }
-/* Gerätename für den Verlauf geteilter Listen (ungeprüft, nur Anzeige) */
+/* Gerätename (früher für den Verlauf, jetzt nur noch Vorschlag für den Namen der Sitzung) */
 function ladeGeraetename() { try { return localStorage.getItem(P + "geraetename") || ""; } catch (e) { return ""; } }
-function sichereGeraetename(n) { try { localStorage.setItem(P + "geraetename", bereinigeGeraetename(n)); } catch (e) {} }
 /* Sitzungs-Token eines Kontos – wird gesetzt, sobald es eine Anmeldung gibt (noch keine Oberfläche dafür) */
 function ladeSitzung() { try { return localStorage.getItem(P + "sitzung") || ""; } catch (e) { return ""; } }
 function sichereSitzung(t) { try { if (t) localStorage.setItem(P + "sitzung", t); else localStorage.removeItem(P + "sitzung"); } catch (e) {} }
@@ -733,20 +732,21 @@ async function extrahiereAusXml(file) {
 /* ---------- Gemeinsame Liste (Live-Sync): Server-Anfragen ---------- */
 function syncBasis(url) { return String(url || "").trim().replace(/\/+$/, ""); }
 
+// Gemeinsame Listen gibt es nur angemeldet: jede Anfrage trägt die Sitzung, der Server
+// trägt das Konto als Urheber in den Verlauf ein. 401 heißt: Sitzung ungültig → abmelden.
 async function syncAnfrage(url, pfad, options) {
   const headers = { "Content-Type": "application/json" };
-  // Angemeldet: der Server trägt das Konto als Urheber in den Verlauf ein
   const sitzung = ladeSitzung();
   if (sitzung) headers.Authorization = "Bearer " + sitzung;
   const res = await fetch(syncBasis(url) + pfad, { headers, ...options });
-  if (!res.ok) throw new Error("Server antwortet mit Status " + res.status);
+  if (!res.ok) {
+    const fehler = new Error(res.status === 401 ? "Anmeldung nötig" : "Server antwortet mit Status " + res.status);
+    fehler.status = res.status;
+    throw fehler;
+  }
   return res.json();
 }
-// Gerätename geht mit jeder Änderung mit, damit der Verlauf zeigen kann, wer es war
-const mitGeraet = (daten) => {
-  const geraet = ladeGeraetename();
-  return JSON.stringify(geraet ? { ...daten, geraet } : daten);
-};
+const mitGeraet = (daten) => JSON.stringify(daten);
 const erstelleListe = (url, artikel) =>
   syncAnfrage(url, "/api/listen", { method: "POST", body: mitGeraet({ artikel }) });
 const holeListe = (url, id) =>
@@ -1802,9 +1802,18 @@ function KochModus({ rezept, schliessen }) {
 /* ---------- Einkaufslisten ---------- */
 /* Live-Sync aller geteilten Listen. Läuft, solange eine Einkaufs-Ansicht offen ist.
    Alle Änderungen laufen als Operationen, damit sie live synchronisiert werden können. */
-function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv) {
+function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUngueltig) {
   const ekRef = useRef(einkauf);
   ekRef.current = einkauf;
+  const ungueltigRef = useRef(sitzungUngueltig);
+  ungueltigRef.current = sitzungUngueltig;
+  // 401 vom Server: Sitzung verwerfen, Abgleich pausiert. Ausstehende Änderungen bleiben in
+  // sync.ausstehend und gehen nach dem nächsten Anmelden automatisch raus.
+  const pruefeAbmeldung = (e) => {
+    if (!e || e.status !== 401) return false;
+    if (ladeSitzung()) ungueltigRef.current();
+    return true;
+  };
   const laeuft = useRef({});
   const [verbunden, setVerbunden] = useState({});
   const markiere = (id, ok) => setVerbunden(v => (v[id] === ok ? v : { ...v, [id]: ok }));
@@ -1813,6 +1822,7 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv) {
     const l = ((ekRef.current || {}).listen || []).find(x => x.id === id);
     const s = l && l.sync;
     if (!s || !syncUrl || laeuft.current[id]) return;
+    if (!ladeSitzung()) { markiere(id, false); return; } // pausiert bis zur Anmeldung
     if (typeof navigator !== "undefined" && !navigator.onLine) { markiere(id, false); return; }
     laeuft.current[id] = true;
     try {
@@ -1822,7 +1832,7 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv) {
         : await holeListe(syncUrl, s.listeId);
       setEinkauf(prev => listeAktualisieren(prev, id, x => abgleichUebernehmen(x, s.listeId, anzahl, res)));
       markiere(id, true);
-    } catch (e) { markiere(id, false); }
+    } catch (e) { pruefeAbmeldung(e); markiere(id, false); }
     laeuft.current[id] = false;
   };
 
@@ -1839,15 +1849,15 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv) {
 
   const syncIds = (einkauf.listen || []).filter(l => l.sync).map(l => l.id).join(",");
   useEffect(() => {
-    if (!aktiv || !syncIds || !syncUrl) return;
+    if (!aktiv || !syncIds || !syncUrl || !sitzung) return;
     const alle = () => syncIds.split(",").forEach(abgleichen);
     alle();
     const t = setInterval(alle, 4000);
     window.addEventListener("online", alle);
     return () => { clearInterval(t); window.removeEventListener("online", alle); };
-  }, [aktiv, syncIds, syncUrl]);
+  }, [aktiv, syncIds, syncUrl, sitzung]);
 
-  return { verbunden, abgleichen, mutiere };
+  return { verbunden, abgleichen, mutiere, pruefeAbmeldung, angemeldet: !!sitzung };
 }
 
 /* Kategorien für Einträge, die die eigene Wortliste nicht kennt, bei Open Food Facts
@@ -1905,18 +1915,33 @@ const artikelAusDatei = (roh) => roh.map(a => ({
   quellen: Array.isArray(a.quellen) ? a.quellen.map(String) : [],
 })).filter(a => a.name);
 
-function syncStatus(l, verbunden) {
+function syncStatus(l, verbunden, angemeldet = true) {
   if (!l.sync) return null;
-  const ok = verbunden[l.id] !== false;
+  const ok = angemeldet && verbunden[l.id] !== false;
   return (
     <span className="livestatus" style={{ color: ok ? "var(--gruen)" : "var(--rot)" }}>
-      <span className="punkt" style={{ background: ok ? "var(--gruen)" : "var(--rot)" }} />{ok ? "live" : "getrennt"}
+      <span className="punkt" style={{ background: ok ? "var(--gruen)" : "var(--rot)" }} />{ok ? "live" : angemeldet ? "getrennt" : "pausiert"}
     </span>
   );
 }
 
 /* Übersicht aller Listen: Listen öffnen, anlegen, aus Rezepten füllen, gemeinsamer Liste beitreten */
-function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, melde, syncUrl, startCode }) {
+/* Hinweis, wenn Teilen/Synchronisieren eine Anmeldung braucht. Lokale Listen gehen ohne. */
+function AnmeldeHinweis({ text, zumAnmelden, children }) {
+  return (
+    <div style={{ margin: "6px 0 0" }}>
+      <p className="klein ton" style={{ maxWidth: 620, margin: 0 }}>{text}</p>
+      {children}
+      <button className="btn primaer" style={{ marginTop: 10 }} onClick={zumAnmelden}>Anmelden</button>
+    </div>
+  );
+}
+const GAST_HINWEIS = "Gemeinsame Listen gibt es nur mit Konto, und Konten gibt es nur per Einladung. "
+  + "Bitte die Person, die dir die Liste geschickt hat, um einen Einladungslink zur Rezeptkiste. "
+  + "Hast du schon ein Konto? Dann melde dich an – danach geht es automatisch mit der Liste weiter.";
+const BEITRITT_OFFEN = P + "beitritt-offen";
+
+function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, melde, syncUrl, startCode, zumAnmelden }) {
   const listen = einkauf.listen || [];
   const aktiv = listen.filter(listeIstAktiv);
   const inaktiv = listen.filter(l => !listeIstAktiv(l));
@@ -1947,6 +1972,12 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     if (!id) return;
     const schonDa = listen.find(l => l.sync && l.sync.listeId === id);
     if (schonDa) { oeffnen(schonDa.id); return; }
+    if (!sync.angemeldet) {
+      // Merken: nach dem Anmelden tritt die App der Liste automatisch bei
+      try { localStorage.setItem(BEITRITT_OFFEN, id); } catch (e) {}
+      zumAnmelden();
+      return;
+    }
     if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
     try {
       const res = await holeListe(syncUrl, id);
@@ -1956,9 +1987,16 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
       setBeitrittCode("");
       melde("Gemeinsamer Liste beigetreten.");
       oeffnen(l.id);
-    } catch (e) { melde("Liste nicht gefunden oder Server nicht erreichbar."); }
+    } catch (e) {
+      if (sync.pruefeAbmeldung(e)) { melde("Bitte erneut anmelden, um der Liste beizutreten."); return; }
+      melde("Liste nicht gefunden oder Server nicht erreichbar.");
+    }
   };
-  useEffect(() => { if (startCode) beitreten(startCode); }, []);
+  useEffect(() => {
+    if (!startCode) return;
+    if (sync.angemeldet) beitreten(startCode);
+    else try { localStorage.setItem(BEITRITT_OFFEN, String(startCode)); } catch (e) {}
+  }, []);
 
   const geteilteListeLaden = async (file) => {
     if (!file) return;
@@ -2015,7 +2053,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
           <button className="listenkachel" onClick={() => oeffnen(l.id)}>
             <span className="zeile" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
               <span className="lname">{l.name}</span>
-              {syncStatus(l, sync.verbunden)}
+              {syncStatus(l, sync.verbunden, sync.angemeldet)}
             </span>
             <span className="klein ton">
               {!l.artikel.length ? "leer" : offen ? offen + " offen · " + l.artikel.length + " Artikel" : "alles erledigt"}
@@ -2097,19 +2135,28 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
   return (
     <div style={{ marginTop: 18 }}>
       <h1>Einkaufslisten</h1>
+      {startCode && !sync.angemeldet && (
+        <div className="panel" role="status">
+          <h3>Einladung zu einer gemeinsamen Liste</h3>
+          <AnmeldeHinweis text={GAST_HINWEIS} zumAnmelden={zumAnmelden} />
+        </div>
+      )}
       {vorauswahl ? <>{rezeptPanel}{listenRaster}</> : <>{listenRaster}{rezeptPanel}</>}
 
       <div className="panel">
         <h3>Gemeinsame Liste beitreten</h3>
         <p className="klein ton" style={{ maxWidth: 620, margin: "6px 0 0" }}>
           Hat dir jemand einen Code oder Einladungslink geschickt? Die gemeinsame Liste kommt als neue Liste dazu.
-          {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
+          {sync.angemeldet && !syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
         </p>
+        {!sync.angemeldet && !startCode && (
+          <AnmeldeHinweis text="Zum Teilen und Synchronisieren bitte anmelden. Konten gibt es nur per Einladung." zumAnmelden={zumAnmelden} />
+        )}
         <div className="zeile" style={{ marginTop: 12 }}>
           <input value={beitrittCode} placeholder="Code oder Einladungslink"
             onChange={e => setBeitrittCode(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter") beitreten(beitrittCode); }} />
-          <button className="btn leise" disabled={!syncUrl || !beitrittCode.trim()}
+          <button className="btn leise" disabled={(sync.angemeldet && !syncUrl) || !beitrittCode.trim()}
             onClick={() => beitreten(beitrittCode)} style={{ whiteSpace: "nowrap" }}>Beitreten</button>
         </div>
         <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
@@ -2245,7 +2292,7 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
 }
 
 /* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im Zahnrad-Menü der Liste */
-function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl }) {
+function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
   const [eingabe, setEingabe] = useState("");
   const [bearbeite, setBearbeite] = useState(null);
   const [name, setName] = useState(null);
@@ -2290,7 +2337,10 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
         ...l, artikel: res.artikel, sync: { listeId: res.id, version: res.version, ausstehend: [] },
       })));
       melde("Gemeinsame Liste gestartet – teile die Einladung.");
-    } catch (e) { melde("Sync-Server nicht erreichbar: " + (e.message || "unbekannter Fehler")); }
+    } catch (e) {
+      if (sync.pruefeAbmeldung(e)) { melde("Bitte erneut anmelden, um die Liste zu teilen."); return; }
+      melde("Sync-Server nicht erreichbar: " + (e.message || "unbekannter Fehler"));
+    }
   };
   const verlassen = () => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, sync: null })));
   const codeTeilen = async () => {
@@ -2334,7 +2384,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
             onKeyDown={e => { if (e.key === "Enter") namenSpeichern(); if (e.key === "Escape") setName(null); }} />
         )}
         <span className="klein" style={{ fontWeight: 600, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}>
-          {syncStatus(liste, sync.verbunden)}
+          {syncStatus(liste, sync.verbunden, sync.angemeldet)}
           {artikel.length > 0 && <span className="ton">{offen.length ? offen.length + " offen" : "alles erledigt"}</span>}
           <button className="zahnradknopf" onClick={() => setMenue(true)} aria-label="Einstellungen der Liste" title="Einstellungen der Liste">
             <Icon name="zahnrad" />
@@ -2414,13 +2464,29 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
           <span>Icons anzeigen</span>
         </label>
         <h3 style={{ marginTop: 18 }}>Gemeinsam einkaufen (live)</h3>
-        {!s ? (
+        {!s && !sync.angemeldet ? (
+          <AnmeldeHinweis zumAnmelden={zumAnmelden}
+            text="Zum Teilen und Synchronisieren bitte anmelden. Diese Liste funktioniert auf diesem Gerät auch ohne Konto." />
+        ) : !s ? (
           <>
             <p className="klein ton" style={{ maxWidth: 620 }}>
               Alle Verbundenen sehen diese Liste, können abhaken, ergänzen und bearbeiten – auch während jemand im Laden steht.
               {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
             </p>
             <button className="btn primaer" disabled={!syncUrl} onClick={starteGemeinsam}>Gemeinsame Liste starten</button>
+          </>
+        ) : !sync.angemeldet ? (
+          <>
+            <p className="klein" style={{ margin: "6px 0 0" }}>
+              <span className="punkt" style={{ background: "var(--rot)" }} />
+              Pausiert – zum Synchronisieren bitte anmelden
+              {ausstehend > 0 && <> {" · "}{ausstehend} Änderung{ausstehend === 1 ? "" : "en"} warten</>}
+            </p>
+            <AnmeldeHinweis zumAnmelden={zumAnmelden}
+              text="Deine Änderungen bleiben auf diesem Gerät gespeichert und gehen nach dem Anmelden automatisch raus." />
+            <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
+              <button className="btn gefahr" onClick={verlassen}>Verlassen</button>
+            </div>
           </>
         ) : (
           <>
@@ -2453,7 +2519,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
       </div>
       )}
 
-      {verlauf && <VerlaufSheet liste={liste} syncUrl={syncUrl} schliessen={() => setVerlauf(false)} />}
+      {verlauf && <VerlaufSheet liste={liste} syncUrl={syncUrl} sync={sync} schliessen={() => setVerlauf(false)} />}
 
       {aktuellBearbeitet && (
         <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet} nachschlagen={nachschlagen}
@@ -2467,18 +2533,18 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
 
 /* Verlauf einer geteilten Liste: wer hat wann was hinzugefügt, geändert oder abgehakt.
    Kommt vom Sync-Server, daher nur online und nur für geteilte Listen. */
-function VerlaufSheet({ liste, syncUrl, schliessen }) {
+function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
   const s = liste.sync;
   const [eintraege, setEintraege] = useState([]);
   const [mehr, setMehr] = useState(false);
-  const [status, setStatus] = useState(s && syncUrl ? "laedt" : "fertig");
+  const [status, setStatus] = useState(s && syncUrl && sync.angemeldet ? "laedt" : "fertig");
   useEffect(() => {
     const esc = (e) => { if (e.key === "Escape") schliessen(); };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, []);
   const laden = async (vor) => {
-    if (!s || !syncUrl) return;
+    if (!s || !syncUrl || !sync.angemeldet) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setStatus("offline"); return; }
     setStatus("laedt");
     try {
@@ -2488,6 +2554,7 @@ function VerlaufSheet({ liste, syncUrl, schliessen }) {
       setMehr(!!res.mehr && neu.length > 0);
       setStatus("fertig");
     } catch (e) {
+      if (sync.pruefeAbmeldung(e)) { setStatus("fertig"); return; }
       setStatus(typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "fehler");
     }
   };
@@ -2506,6 +2573,8 @@ function VerlaufSheet({ liste, syncUrl, schliessen }) {
             gemeinsame Liste – ab dann siehst du hier, wer was hinzugefügt, geändert oder abgehakt hat.</p>
         ) : !syncUrl ? (
           <p className="klein ton">Für den Verlauf braucht die App die Sync-Server-URL (Mehr → Einstellungen).</p>
+        ) : !sync.angemeldet ? (
+          <p className="klein ton">Den Verlauf gibt es nur angemeldet (Mehr → Einstellungen → Konto).</p>
         ) : <>
           {status === "offline" && <p className="klein ton">Verlauf nur online – sobald du wieder verbunden bist, kannst du ihn hier sehen.</p>}
           {status === "fehler" && (
@@ -2540,8 +2609,8 @@ function VerlaufSheet({ liste, syncUrl, schliessen }) {
               onClick={() => laden(eintraege[eintraege.length - 1].nr)}>Mehr laden</button>
           )}
           <p className="klein ton" style={{ marginTop: 12 }}>
-            Der Server hebt die letzten 500 Änderungen der vergangenen 90 Tage auf. Mit „Gerät“ markierte Namen
-            hat das jeweilige Gerät selbst eingetragen (Einstellungen → Gerätename).
+            Der Server hebt die letzten 500 Änderungen der vergangenen 90 Tage auf. Namen kommen aus den Konten;
+            mit „Gerät“ markierte Einträge stammen aus der Zeit vor der Anmeldepflicht.
           </p>
         </>}
       </div>
@@ -3120,7 +3189,7 @@ function SammelImportView({ gefunden, fehlgeschlagen, rezepte, speichern, einzel
 
 /* ---------- Einstellungen ---------- */
 /* ---------- Farbwahl: eine Hauptfarbe für alles, einzelne Farben nach Wunsch ---------- */
-function FarbWahl({ theme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
+function FarbWahl({ theme, farbwahl, setFarbwahl }) {
   const [modus, setModus] = useState(() => istDunkel(theme) ? "dunkel" : "hell");
   useEffect(() => { setModus(istDunkel(theme) ? "dunkel" : "hell"); }, [theme]);
   const haupt = farbwahl.haupt;
@@ -3186,8 +3255,6 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
   const backupRef = useRef(null);
   const [syncWert, setSyncWert] = useState(syncUrl);
   const [syncGespeichert, setSyncGespeichert] = useState(false);
-  const [geraet, setGeraet] = useState(ladeGeraetename);
-  const [geraetGespeichert, setGeraetGespeichert] = useState(false);
   const [wert, setWert] = useState(apiKey);
   const [oaWert, setOaWert] = useState(openAiKey);
   const [zeigen, setZeigen] = useState(false);
@@ -3201,12 +3268,12 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
       <div className="panel">
         <h3>Konto</h3>
         {sitzung ? <>
-          <p className="klein ton" style={{ maxWidth: 560 }}>Du bist angemeldet. Geteilte Listen zeigen im Verlauf deinen Namen.</p>
+          <p className="klein ton" style={{ maxWidth: 560 }}>Du bist angemeldet. Gemeinsame Listen synchronisieren, im Verlauf steht dein Name.</p>
           <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("uebersicht")}>Konto verwalten</button>
         </> : <>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Nicht angemeldet. Die App funktioniert auch ohne Konto; mit Konto steht in geteilten Listen dein Name
-            im Verlauf. Konten gibt es nur per Einladung.
+            Nicht angemeldet. Rezepte und Listen funktionieren auf diesem Gerät auch ohne Konto; zum Teilen und
+            Synchronisieren von Listen brauchst du eins. Konten gibt es nur per Einladung.
           </p>
           <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("anmelden")}>Anmelden</button>
         </>}
@@ -3270,18 +3337,6 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
           <button className="btn primaer" onClick={() => { speichernSyncUrl(syncWert.trim()); setSyncGespeichert(true); }}>URL speichern</button>
           {syncGespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
         </div>
-        <h3 style={{ marginTop: 18 }}>Gerätename</h3>
-        <p className="klein ton" style={{ maxWidth: 560 }}>
-          Erscheint im Verlauf geteilter Listen, z. B. „Handy hat Brot abgehakt“. Wird mit jeder Änderung an
-          den Sync-Server geschickt; leer lassen, wenn dort „Jemand“ stehen soll.
-        </p>
-        <div className="zeile" style={{ maxWidth: 560, marginTop: 10 }}>
-          <input value={geraet} placeholder="z. B. Handy" maxLength={40} autoComplete="off" aria-label="Gerätename"
-            onChange={e => { setGeraet(e.target.value); setGeraetGespeichert(false); }} />
-          <button className="btn primaer" style={{ whiteSpace: "nowrap" }}
-            onClick={() => { sichereGeraetename(geraet); setGeraet(bereinigeGeraetename(geraet)); setGeraetGespeichert(true); }}>Speichern</button>
-        </div>
-        {geraetGespeichert && <p className="klein" style={{ color: "var(--gruen)", fontWeight: 600, margin: "6px 0 0" }}>✓ Gespeichert</p>}
       </div>
       <div className="panel">
         <h3>Daten, Backup & Gerätewechsel</h3>
@@ -3563,7 +3618,19 @@ export default function App() {
 
   const aktuelles = view.id ? rezepte.find(r => r.id === view.id) : null;
   const imEinkauf = view.name === "einkauf" || view.name === "einkaufListe";
-  const einkaufSync = useEinkaufSync(einkauf, setEinkauf, syncUrl, imEinkauf);
+  const einkaufSync = useEinkaufSync(einkauf, setEinkauf, syncUrl, imEinkauf, sitzung, () => {
+    setSitzung("");
+    zeigeToast("Du wurdest abgemeldet. Gemeinsame Listen sind pausiert, deine Änderungen bleiben gespeichert.");
+  });
+  const zumAnmelden = () => { setView({ name: "konto", modus: "anmelden" }); window.scrollTo(0, 0); };
+  // Nach dem Anmelden: einer gemerkten Einladung zu einer gemeinsamen Liste beitreten
+  const legtKontoAn = view.name === "konto" && view.modus === "anlegen"; // erst die Codes sichern lassen
+  useEffect(() => {
+    if (!sitzung || legtKontoAn) return;
+    let offen = "";
+    try { offen = localStorage.getItem(BEITRITT_OFFEN) || ""; localStorage.removeItem(BEITRITT_OFFEN); } catch (e) {}
+    if (offen) setView({ name: "einkauf", beitretenCode: offen });
+  }, [sitzung, legtKontoAn]);
   const offNachschlagen = useOffKategorien(einkauf, imEinkauf, online);
   const offeneListe = view.name === "einkaufListe" ? (einkauf.listen || []).find(l => l.id === view.listeId) : null;
 
@@ -3652,7 +3719,7 @@ export default function App() {
           <EinkaufView key={view.vorauswahl || view.beitretenCode || "einkauf"} rezepte={rezepte}
             einkauf={einkauf} setEinkauf={setEinkauf} sync={einkaufSync} vorauswahl={view.vorauswahl}
             oeffnen={(listeId) => { setView({ name: "einkaufListe", listeId }); window.scrollTo(0, 0); }}
-            melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} />
+            melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} zumAnmelden={zumAnmelden} />
         ) : view.name === "einkaufListe" && offeneListe ? (
           <EinkaufListeView key={offeneListe.id} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
             zurueck={() => setView({ name: "einkauf" })}
@@ -3663,7 +3730,7 @@ export default function App() {
               zeigeToast("Liste „" + offeneListe.name + "“ gelöscht.");
             }}
             teilen={() => teilenListe(offeneListe)} setEinkauf={setEinkauf}
-            melde={zeigeToast} syncUrl={syncUrl} />
+            melde={zeigeToast} syncUrl={syncUrl} zumAnmelden={zumAnmelden} />
         ) : view.name === "import" ? (
           <ImportView
             fertig={(rezept) => setView({ name: "importVorschau", rezept })}
