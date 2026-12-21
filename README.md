@@ -13,7 +13,8 @@ Android und iOS und funktioniert offline.
 | `icon-192.png` / `icon-512.png` | App-Icons |
 | `src/` | Quellcode (app.jsx, main.jsx, logik.mjs), Build siehe unten |
 | `test/` | Tests für Import, Migration, Sync und Backup (`npm test`) |
-| `server/rezeptkiste-sync.js` | Sync-Server für gemeinsame Einkaufslisten |
+| `worker/` | Sync-Server für gemeinsame Einkaufslisten als Cloudflare Worker (empfohlen) |
+| `server/` | Derselbe Sync-Server für Node (eigener Server, Pi, NAS) und der gemeinsame Kern `kern.mjs` |
 
 ## Bereitstellen
 
@@ -75,11 +76,14 @@ und ein API-Key ist hinterlegt, springt online der KI-Import ein.
 Mehrere Leute nutzen dieselbe Liste gleichzeitig – einer hakt im Laden ab,
 ein anderer ergänzt von zu Hause. Dafür läuft ein kleiner Sync-Server:
 
-1. **Server starten**: `node server/rezeptkiste-sync.js` (Node 18+, keine
-   Abhängigkeiten, speichert in `listen.json`). Läuft überall: Render, Railway,
-   Fly.io (Free Tier reicht), Raspberry Pi oder NAS. **Wichtig:** hinter HTTPS
-   betreiben (Reverse Proxy oder Plattform-Standard), sonst blockt der Browser
-   die Anfragen aus der PWA (Mixed Content). Port über `PORT` konfigurierbar.
+1. **Server einrichten**, eine der beiden Varianten:
+   - **Cloudflare Worker (empfohlen, kostenlos, kein eigener Server):** siehe
+     [Sync-Server bei Cloudflare](#sync-server-bei-cloudflare) unten. HTTPS ist automatisch dabei.
+   - **Eigener Server:** `node server/rezeptkiste-sync.mjs` (Node 20+, keine Abhängigkeiten,
+     speichert in `listen.json`, Port über `PORT`). Läuft auf jedem VPS, Raspberry Pi oder NAS.
+     **Wichtig:** hinter HTTPS betreiben (Reverse Proxy wie Caddy, oder Cloudflare Tunnel),
+     sonst blockt der Browser die Anfragen aus der PWA (Mixed Content). Plattformen ohne
+     dauerhaften Speicher (z. B. Render Free) verlieren dort die Listen bei jedem Neustart.
 2. **In der App**: ⚙ Einstellungen → Sync-Server-URL eintragen.
 3. **Einkauf → „Gemeinsame Liste starten"** → „Einladung teilen". Die anderen
    treten per Code oder Einladungslink (`…#liste=CODE`) bei.
@@ -89,6 +93,29 @@ ergänzen, …) und gehen nicht verloren, wenn zwei gleichzeitig tippen. Offline
 gemachte Änderungen werden automatisch nachgereicht. Der Listen-Code ist
 zugleich der Zugriffsschlüssel – nur mit Vertrauten teilen; Listen ohne
 Aktivität werden nach 90 Tagen serverseitig gelöscht.
+
+### Sync-Server bei Cloudflare
+
+Der Worker in `worker/` bietet dieselbe API wie der Node-Server. Jede gemeinsame Liste ist ein
+eigenes Durable Object; das läuft im kostenlosen Workers-Plan (100.000 Anfragen pro Tag, das
+reicht für rund 100 Stunden offene Liste auf einem Gerät pro Tag). Einmalig einrichten:
+
+1. Kostenloses Konto auf [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) anlegen.
+2. Im Repo:
+   ```bash
+   cd worker
+   npm install
+   npx wrangler login     # öffnet den Browser zur Anmeldung bei Cloudflare
+   npx wrangler deploy
+   ```
+   Beim ersten Deploy fragt Wrangler nach einer kostenlosen `workers.dev`-Subdomain.
+   Am Ende steht die Adresse, z. B. `https://rezeptkiste-sync.<name>.workers.dev`.
+3. Diese Adresse in der App unter ⚙ Einstellungen als Sync-Server-URL eintragen.
+
+Updates: nach Änderungen an `worker/` oder `server/kern.mjs` erneut `npx wrangler deploy`.
+Lokal ausprobieren mit `npx wrangler dev`; die Sync-Tests laufen mit
+`SYNC_TEST_URL=http://localhost:8787 npm test` auch gegen diesen (oder den echten) Worker.
+Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
 
 ## Daten, Updates & Gerätewechsel
 
@@ -155,6 +182,7 @@ npm test
 ```
 
 Die Tests nutzen den eingebauten Test-Runner von Node (`node --test`), für den
-XML-Import `jsdom` als DOMParser. Die Sync-Tests starten den echten Sync-Server auf
-einem freien Port mit einer temporären Datendatei. Die GitHub Action führt die Tests
+XML-Import `jsdom` als DOMParser. Die Sync-Tests laufen gegen beide Sync-Server: den echten
+Node-Server auf einem freien Port mit einer temporären Datendatei und den Cloudflare Worker
+mit nachgebauten Durable Objects im Speicher. Die GitHub Action führt die Tests
 bei jedem Push und Pull Request vor dem Build aus.

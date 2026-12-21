@@ -1,12 +1,15 @@
 // Live-Sync der gemeinsamen Einkaufsliste: Operationen lokal anwenden,
-// Server-Antworten übernehmen und das Zusammenspiel mit dem echten Sync-Server.
-import { test, before, after } from "node:test";
+// Server-Antworten übernehmen und das Zusammenspiel mit beiden Sync-Servern
+// (Node-Server in server/ und Cloudflare Worker in worker/).
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { opsAnwenden, abgleichUebernehmen } from "../src/logik.mjs";
+import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
+import { AUFBEWAHRUNG_MS } from "../server/kern.mjs";
 
 const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, checked, quellen: [] });
 
@@ -73,108 +76,205 @@ test("abgleichUebernehmen: kaputte Server-Antwort löscht die Liste nicht", () =
   assert.equal(abgleichUebernehmen(prev, "L1", 0, null), prev);
 });
 
-/* ---------- Zusammenspiel mit dem echten Sync-Server ---------- */
-let server, basis, ordner;
+/* ---------- Zusammenspiel mit den echten Sync-Servern ---------- */
+const NODE_SERVER = new URL("../server/rezeptkiste-sync.mjs", import.meta.url).pathname;
 
-before(async () => {
-  ordner = await mkdtemp(path.join(tmpdir(), "rezeptkiste-sync-"));
+// Startet den Node-Server auf einem freien Port; liefert { basis, prozess }
+async function starteNodeServer(datei) {
   const port = 20000 + Math.floor(Math.random() * 20000);
-  basis = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, [new URL("../server/rezeptkiste-sync.js", import.meta.url).pathname], {
-    env: { ...process.env, PORT: String(port), DATEN_DATEI: path.join(ordner, "listen.json") },
-    stdio: ["ignore", "pipe", "inherit"],
+  const prozess = spawn(process.execPath, [NODE_SERVER], {
+    env: { ...process.env, PORT: String(port), DATEN_DATEI: datei },
+    stdio: ["ignore", "pipe", "pipe"],
   });
   await new Promise((ok, fehler) => {
-    server.stdout.on("data", (d) => { if (String(d).includes("läuft")) ok(); });
-    server.on("exit", (code) => fehler(new Error("Sync-Server beendet mit Code " + code)));
+    prozess.stdout.on("data", (d) => { if (String(d).includes("läuft")) ok(); });
+    prozess.on("exit", (code) => fehler(new Error("Sync-Server beendet mit Code " + code)));
   });
-});
-
-after(async () => {
-  server.kill();
-  await rm(ordner, { recursive: true, force: true });
-});
-
-const anfrage = async (pfad, body) => {
-  const res = await fetch(basis + pfad, body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  return { status: res.status, json: await res.json() };
-};
-
-// Ein simuliertes Gerät: hält lokalen Zustand wie die App und gleicht wie abgleichen() ab
-function geraet(listeId, artikel) {
-  let st = { artikel, sync: { listeId, version: 1, ausstehend: [] } };
-  return {
-    get artikel() { return st.artikel; },
-    get ausstehend() { return st.sync.ausstehend; },
-    mutiere(ops) {
-      st = { ...st, artikel: opsAnwenden(st.artikel, ops), sync: { ...st.sync, ausstehend: [...st.sync.ausstehend, ...ops] } };
-    },
-    async abgleichen() {
-      const s = st.sync;
-      const anzahl = s.ausstehend.length;
-      const { json } = anzahl
-        ? await anfrage(`/api/listen/${s.listeId}/ops`, { ops: s.ausstehend })
-        : await anfrage(`/api/listen/${s.listeId}`);
-      st = abgleichUebernehmen(st, s.listeId, anzahl, json);
-    },
-  };
+  return { basis: `http://127.0.0.1:${port}`, prozess };
 }
 
-test("Server: zwei Geräte tippen gleichzeitig – keine Änderung geht verloren", async () => {
-  const start = [art("milch", "Milch"), art("brot", "Brot"), art("eier", "Eier")];
-  const { json: neu } = await anfrage("/api/listen", { artikel: start });
-  assert.equal(neu.version, 1);
+// Nachbau der Durable-Object-Umgebung von Cloudflare im Speicher: pro Liste ein
+// Objekt mit eigenem Speicher, Aufrufe nacheinander wie bei echten Durable Objects
+function cloudflareAttrappe() {
+  const objekte = new Map();
+  const objekt = (name) => {
+    if (!objekte.has(name)) {
+      const daten = new Map();
+      const storage = {
+        alarm: null,
+        async get(k) { return structuredClone(daten.get(k)); },
+        async put(k, v) { daten.set(k, structuredClone(v)); },
+        async deleteAll() { daten.clear(); storage.alarm = null; },
+        async setAlarm(t) { storage.alarm = t; },
+      };
+      const logik = new ListenLogik({ storage });
+      let kette = Promise.resolve();
+      const nacheinander = (f) => (kette = kette.then(f, f));
+      objekte.set(name, { storage, logik, stub: { bearbeite: (a, d) => nacheinander(() => logik.bearbeite(a, d)) } });
+    }
+    return objekte.get(name);
+  };
+  const env = { LISTEN: { idFromName: (n) => n, get: (n) => objekt(n).stub } };
+  return { env, objekt, objekte };
+}
 
-  const laden = geraet(neu.id, neu.artikel);
-  const zuhause = geraet(neu.id, neu.artikel);
+const backends = {
+  "Node-Server": async () => {
+    const ordner = await mkdtemp(path.join(tmpdir(), "rezeptkiste-sync-"));
+    const { basis, prozess } = await starteNodeServer(path.join(ordner, "listen.json"));
+    return {
+      fetch: (pfad, init) => fetch(basis + pfad, init),
+      stop: async () => { prozess.kill(); await rm(ordner, { recursive: true, force: true }); },
+    };
+  },
+  "Cloudflare-Worker": async () => {
+    const { env } = cloudflareAttrappe();
+    return { fetch: (pfad, init) => bearbeiteAnfrage(new Request("https://sync.test" + pfad, init), env), stop: async () => {} };
+  },
+};
+// Optional gegen einen laufenden Server, z. B. `npx wrangler dev` oder den Live-Worker:
+// SYNC_TEST_URL=http://localhost:8787 npm test
+if (process.env.SYNC_TEST_URL) {
+  backends["Server unter " + process.env.SYNC_TEST_URL] = async () => ({
+    fetch: (pfad, init) => fetch(process.env.SYNC_TEST_URL.replace(/\/+$/, "") + pfad, init),
+    stop: async () => {},
+  });
+}
 
-  // Beide ändern offline/gleichzeitig, bevor einer abgleicht
-  laden.mutiere([{ typ: "haken", key: "milch", checked: true }]);
-  laden.mutiere([{ typ: "haken", key: "brot", checked: true }]);
-  zuhause.mutiere([{ typ: "ergaenzen", artikel: art("kaffee", "Kaffee") }]);
-  zuhause.mutiere([{ typ: "entfernen", key: "eier" }]);
+for (const [name, starte] of Object.entries(backends)) {
+  describe(name, () => {
+    let backend;
+    before(async () => { backend = await starte(); });
+    after(() => backend.stop());
 
-  await laden.abgleichen();
-  await zuhause.abgleichen();
-  await laden.abgleichen(); // holt den Stand von zuhause
+    const anfrage = async (pfad, body) => {
+      const res = await backend.fetch(pfad, body === undefined ? {} : {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      });
+      return { status: res.status, json: res.status === 204 ? null : await res.json(), headers: res.headers };
+    };
 
-  const erwartet = [["milch", true], ["brot", true], ["kaffee", false]];
-  for (const g of [laden, zuhause]) {
-    assert.deepEqual(g.artikel.map((a) => [a.key, a.checked]), erwartet);
-    assert.deepEqual(g.ausstehend, []);
-  }
-  const { json: stand } = await anfrage(`/api/listen/${neu.id}`);
-  assert.equal(stand.version, 3);
-  assert.deepEqual(stand.artikel.map((a) => [a.key, a.checked]), erwartet);
+    // Ein simuliertes Gerät: hält lokalen Zustand wie die App und gleicht wie abgleichen() ab
+    function geraet(listeId, artikel) {
+      let st = { artikel, sync: { listeId, version: 1, ausstehend: [] } };
+      return {
+        get artikel() { return st.artikel; },
+        get ausstehend() { return st.sync.ausstehend; },
+        mutiere(ops) {
+          st = { ...st, artikel: opsAnwenden(st.artikel, ops), sync: { ...st.sync, ausstehend: [...st.sync.ausstehend, ...ops] } };
+        },
+        async abgleichen() {
+          const s = st.sync;
+          const anzahl = s.ausstehend.length;
+          const { json } = anzahl
+            ? await anfrage(`/api/listen/${s.listeId}/ops`, { ops: s.ausstehend })
+            : await anfrage(`/api/listen/${s.listeId}`);
+          st = abgleichUebernehmen(st, s.listeId, anzahl, json);
+        },
+      };
+    }
+
+    test("Server: zwei Geräte tippen gleichzeitig – keine Änderung geht verloren", async () => {
+      const start = [art("milch", "Milch"), art("brot", "Brot"), art("eier", "Eier")];
+      const { json: neu } = await anfrage("/api/listen", { artikel: start });
+      assert.equal(neu.version, 1);
+
+      const laden = geraet(neu.id, neu.artikel);
+      const zuhause = geraet(neu.id, neu.artikel);
+
+      // Beide ändern offline/gleichzeitig, bevor einer abgleicht
+      laden.mutiere([{ typ: "haken", key: "milch", checked: true }]);
+      laden.mutiere([{ typ: "haken", key: "brot", checked: true }]);
+      zuhause.mutiere([{ typ: "ergaenzen", artikel: art("kaffee", "Kaffee") }]);
+      zuhause.mutiere([{ typ: "entfernen", key: "eier" }]);
+
+      await laden.abgleichen();
+      await zuhause.abgleichen();
+      await laden.abgleichen(); // holt den Stand von zuhause
+
+      const erwartet = [["milch", true], ["brot", true], ["kaffee", false]];
+      for (const g of [laden, zuhause]) {
+        assert.deepEqual(g.artikel.map((a) => [a.key, a.checked]), erwartet);
+        assert.deepEqual(g.ausstehend, []);
+      }
+      const { json: stand } = await anfrage(`/api/listen/${neu.id}`);
+      assert.equal(stand.version, 3);
+      assert.deepEqual(stand.artikel.map((a) => [a.key, a.checked]), erwartet);
+    });
+
+    test("Server: erneut gesendete Ops (Antwort ging verloren) erzeugen keine Duplikate", async () => {
+      const { json: neu } = await anfrage("/api/listen", { artikel: [art("a", "Milch")] });
+      const ops = [{ typ: "ergaenzen", artikel: art("k", "Kaffee") }, { typ: "haken", key: "a", checked: true }];
+      await anfrage(`/api/listen/${neu.id}/ops`, { ops });
+      const { json } = await anfrage(`/api/listen/${neu.id}/ops`, { ops });
+      assert.deepEqual(json.artikel.map((a) => [a.key, a.checked]), [["a", true], ["k", false]]);
+    });
+
+    test("Server: Client- und Server-Logik kommen zum gleichen Ergebnis", async () => {
+      const start = [art("a", "Milch"), art("b", "Brot")];
+      const ops = [
+        { typ: "haken", key: "a", checked: true },
+        { typ: "ergaenzen", artikel: art("c", "Käse") },
+        { typ: "entfernen", key: "b" },
+        { typ: "ergaenzen", artikel: art("a", "Hafermilch") },
+        { typ: "haken", key: "c", checked: true },
+      ];
+      const { json: neu } = await anfrage("/api/listen", { artikel: start });
+      const { json } = await anfrage(`/api/listen/${neu.id}/ops`, { ops });
+      assert.deepEqual(json.artikel, opsAnwenden(start, ops));
+    });
+
+    test("Server: unbekannte Liste antwortet 404, die App behält ihren Stand", async () => {
+      const { status, json } = await anfrage("/api/listen/gibtsnicht");
+      assert.equal(status, 404);
+      const prev = zustand([], [art("a", "Milch")]);
+      assert.equal(abgleichUebernehmen(prev, "L1", 0, json), prev);
+    });
+
+    test("Server: kaputtes JSON ergibt 400, fremde Pfade 404, falsche Methode 405", async () => {
+      assert.equal((await anfrage("/api/listen", "kaputt")).status, 400);
+      assert.equal((await anfrage("/irgendwas")).status, 404);
+      assert.equal((await anfrage("/api/listen/__proto__")).status, 404);
+      const { json: neu } = await anfrage("/api/listen", { artikel: [] });
+      assert.equal((await anfrage(`/api/listen/${neu.id}/quatsch`, {})).status, 405);
+    });
+
+    test("Server: CORS erlaubt Anfragen aus der PWA", async () => {
+      const res = await backend.fetch("/api/listen", { method: "OPTIONS" });
+      assert.equal(res.status, 204);
+      assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+      const { headers } = await anfrage("/api/listen/gibtsnicht");
+      assert.equal(headers.get("Access-Control-Allow-Origin"), "*");
+    });
+  });
+}
+
+/* ---------- Besonderheiten der beiden Server ---------- */
+test("Cloudflare-Worker: Alarm löscht Listen nach 90 Tagen ohne Änderung", async () => {
+  const cf = cloudflareAttrappe();
+  const res = await bearbeiteAnfrage(new Request("https://sync.test/api/listen", {
+    method: "POST", body: JSON.stringify({ artikel: [art("a", "Milch")] }),
+  }), cf.env);
+  const { id } = await res.json();
+  const { storage, logik } = cf.objekt(id);
+  assert.ok(storage.alarm > Date.now() + AUFBEWAHRUNG_MS - 60_000, "Alarm liegt 90 Tage in der Zukunft");
+
+  await logik.alarm(); // noch frisch: bleibt
+  assert.ok(await storage.get("liste"));
+
+  const alt = await storage.get("liste");
+  await storage.put("liste", { ...alt, aktualisiert: Date.now() - AUFBEWAHRUNG_MS - 1000 });
+  await logik.alarm();
+  assert.equal(await storage.get("liste"), undefined);
+  const nachher = await bearbeiteAnfrage(new Request(`https://sync.test/api/listen/${id}`), cf.env);
+  assert.equal(nachher.status, 404);
 });
 
-test("Server: erneut gesendete Ops (Antwort ging verloren) erzeugen keine Duplikate", async () => {
-  const { json: neu } = await anfrage("/api/listen", { artikel: [art("a", "Milch")] });
-  const ops = [{ typ: "ergaenzen", artikel: art("k", "Kaffee") }, { typ: "haken", key: "a", checked: true }];
-  await anfrage(`/api/listen/${neu.id}/ops`, { ops });
-  const { json } = await anfrage(`/api/listen/${neu.id}/ops`, { ops });
-  assert.deepEqual(json.artikel.map((a) => [a.key, a.checked]), [["a", true], ["k", false]]);
-});
-
-test("Server: Client- und Server-Logik kommen zum gleichen Ergebnis", async () => {
-  const start = [art("a", "Milch"), art("b", "Brot")];
-  const ops = [
-    { typ: "haken", key: "a", checked: true },
-    { typ: "ergaenzen", artikel: art("c", "Käse") },
-    { typ: "entfernen", key: "b" },
-    { typ: "ergaenzen", artikel: art("a", "Hafermilch") },
-    { typ: "haken", key: "c", checked: true },
-  ];
-  const { json: neu } = await anfrage("/api/listen", { artikel: start });
-  const { json } = await anfrage(`/api/listen/${neu.id}/ops`, { ops });
-  assert.deepEqual(json.artikel, opsAnwenden(start, ops));
-});
-
-test("Server: unbekannte Liste antwortet 404, die App behält ihren Stand", async () => {
-  const { status, json } = await anfrage("/api/listen/gibtsnicht");
-  assert.equal(status, 404);
-  const prev = zustand([], [art("a", "Milch")]);
-  assert.equal(abgleichUebernehmen(prev, "L1", 0, json), prev);
+test("Node-Server: startet nicht mit kaputter Datendatei, statt sie zu überschreiben", async () => {
+  const ordner = await mkdtemp(path.join(tmpdir(), "rezeptkiste-sync-"));
+  const datei = path.join(ordner, "listen.json");
+  await writeFile(datei, "{ halb geschrie");
+  await assert.rejects(starteNodeServer(datei), /beendet mit Code 1/);
+  await rm(ordner, { recursive: true, force: true });
 });
