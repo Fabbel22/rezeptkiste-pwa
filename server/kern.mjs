@@ -49,6 +49,12 @@ export function bereinigeArtikel(liste) {
 /** Felder, die eine "aendern"-Operation setzen darf (Key und Haken bleiben). */
 const AENDERBARE_FELDER = ["name", "menge", "einheit", "notiz", "kategorie", "quellen"];
 
+/** Rezepte, mit denen eine Operation Zutaten auf die Liste bringt (nur für die Historie). */
+function rezepteVon(op) {
+  const rezepte = (Array.isArray(op.rezepte) ? op.rezepte : []).slice(0, 5).map((r) => String(r || "").trim().slice(0, 120)).filter(Boolean);
+  return rezepte.length ? { rezepte } : {};
+}
+
 /**
  * Wendet Operationen an. Optional ruft protokoll(eintrag) für jede Operation auf, die
  * tatsächlich etwas geändert hat (Grundlage der Historie; doppelt gesendete Ops erzeugen
@@ -71,7 +77,7 @@ export function opsAnwenden(artikel, ops, protokoll) {
       const alt = neu.find((x) => x.key === a.key);
       if (alt && JSON.stringify(alt) === JSON.stringify(a)) continue;
       neu = alt ? neu.map((x) => (x.key === a.key ? a : x)) : [...neu, a];
-      melde({ typ: "ergaenzen", key: a.key, name: a.name, ...(alt ? { vorhanden: true } : {}), ...(alt && alt.checked && !a.checked ? { wieder: true } : {}) });
+      melde({ typ: "ergaenzen", key: a.key, name: a.name, ...(alt ? { vorhanden: true } : {}), ...(alt && alt.checked && !a.checked ? { wieder: true } : {}), ...rezepteVon(op) });
     } else if (op.typ === "aendern" && op.felder && typeof op.felder === "object") {
       neu = neu.map((x) => {
         if (x.key !== String(op.key)) return x;
@@ -80,7 +86,7 @@ export function opsAnwenden(artikel, ops, protokoll) {
         const [a] = bereinigeArtikel([{ ...geaendert, key: x.key, checked: x.checked }]);
         if (!a) return x;
         const felder = AENDERBARE_FELDER.filter((f) => JSON.stringify(a[f]) !== JSON.stringify(x[f]));
-        if (felder.length) melde({ typ: "aendern", key: x.key, name: a.name, felder, ...(a.name !== x.name ? { vorher: x.name } : {}) });
+        if (felder.length) melde({ typ: "aendern", key: x.key, name: a.name, felder, ...(a.name !== x.name ? { vorher: x.name } : {}), ...rezepteVon(op) });
         return a;
       });
     } else if (op.typ === "haken") {

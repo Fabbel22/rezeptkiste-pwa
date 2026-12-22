@@ -15,7 +15,7 @@ import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { bearbeiteKonto } from "../worker/konto.mjs";
 import { d1, ladeMigration, kontoUmgebung } from "./d1-attrappe.mjs";
 import {
-  verlaufZeile, verlaufNachTagen, verlaufTag, verlaufUhrzeit, verlaufBloecke, verlaufZusammenfassung, bereinigeGeraetename, opsAnwenden as opsClient,
+  verlaufZeile, verlaufNachTagen, verlaufTag, verlaufUhrzeit, verlaufBloecke, verlaufNachArt, verlaufZusammenfassung, bereinigeGeraetename, opsAnwenden as opsClient, fasseZusammen, zutatenHinzufuegenOps,
 } from "../src/logik.mjs";
 
 const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, notiz: "", kategorie: "", checked, quellen: [] });
@@ -342,4 +342,42 @@ test("verlaufZusammenfassung: Artikel einmal je Zeile, letzter Haken zählt, ge�
     { label: "Geändert", artikel: ["Brot (Notiz, Kategorie)"] }, { label: "Abgehakt", artikel: ["Brot"] },
     { label: "Haken entfernt", artikel: ["Milch"] }, { label: "Entfernt", artikel: ["Eier"] },
   ]);
+});
+
+test("verlaufNachArt: jede Änderung einmal unter ihrer Art, ältere zuerst, auch zurückgenommene Haken", () => {
+  const gruppen = verlaufNachArt([
+    eintrag(1, 0, anna, "haken", "Milch", { checked: true }), eintrag(2, 1, anna, "ergaenzen", "Brot"),
+    eintrag(3, 2, anna, "haken", "Milch", { checked: false }), eintrag(4, 3, anna, "ergaenzen", "Eier"),
+    eintrag(5, 4, anna, "aendern", "Brot", { felder: ["notiz", "kategorie"] }), eintrag(6, 5, anna, "entfernen", "Eier"),
+    eintrag(7, 6, anna, "ergaenzen", "Brot", { vorhanden: true }),
+  ].reverse());
+  assert.deepEqual(gruppen.map((g) => [g.label, g.eintraege.map((e) => [e.nr, e.name, e.felder])]), [
+    ["Hinzugefügt", [[2, "Brot", ""], [4, "Eier", ""]]], ["Ergänzt", [[7, "Brot", ""]]],
+    ["Geändert", [[5, "Brot", "Notiz, Kategorie"]]], ["Abgehakt", [[1, "Milch", ""]]],
+    ["Haken entfernt", [[3, "Milch", ""]]], ["Entfernt", [[6, "Eier", ""]]],
+  ]);
+  assert.deepEqual(verlaufNachArt(), []);
+});
+
+test("Rezept zur Liste hinzugefügt: alle Zutaten stehen unter dem Rezept im Verlauf, auch schon vorhandene", () => {
+  const rezept = (titel, ...namen) => ({ rezept: { titel, portionen: 4, zutaten: namen.map((name) => ({ name, menge: 100, einheit: "g" })) }, portionen: 4 });
+  const dazu = (l, zeit, ...r) => listeAendern(l, zutatenHinzufuegenOps(l.artikel, fasseZusammen(r)), zeit, anna);
+  let l = dazu(neueListe([art("milch", "Milch")], 1, anna), 2, rezept("Pizza", "Mehl", "Hefe"));
+  l = dazu(l, 3, rezept("Brot", "Mehl", "Salz"));
+  l = dazu(l, 4, rezept("Pizza", "Mehl", "Hefe"));
+  const [block] = verlaufBloecke(historieSeite(l).eintraege);
+  assert.deepEqual(verlaufZusammenfassung(block.eintraege), [
+    { label: "Rezept „Pizza“", artikel: ["Hefe", "Mehl"] }, { label: "Rezept „Brot“", artikel: ["Mehl", "Salz"] },
+  ]);
+  assert.deepEqual(verlaufNachArt(block.eintraege).map((g) => [g.label, g.eintraege.map((e) => e.name + e.felder)]), [
+    ["Rezept „Pizza“", ["Hefe", "Mehl", "Hefe", "Mehl"]], ["Rezept „Brot“", ["Mehl", "Salz"]],
+  ]);
+  assert.equal(verlaufZeile(block.eintraege[0]).was, "hat {a} aus „Pizza“ hinzugefügt");
+  // Rezeptnamen kommen vom Gerät: der Server begrenzt sie
+  const boese = listeAendern(neueListe([], 1, anna), [
+    { typ: "ergaenzen", artikel: art("a", "A"), rezepte: [..."1234567"].map((z) => z.repeat(200)) },
+    { typ: "ergaenzen", artikel: art("b", "B"), rezepte: "quatsch" },
+  ], 2, anna).historie;
+  assert.deepEqual(boese[1].rezepte.map((r) => r.length), [120, 120, 120, 120, 120]);
+  assert.ok(!("rezepte" in boese[2]));
 });
