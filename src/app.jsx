@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useVerlauf } from "./verlauf.mjs";
+import { useVerlauf, scrolleZu } from "./verlauf.mjs";
 import {
   uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
   normalisiereImport, parseXmlRezepte, importUebersicht, fasseZusammen, opsAnwenden, abgleichUebernehmen,
@@ -91,7 +91,12 @@ html:has(.sheet-hg),html:has(.cook),html:has(.busy){overflow:hidden;}
 .navbtn.on .zahl{background:var(--karte);color:var(--tinte);}
 /* Handy: Navigation als Tab-Leiste unten, in Daumenreichweite */
 @media (max-width:719px){
-  .app{padding-bottom:calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));}
+  /* Nur der Inhalt scrollt, so läuft die Scrollleiste nicht über Kopf und Tab-Leiste */
+  html,body{height:100%;overflow:hidden;}
+  .app{position:fixed;inset:0;min-height:0;padding-bottom:0;display:flex;flex-direction:column;}
+  .hdr{position:relative;flex:none;}
+  .scrollflaeche{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-bottom:calc(var(--tab-h) + 1px + env(safe-area-inset-bottom));padding-bottom:24px;}
+  .app:has(.sheet-hg) .scrollflaeche,.app:has(.busy) .scrollflaeche{overflow:hidden;}
   .hdr .wrap{min-height:52px;padding-top:8px;padding-bottom:8px;}
   .brand{font-size:21px;}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(4,1fr);gap:0;
@@ -3094,7 +3099,7 @@ function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemel
   if (modus === "mitglieder") return <MitgliederVerwalten anfrage={anfrage} server={server} online={online} melde={melde} zurueck={() => setModus("uebersicht")} />;
   return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck}
     rezeptSync={rezeptSync} anzahlRezepte={anzahlRezepte}
-    mitglieder={() => { setModus("mitglieder"); window.scrollTo(0, 0); }} />;
+    mitglieder={() => { setModus("mitglieder"); scrolleZu(0); }} />;
 }
 
 /* Mitglieder verwalten (nur Admins): Konten, Rollen, Sperren, Passwort-Links, Einladungen */
@@ -3130,7 +3135,7 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
   const aendern = (n, felder, text) => aktion("/admin/nutzer/" + encodeURIComponent(n.id), { methode: "PATCH", body: felder }, text);
   const linkErzeugen = async (n) => {
     const r = await aktion("/admin/nutzer/" + encodeURIComponent(n.id) + "/passwortlink", { methode: "POST", body: {} });
-    if (r) { setLink({ anzeigename: r.daten.anzeigename, url: passwortLink(location.origin + location.pathname, r.daten.link, server) }); window.scrollTo(0, 0); }
+    if (r) { setLink({ anzeigename: r.daten.anzeigename, url: passwortLink(location.origin + location.pathname, r.daten.link, server) }); scrolleZu(0); }
   };
   const entfernen = (n) => aktion("/admin/nutzer/" + encodeURIComponent(n.id), { methode: "DELETE" }, "„" + n.anzeigename + "“ wurde entfernt.");
   const widerrufen = (e) => aktion("/admin/einladungen/" + encodeURIComponent(e.id), { methode: "DELETE" }, "Einladung widerrufen.");
@@ -4343,7 +4348,7 @@ export default function App() {
       if (e && e.liste) try { localStorage.setItem(BEITRITT_OFFEN, e.liste); } catch (x) {}
       ersetzen(e ? { name: "konto", modus: "anlegen", einladung: e } : { name: "konto", modus: "passwort", ruecksetzen: p });
       try { history.replaceState(history.state, "", window.location.pathname + window.location.search); } catch (x) {}
-      window.scrollTo(0, 0);
+      scrolleZu(0);
     };
     pruefen();
     window.addEventListener("hashchange", pruefen);
@@ -4659,6 +4664,7 @@ export default function App() {
           {nav()}
         </div>
       </header>
+      <div className="scrollflaeche">
       {!online && (
         <div className="offline">
           Offline-Modus: Rezepte & Einkaufsliste funktionieren.{kiAktiv ? " KI-Funktionen und Nährwerttabellen sind nur online verfügbar." : ""}
@@ -4752,6 +4758,7 @@ export default function App() {
             <button className="btn primaer" onClick={() => gehe({ name: "liste" })}>Zur Übersicht</button></div>
         )}
       </main>
+      </div>
 
       {view.name === "kochen" && aktuelles && (
         <KochModus rezept={aktuelles} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />

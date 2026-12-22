@@ -2,6 +2,14 @@
 // neue Seiten beginnen oben, beim Zurückgehen steht man wieder an derselben Stelle.
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 
+// Am Handy scrollt nur der Inhalt zwischen Kopf und Tab-Leiste, auf größeren Bildschirmen die ganze Seite
+const flaeche = () => {
+  const el = window.document.querySelector(".scrollflaeche");
+  return el && window.getComputedStyle(el).overflowY !== "visible" ? el : null;
+};
+const stelle = () => { const el = flaeche(); return el ? el.scrollTop : window.scrollY || 0; };
+export const scrolleZu = (y) => { const el = flaeche(); if (el) el.scrollTop = y; else window.scrollTo(0, y); };
+
 const FELDER = ["name", "id", "listeId", "modus"];
 export const gleicheSeite = (a, b) => !!a && !!b && FELDER.every(f => a[f] === b[f]);
 // Ohne Zusatzdaten (Import-Vorschau, Vorauswahl …) ist ein erneutes Antippen kein neuer Schritt
@@ -12,7 +20,7 @@ export function useVerlauf(start) {
   const pos = useRef(0);
   const [stand, setStand] = useState({ view: start, scroll: 0, schritt: 0 });
   const zeige = (view, scroll) => setStand(s => ({ view, scroll, schritt: s.schritt + 1 }));
-  const merkeStelle = () => { stapel.current[pos.current].scroll = window.scrollY || 0; };
+  const merkeStelle = () => { stapel.current[pos.current].scroll = stelle(); };
   const eintragen = (art) => {
     try { window.history[art]({ rk: pos.current }, ""); } catch (e) {}
   };
@@ -24,7 +32,7 @@ export function useVerlauf(start) {
   };
   const gehe = (view) => {
     const jetzt = stapel.current[pos.current];
-    if (gleicheSeite(jetzt.view, view) && schlicht(view) && schlicht(jetzt.view)) { window.scrollTo(0, 0); return; }
+    if (gleicheSeite(jetzt.view, view) && schlicht(view) && schlicht(jetzt.view)) { scrolleZu(0); return; }
     merkeStelle();
     // Ein Beitrittscode gilt nur einmal, beim Zurückgehen nicht noch einmal ausfüllen
     if (jetzt.view.beitretenCode) jetzt.view = { name: jetzt.view.name };
@@ -64,7 +72,7 @@ export function useVerlauf(start) {
     return () => window.removeEventListener("popstate", beiZurueck);
   }, []);
   useLayoutEffect(() => {
-    if (stand.schritt) window.scrollTo(0, stand.scroll);
+    if (stand.schritt) scrolleZu(stand.scroll);
   }, [stand.schritt]);
 
   const davor = pos.current > 0 ? stapel.current[pos.current - 1].view : null;
