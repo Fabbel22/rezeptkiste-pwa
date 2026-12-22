@@ -26,7 +26,8 @@ const basis = (url) => String(url || "").trim().replace(/\/+$/, "");
 /**
  * Liest einen Einladungslink aus dem Fragment der Adresse:
  * #einladung=<token>  oder  #einladung=<token>&server=<url-kodiert>
- * Liefert { token, server } (server ggf. "") oder null.
+ * Liefert { token, server } (server ggf. "") oder null; mit &liste=<code> zusätzlich { liste }:
+ * die gemeinsame Einkaufsliste, der die App nach dem Anlegen des Kontos beitritt.
  */
 export function liesEinladung(hash) {
   const text = String(hash || "").replace(/^#/, "");
@@ -36,15 +37,17 @@ export function liesEinladung(hash) {
   if (!/^[A-Za-z0-9_-]{20,200}$/.test(token)) return null;
   let server = basis(params.get("server") || "");
   if (server && !/^https?:\/\/[^\s/]+/i.test(server)) server = "";
-  return { token, server };
+  const liste = params.get("liste") || "";
+  return /^[A-Za-z0-9_-]{1,64}$/.test(liste) ? { token, server, liste } : { token, server };
 }
 
 /** Baut den Einladungslink zur App; der Server steht nur drin, wenn er vom Standard abweicht. */
-export function einladungsLink(appUrl, token, server) {
+export function einladungsLink(appUrl, token, server, liste) {
   const s = basis(server);
   const app = String(appUrl || "").replace(/#.*$/, "");
   return app + "#einladung=" + encodeURIComponent(token)
-    + (s && s !== STANDARD_KONTO_SERVER ? "&server=" + encodeURIComponent(s) : "");
+    + (s && s !== STANDARD_KONTO_SERVER ? "&server=" + encodeURIComponent(s) : "")
+    + (liste ? "&liste=" + encodeURIComponent(liste) : "");
 }
 
 /* ---------- Benutzername und Passwort ---------- */

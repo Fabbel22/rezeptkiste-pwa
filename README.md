@@ -160,7 +160,9 @@ dem nächsten Anmelden raus.
      dauerhaften Speicher (z. B. Render Free) verlieren dort die Listen bei jedem Neustart.
 2. **In der App**: ⚙ Einstellungen → Sync-Server-URL eintragen.
 3. **Einkauf → „Gemeinsame Liste starten"** → „Einladung teilen". Die anderen
-   treten per Code oder Einladungslink (`…#liste=CODE`) bei.
+   treten per Code oder Einladungslink (`…#liste=CODE`) bei. Der Knopf **Einladen** oben in der Liste
+   öffnet denselben Dialog. Admins können dort auch Personen ohne Konto einladen: ein Link
+   (`…#einladung=TOKEN&liste=CODE`) legt das Konto an und tritt danach der Liste bei.
 
 Verhalten: Abgleich alle ~4 Sekunden, Änderungen sind Operationen (abhaken,
 ergänzen, …) und gehen nicht verloren, wenn zwei gleichzeitig tippen. Offline
@@ -203,10 +205,11 @@ Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
 ### Konten (Entwurf)
 
 Erster Entwurf für Nutzerkonten im selben Worker (`worker/konto.mjs`, Daten in einer
-D1-Datenbank). Konten gibt es nur per Einladung; angemeldet wird per Passkey oder per
-einmaligem Wiederherstellungscode, danach gilt ein Sitzungs-Token
-(`Authorization: Bearer …`, 90 Tage, verlängert sich bei Nutzung). Tokens und Codes stehen
-nur als SHA-256-Hash in der Datenbank. Ohne Datenbank antwortet `/api/konto…` mit 503
+D1-Datenbank). Konten gibt es nur per Einladung; angemeldet wird mit Benutzername und Passwort oder
+per Passkey, danach gilt ein Sitzungs-Token (`Authorization: Bearer …`, 90 Tage, verlängert sich bei
+Nutzung). Das Passwort verlässt den Browser nicht: er leitet daraus mit PBKDF2 (600 000 Runden) einen
+Schlüssel ab, so bleibt der Worker im CPU-Limit des kostenlosen Plans. In der Datenbank stehen Tokens
+und Schlüssel nur als SHA-256-Hash. Ohne Datenbank antwortet `/api/konto…` mit 503
 „Konten nicht eingerichtet“ – und weil Listen eine Anmeldung brauchen, dann auch `/api/listen…`.
 
 Einrichten (einmalig, im Ordner `worker/`):
@@ -235,9 +238,9 @@ Einrichten (einmalig, im Ordner `worker/`):
    Die Antwort enthält `einladung` (einmalig, 7 Tage gültig). Damit registrieren:
    ```bash
    curl -X POST https://rezeptkiste-pwa.<name>.workers.dev/api/konto/registrieren \
-     -H "Content-Type: application/json" -d '{"einladung":"…","anzeigename":"Fabian"}'
+     -H "Content-Type: application/json" -d '{"einladung":"…","benutzername":"Fabian","schluessel":"…"}'
    ```
-   Die Antwort enthält das Sitzungs-Token und 10 Wiederherstellungscodes – sicher aufheben.
+   Einfacher: in der App den Link `…/#einladung=<einladung>` öffnen, sie berechnet den `schluessel`.
 
 Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (Standard
 `https://fabbel22.github.io`, mehrere durch Komma getrennt) unter `vars` setzen. CORS für
@@ -246,48 +249,55 @@ Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (S
 | Endpunkt | Zweck |
 |---|---|
 | `POST /api/konto/einladungen` `{rolle?}` | Einladung erzeugen (angemeldeter Admin oder `ADMIN_TOKEN`) |
-| `POST /api/konto/registrieren` `{einladung, anzeigename, geraet?}` | Konto anlegen → Sitzung + 10 Codes |
-| `POST /api/konto/anmelden/code` `{code, geraet?}` | Anmelden mit Wiederherstellungscode (je Code einmal) |
+| `POST /api/konto/registrieren` `{einladung, benutzername, schluessel, geraet?}` | Konto anlegen → Sitzung |
+| `POST /api/konto/anmelden/passwort` `{benutzername, schluessel, geraet?}` | Anmelden mit Benutzername und Passwort |
+| `POST /api/konto/passwort` `{benutzername?, schluessel, alterSchluessel?}` | Passwort festlegen oder ändern (angemeldet) |
+| `POST /api/konto/passwort/link/pruefen` `{token}` | Für wen ist der Passwort-Link? |
+| `POST /api/konto/passwort/link` `{token, benutzername?, schluessel, geraet?}` | Neues Passwort per Link → Sitzung |
+| `POST /api/konto/anmelden/code` `{code, geraet?}` | Nur ältere Konten ohne Passwort |
 | `POST /api/konto/anmelden/passkey/optionen` | WebAuthn-Optionen zum Anmelden → `{challengeId, optionen}` |
 | `POST /api/konto/anmelden/passkey` `{challengeId, antwort, geraet?}` | Anmelden mit Passkey |
-| `GET /api/konto` | eigene Daten, Passkeys, Sitzungen, Anzahl übriger Codes |
+| `GET /api/konto` | eigene Daten, Passkeys, Sitzungen |
 | `POST /api/konto/passkeys/optionen` | WebAuthn-Optionen zum Hinzufügen eines Passkeys |
 | `POST /api/konto/passkeys/registrieren` `{challengeId, antwort, name?}` | Passkey speichern |
 | `DELETE /api/konto/passkeys/:id` | eigenen Passkey entfernen |
 | `POST /api/konto/abmelden` | aktuelle Sitzung beenden |
 | `DELETE /api/konto/sitzungen/:id` | eine eigene Sitzung (anderes Gerät) beenden |
-| `DELETE /api/konto` | Konto löschen (Passkeys, Codes, Sitzungen werden entfernt) |
+| `DELETE /api/konto` | Konto löschen (Passwort, Passkeys, Sitzungen werden entfernt) |
 
-Challenges gelten 5 Minuten und nur einmal. Nach 10 Fehlversuchen (Code, Passkey, Einladung,
-Admin-Token) innerhalb von 15 Minuten antwortet der Worker für diese IP mit 429.
+Challenges gelten 5 Minuten und nur einmal. Nach 10 Fehlversuchen (Passwort, Code, Passkey,
+Einladung, Admin-Token) innerhalb von 15 Minuten antwortet der Worker für diese IP mit 429, nach 30
+falschen Passwörtern auch für den Benutzernamen.
 
 **In der App:** Mehr → Einstellungen → Konto. Admins erzeugen dort unter „Person einladen“ einen
 Einladungslink (`…/#einladung=<token>`, bei eigenem Server mit `&server=<url>`). Wer ihn öffnet,
-legt mit einem Anzeigenamen ein Konto an und bekommt einmalig 10 Wiederherstellungscodes (Kopieren
-oder als .txt; weiter geht es erst nach „Ich habe die Codes gesichert“). Auf anderen Geräten meldet
-man sich mit einem dieser Codes an. Die Kontoseite zeigt die angemeldeten Geräte (einzeln abmeldbar),
-die übrigen Codes, Abmelden (lokale Daten bleiben, außer man wählt es ausdrücklich) und Konto löschen.
+legt mit Benutzername und Passwort (mindestens 10 Zeichen) ein Konto an und meldet sich damit auf jedem
+Gerät an. Konten aus der Zeit der Wiederherstellungscodes legen auf der Kontoseite unter „Passwort“
+eines fest; bis dahin gilt „Noch ohne Passwort? Mit Code anmelden“, danach verfallen die Codes. Die
+Kontoseite zeigt außerdem die angemeldeten Geräte (einzeln abmeldbar), Abmelden (lokale Daten bleiben,
+außer man wählt es ausdrücklich) und Konto löschen. **Passwort vergessen:** Ein Admin erzeugt unter
+„Mitglieder verwalten“ einen Passwort-Link (`…/#passwort=<token>`, 24 Stunden, einmal).
 Passkeys sind freiwillig und werden nachträglich auf der Kontoseite hinzugefügt (benennen, entfernen);
 danach bietet die Anmeldung zusätzlich „Mit Passkey anmelden“. Sie gelten nur für die Domain der App
-(`RP_ID`), ein Umzug auf eine andere Adresse heißt: Passkeys neu anlegen. Die Codes bleiben der Rückweg.
+(`RP_ID`), ein Umzug auf eine andere Adresse heißt: Passkeys neu anlegen. Benutzername und Passwort bleiben der Rückweg.
 Das Sitzungs-Token liegt in `localStorage` unter `rezeptkiste-sitzung`; antwortet der Server mit 401,
 verwirft die App es und zeigt die Anmeldung. Server der Konten: aus der Einladung, sonst die
 Sync-Server-URL, sonst `https://rezeptkiste-pwa.rezeptkiste.workers.dev`.
 
 **Mitglieder verwalten (Admins):** Kontoseite → „Mitglieder verwalten“. Dort stehen alle Konten mit
-Rolle, „zuletzt aktiv“ (tagesgenau), Geräten und übrigen Codes. Pro Konto: zum Admin machen bzw. Admin
+Rolle, „zuletzt aktiv“ (tagesgenau), Geräten. Pro Konto: zum Admin machen bzw. Admin
 entziehen, sperren/entsperren (Sperren meldet sofort alle Geräte ab; gesperrte Konten können sich weder
-per Code noch per Passkey anmelden – 403 „Konto gesperrt“ – und nicht synchronisieren), neue
-Wiederherstellungscodes erzeugen (die alten werden ungültig, die neuen sieht der Admin nur einmal) und
+mit Passwort noch per Passkey anmelden – 403 „Konto gesperrt“ – und nicht synchronisieren),
+Passwort-Link erzeugen und
 entfernen (wie die Selbstlöschung: anonymisiert, alles abgemeldet). Darunter die offenen Einladungen
 (widerrufbar), die zuletzt angenommenen und „Person einladen“. Der letzte aktive Admin kann nicht
 herabgestuft, gesperrt oder entfernt werden (409); sich selbst sperren geht nie. Endpunkte (nur mit
 Admin-Sitzung, sonst 403): `GET /api/konto/admin/nutzer`, `PATCH /api/konto/admin/nutzer/<id>`
-(`{ rolle?, gesperrt? }`), `DELETE /api/konto/admin/nutzer/<id>`, `POST /api/konto/admin/nutzer/<id>/codes`,
+(`{ rolle?, gesperrt? }`), `DELETE /api/konto/admin/nutzer/<id>`, `POST /api/konto/admin/nutzer/<id>/passwortlink`,
 `GET /api/konto/admin/einladungen`, `DELETE /api/konto/admin/einladungen/<id>`.
 
 Dafür braucht die Datenbank die Migration `0002_mitglieder.sql` (Spalte `gesperrt_am`, öffentliche
-Einladungs-ID). **Reihenfolge beim Ausrollen:** erst
+Einladungs-ID), die Anmeldung mit Passwort `0004_passwort.sql`. **Reihenfolge beim Ausrollen:** erst
 `npx wrangler d1 migrations apply rezeptkiste-konten --remote`, dann den Worker deployen, dann die App.
 
 ## Rezepte auf allen Geräten (Konto)
