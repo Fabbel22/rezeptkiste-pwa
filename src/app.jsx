@@ -1884,7 +1884,9 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
       const res = anzahl
         ? await sendeOps(syncUrl, s.listeId, s.ausstehend)
         : await holeListe(syncUrl, s.listeId);
-      setEinkauf(prev => listeAktualisieren(prev, id, x => abgleichUebernehmen(x, s.listeId, anzahl, res)));
+      // Nichts gesendet und nichts Neues auf dem Server: Liste weder neu speichern noch neu zeichnen
+      if (anzahl || res.version !== s.version)
+        setEinkauf(prev => listeAktualisieren(prev, id, x => abgleichUebernehmen(x, s.listeId, anzahl, res)));
       markiere(id, true);
     } catch (e) { pruefeAbmeldung(e); markiere(id, false); }
     laeuft.current[id] = false;
@@ -2224,16 +2226,18 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
 
 /* Eintrag bearbeiten: Name, Menge, Einheit und eine freie Notiz */
 function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen }) {
-  const [f, setF] = useState({
-    name: artikel.name || "",
-    notiz: zusatzText(artikel),
-    kategorie: istKategorie(artikel.kategorie) ? artikel.kategorie : "",
-  });
-  const automatisch = KATEGORIEN.find(k => k.id === kategorieVon({ name: f.name }, nachschlagen)).name;
-  const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
+  // Name und Notiz verwaltet der Browser selbst (siehe ArtikelEingabe)
+  const nameRef = useRef(null);
+  const notizRef = useRef(null);
+  const [nameLeer, setNameLeer] = useState(!artikel.name);
+  const [kategorie, setKategorie] = useState(istKategorie(artikel.kategorie) ? artikel.kategorie : "");
+  // Die automatische Kategorie wird erst bestimmt, wenn der Name fertig eingegeben ist (Feld verlassen)
+  const [fertigerName, setFertigerName] = useState(artikel.name || "");
+  const automatisch = KATEGORIEN.find(k => k.id === kategorieVon({ name: fertigerName }, nachschlagen)).name;
   const ok = () => {
-    if (!f.name.trim()) return;
-    speichern({ name: f.name.trim(), menge: null, einheit: "", notiz: f.notiz.trim(), kategorie: f.kategorie });
+    const name = nameRef.current.value.trim();
+    if (!name) return;
+    speichern({ name, menge: null, einheit: "", notiz: notizRef.current.value.trim(), kategorie });
   };
   useEffect(() => {
     const esc = (e) => { if (e.key === "Escape") schliessen(); };
@@ -2245,12 +2249,13 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
       <div className="sheet" role="dialog" aria-modal="true" aria-label="Eintrag bearbeiten" onClick={e => e.stopPropagation()}>
         <h2>Eintrag bearbeiten</h2>
         <label className="feld" htmlFor="as-name">Name</label>
-        <input id="as-name" value={f.name} onChange={set("name")} onKeyDown={e => { if (e.key === "Enter") ok(); }} />
+        <input id="as-name" ref={nameRef} defaultValue={artikel.name || ""} onChange={e => setNameLeer(!e.target.value.trim())}
+          onBlur={e => setFertigerName(e.target.value)} onKeyDown={e => { if (e.key === "Enter") ok(); }} />
         <label className="feld" htmlFor="as-notiz">Notiz</label>
-        <input id="as-notiz" value={f.notiz} placeholder="z. B. 500 g, 2 Packungen, Bio" onChange={set("notiz")}
+        <input id="as-notiz" ref={notizRef} defaultValue={zusatzText(artikel)} placeholder="z. B. 500 g, 2 Packungen, Bio"
           onKeyDown={e => { if (e.key === "Enter") ok(); }} />
         <label className="feld" htmlFor="as-kategorie">Kategorie</label>
-        <select id="as-kategorie" value={f.kategorie} onChange={set("kategorie")}>
+        <select id="as-kategorie" value={kategorie} onChange={e => setKategorie(e.target.value)}>
           <option value="">Automatisch ({automatisch})</option>
           {KATEGORIEN.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
@@ -2258,7 +2263,7 @@ function ArtikelSheet({ artikel, nachschlagen, speichern, entfernen, schliessen 
           <p className="klein ton" style={{ margin: "10px 0 0" }}>Aus: {artikel.quellen.join(", ")}</p>
         )}
         <div className="zeile" style={{ marginTop: 18, flexWrap: "wrap" }}>
-          <button className="btn primaer" onClick={ok} disabled={!f.name.trim()} style={{ flex: 1 }}>Speichern</button>
+          <button className="btn primaer" onClick={ok} disabled={nameLeer} style={{ flex: 1 }}>Speichern</button>
           <button className="btn leise" onClick={schliessen}>Abbrechen</button>
           <button className="btn gefahr" onClick={entfernen}>Entfernen</button>
         </div>
@@ -2345,9 +2350,29 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
   );
 }
 
+/* Eingabezeile für neue Einträge. Den Text verwaltet der Browser selbst, nicht React: Ein Buchstabe
+   zeichnet so nicht die ganze Liste neu, und nichts schreibt beim schnellen Tippen ins Feld zurück. */
+function ArtikelEingabe({ hinzufuegen }) {
+  const feld = useRef(null);
+  const [leer, setLeer] = useState(true);
+  const dazu = () => {
+    if (!hinzufuegen(feld.current.value)) return;
+    feld.current.value = "";
+    setLeer(true);
+  };
+  return (
+    <div className="zeile" style={{ marginTop: 12 }}>
+      <input ref={feld} placeholder="Artikel, z. B. 500 g Mehl" enterKeyHint="done" aria-label="Artikel hinzufügen"
+        onChange={e => setLeer(!e.target.value.trim())}
+        onKeyDown={e => { if (e.key === "Enter") dazu(); }} />
+      <button className="btn primaer" onClick={dazu} disabled={leer}
+        style={{ whiteSpace: "nowrap" }} aria-label="Artikel hinzufügen">+ Dazu</button>
+    </div>
+  );
+}
+
 /* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im Zahnrad-Menü der Liste */
 function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
-  const [eingabe, setEingabe] = useState("");
   const [bearbeite, setBearbeite] = useState(null);
   const [name, setName] = useState(null);
   const [sicher, setSicher] = useState(null);
@@ -2367,13 +2392,13 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const verbunden = sync.verbunden[liste.id] !== false;
   const ausstehend = s ? (s.ausstehend || []).length : 0;
 
-  const hinzufuegen = () => {
+  const hinzufuegen = (eingabe) => {
     const p = parseArtikelEingabe(eingabe);
-    if (!p.name) return;
+    if (!p.name) return false;
     // „500 g Mehl“: Mehl mit der Notiz „500 g“
     const notiz = [fmtMenge(p.menge), p.einheit].filter(Boolean).join(" ");
     mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: "", menge: null, notiz, checked: false, quellen: [] } }]);
-    setEingabe("");
+    return true;
   };
   const namenSpeichern = () => {
     if (name !== null && name.trim()) umbenennen(name.trim());
@@ -2458,13 +2483,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
           <button className="btn leise klein" onClick={() => aktivSetzen(true)}>Aktivieren</button>
         </div>
       )}
-      <div className="zeile" style={{ marginTop: 12 }}>
-        <input value={eingabe} placeholder="Artikel, z. B. 500 g Mehl" enterKeyHint="done" aria-label="Artikel hinzufügen"
-          onChange={e => setEingabe(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter") hinzufuegen(); }} />
-        <button className="btn primaer" onClick={hinzufuegen} disabled={!eingabe.trim()}
-          style={{ whiteSpace: "nowrap" }} aria-label="Artikel hinzufügen">+ Dazu</button>
-      </div>
+      <ArtikelEingabe hinzufuegen={hinzufuegen} />
 
       {!artikel.length && (
         <div className="leer" style={{ padding: "36px 16px" }}>
