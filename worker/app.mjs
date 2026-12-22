@@ -11,6 +11,7 @@ import {
   neueListe, neueListeId, parseBody,
 } from "../server/kern.mjs";
 import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
+import { bearbeiteRezeptSync } from "./rezepte.mjs";
 
 async function leseBody(request) {
   const laenge = Number(request.headers.get("Content-Length") || 0);
@@ -25,6 +26,9 @@ export async function bearbeiteAnfrage(request, env) {
 
   // Konten haben eine eigene Datenbank und eigene Endpunkte (siehe konto.mjs)
   if (teile[0] === "api" && teile[1] === "konto") return bearbeiteKonto(request, env);
+
+  // Rezept-Abgleich über das Konto (siehe rezepte.mjs)
+  if (teile[0] === "api" && teile[1] === "sync" && teile.length === 2) return bearbeiteRezeptSync(request, env);
 
   // Listen: dieselben CORS-Regeln wie für Konten (nur die App-Adresse und localhost)
   const cors = corsHeader(request, env);
