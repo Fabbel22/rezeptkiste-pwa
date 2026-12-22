@@ -326,6 +326,12 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zeilenartikel.done .zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
 .zeilenartikel.done .zzusatz{color:var(--gedimmt);}
 .zicon{opacity:.45;filter:grayscale(1);}
+.einstellungen .gruppe{padding-top:22px;}
+.einstellungen .gruppe > h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--ton);margin:0 0 8px 4px;}
+.einstellungen .gruppe > .panel + .panel{margin-top:12px;}
+.einstellungen .gruppe > .panel:first-of-type{margin-top:0;}
+.einstellungen .status{margin:18px 4px 0;}
+.kidetails{margin-top:16px;padding-top:14px;border-top:1px solid var(--linie);}
 .schalter{display:inline-flex;background:var(--knopf);border-radius:12px;padding:3px;margin-top:8px;}
 .schalter button{border:none;background:transparent;font:inherit;font-weight:600;font-size:15px;color:var(--ton);
   min-height:40px;padding:0 18px;border-radius:9px;cursor:pointer;}
@@ -462,9 +468,10 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   .detailraster .p-zut{grid-area:zut;} .detailraster .p-zub{grid-area:zub;}
   .detailraster .p-nw{grid-area:nw;} .detailraster .p-tags{grid-area:tags;}
   .detailraster .p-zub li{line-height:1.6;}
-  .einstellungen{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;}
-  .einstellungen > h1{grid-column:1/-1;}
-  .einstellungen > .panel{margin-top:0;}
+  .detailraster.ohne-nw{grid-template-rows:auto 1fr;grid-template-areas:"zut zub" "tags zub";}
+  .einstellungen{columns:2;column-gap:16px;}
+  .einstellungen > h1,.einstellungen > .status{column-span:all;}
+  .einstellungen > .gruppe{break-inside:avoid;}
   .formular{max-width:920px;}
 }
 /* Desktop: Navigation als Seitenleiste links, Inhalt breiter */
@@ -538,6 +545,9 @@ function ladeOpenAiKey() { try { return localStorage.getItem(P + "openaikey") ||
 function sichereOpenAiKey(k) { try { localStorage.setItem(P + "openaikey", k); } catch (e) {} }
 function ladeAnbieter() { try { return localStorage.getItem(P + "kiprovider") === "openai" ? "openai" : "anthropic"; } catch (e) { return "anthropic"; } }
 function sichereAnbieter(a) { try { localStorage.setItem(P + "kiprovider", a === "openai" ? "openai" : "anthropic"); } catch (e) {} }
+// KI-Funktionen an/aus (Standard: an). Die Keys bleiben auch beim Ausschalten gespeichert.
+function ladeKiAktiv() { try { return localStorage.getItem(P + "ki") !== "aus"; } catch (e) { return true; } }
+function sichereKiAktiv(an) { try { localStorage.setItem(P + "ki", an ? "an" : "aus"); } catch (e) {} }
 function ladeSyncUrl() { try { return localStorage.getItem(P + "syncurl") || ""; } catch (e) { return ""; } }
 function sichereSyncUrl(u) { try { localStorage.setItem(P + "syncurl", u); } catch (e) {} }
 /* Gerätename (früher für den Verlauf, jetzt nur noch Vorschlag für den Namen der Sitzung) */
@@ -558,6 +568,7 @@ function sichereZuletzt(l) { try { localStorage.setItem(P + "zuletzt", JSON.stri
 let API_KEY = ladeApiKey();
 let OPENAI_KEY = ladeOpenAiKey();
 let KI_ANBIETER = ladeAnbieter();
+let KI_AKTIV = ladeKiAktiv();
 const aktiverKiKey = () => (KI_ANBIETER === "openai" ? OPENAI_KEY : API_KEY);
 
 /* ---------- Darstellung: hell, dunkel oder wie das System ---------- */
@@ -608,6 +619,7 @@ const KI_ANBIETER_LISTE = [["anthropic", "Anthropic (Claude)"], ["openai", "Open
 const OPENAI_MODELL = "gpt-6.2-astra";
 
 async function frageKI(content) {
+  if (!KI_AKTIV) throw new Error("die KI-Funktionen sind in den Einstellungen ausgeschaltet");
   if (typeof navigator !== "undefined" && !navigator.onLine)
     throw new Error("du bist offline - KI-Funktionen brauchen eine Internetverbindung");
   if (!aktiverKiKey())
@@ -752,6 +764,9 @@ async function extrahiereAusXml(file) {
     return lokal;
   }
   // Nur wenn lokal gar nichts erkannt wurde UND ein API-Key hinterlegt ist, hilft die KI aus.
+  if (!KI_AKTIV) {
+    throw new Error("Diese XML konnte nicht gelesen werden. Prüfe das Format.");
+  }
   if (!aktiverKiKey()) {
     throw new Error("Diese XML konnte lokal nicht gelesen werden und es ist kein API-Key hinterlegt. Prüfe das Format oder trag unter Einstellungen einen API-Key ein.");
   }
@@ -935,7 +950,7 @@ function Icon({ name }) {
 /* ---------- Startseite ---------- */
 const TAGESNAME = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" });
 
-function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurListe, neu, importieren, zumEinkauf }) {
+function StartView({ kiAktiv, rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurListe, neu, importieren, zumEinkauf }) {
   const jetzt = new Date();
   const { gruss, frage } = begruessung(jetzt.getHours());
   const tags = useMemo(() => haeufigeTags(rezepte, 10), [rezepte]);
@@ -978,9 +993,9 @@ function StartView({ rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurLis
           </p>
         </div>
         <div className="schritte">
-          {schritt(1, "Erstes Rezept anlegen", "Zutaten und Schritte eintippen, Schlagwörter vergibt die App.",
+          {schritt(1, "Erstes Rezept anlegen", kiAktiv ? "Zutaten und Schritte eintippen, Schlagwörter vergibt die App." : "Zutaten und Schritte eintippen.",
             <button className="btn primaer" onClick={neu}>+ Rezept anlegen</button>)}
-          {schritt(2, "Oder importieren", "Ein PDF oder eine XML-Datei einlesen, du prüfst nur noch.",
+          {schritt(2, "Oder importieren", kiAktiv ? "Ein PDF oder eine XML-Datei einlesen, du prüfst nur noch." : "Eine XML-Datei einlesen, du prüfst nur noch.",
             <button className="btn leise" onClick={importieren}>Rezept importieren</button>)}
           {schritt(3, "Einkaufen", "Aus Rezepten eine Einkaufsliste machen und sie mit anderen teilen.",
             <button className="btn leise" onClick={zumEinkauf}>Zur Einkaufsliste</button>)}
@@ -1145,7 +1160,7 @@ function RezeptBild({ rezept, className }) {
     : <span className={className + " ohne"} aria-hidden="true">🍲</span>;
 }
 
-function ListeView({ rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) {
+function ListeView({ kiAktiv, rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) {
   const [suche, setSuche] = useState("");
   const [filterAuf, setFilterAuf] = useState(false);
   const [aktiveTags, setAktiveTags] = useState([]);
@@ -1195,8 +1210,9 @@ function ListeView({ rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) 
         <div className="icon">🍲</div>
         <h2>Noch keine Rezepte in der Kiste</h2>
         <p className="klein" style={{ maxWidth: 420, margin: "10px auto 20px" }}>
-          Leg dein erstes Rezept an oder importiere eins als PDF oder XML –
-          Schlagwörter vergibt die App automatisch.
+          {kiAktiv
+            ? "Leg dein erstes Rezept an oder importiere eins als PDF oder XML – Schlagwörter vergibt die App automatisch."
+            : "Leg dein erstes Rezept an oder importiere eins als XML."}
         </p>
         <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
           <button className="btn primaer" onClick={neu}>+ Rezept anlegen</button>
@@ -1551,7 +1567,7 @@ function formLabel(bf) {
 
 const hellerKnopf = { background: "var(--feld)", color: "var(--tinte)", border: "1px solid var(--linie)" };
 
-function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen }) {
+function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen }) {
   const [neuerTag, setNeuerTag] = useState("");
   const [tagArt, setTagArt] = useState("zutatenTags");
   const [loeschenSicher, setLoeschenSicher] = useState(false);
@@ -1626,7 +1642,7 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
         )}
       </div>
 
-      <div className="detailraster">
+      <div className={"detailraster" + (kiAktiv || nw ? "" : " ohne-nw")}>
       <div className="panel p-zut">
         <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
           <h3>Zutaten</h3>
@@ -1671,12 +1687,12 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
         </ol>
       </div>
 
-      <div className="panel p-nw">
+      {(kiAktiv || nw) && <div className="panel p-nw">
         <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
           <h3>Nährwerte</h3>
-          <button className="btn leise" disabled={!online} onClick={naehrwerteBerechnen}>
+          {kiAktiv && <button className="btn leise" disabled={!online} onClick={naehrwerteBerechnen}>
             {nw ? "Neu berechnen (KI)" : "Berechnen (KI)"}
-          </button>
+          </button>}
         </div>
         {!nw ? (
           <p className="klein ton">
@@ -1708,16 +1724,16 @@ function DetailView({ rezept, online, bewerten, bearbeiten, loeschen, kochen, zu
             </p>
           </>
         )}
-      </div>
+      </div>}
 
       <div className="panel p-tags">
         <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
           <h3>Schlagwörter</h3>
-          <button className="btn leise" disabled={!online} onClick={tagsNeu}>Tags neu generieren (KI)</button>
+          {kiAktiv && <button className="btn leise" disabled={!online} onClick={tagsNeu}>Tags neu generieren (KI)</button>}
         </div>
         <div style={{ marginTop: 12 }}>
           {(rezept.zutatenTags || []).length + (rezept.kategorieTags || []).length + (rezept.kategorien || []).length === 0
-            ? <p className="klein ton">Noch keine Schlagwörter. Generiere sie per KI (online) oder füge unten manuell welche hinzu.</p>
+            ? <p className="klein ton">{kiAktiv ? "Noch keine Schlagwörter. Generiere sie per KI (online) oder füge unten manuell welche hinzu." : "Noch keine Schlagwörter. Füge unten welche hinzu."}</p>
             : <TagListe rezept={rezept} entfernbar onEntfernen={tagWeg} />}
         </div>
         <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
@@ -3453,7 +3469,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
 }
 
 /* ---------- Import ---------- */
-function ImportView({ fertig, sammel, fehler }) {
+function ImportView({ kiAktiv, fertig, sammel, fehler }) {
   const pdfRef = useRef(null);
   const xmlRef = useRef(null);
   const jsonRef = useRef(null);
@@ -3506,17 +3522,17 @@ function ImportView({ fertig, sammel, fehler }) {
     <div style={{ marginTop: 18 }}>
       <h1>Rezept importieren</h1>
       <p className="klein ton" style={{ maxWidth: 560 }}>
-        Wähle eine Datei von deinem Gerät – auch direkt vom Handy. PDFs liest die KI aus
-        (Titel, Zutaten, Schritte, Backform werden automatisch erkannt) – das braucht Internet
-        und einen API-Key (Einstellungen). XML wird lokal eingelesen und funktioniert auch offline.
+        Wähle eine Datei von deinem Gerät – auch direkt vom Handy.{" "}
+        {kiAktiv && "PDFs liest die KI aus (Titel, Zutaten, Schritte, Backform werden automatisch erkannt) – das braucht Internet und einen API-Key (Einstellungen). "}
+        XML wird lokal eingelesen und funktioniert auch offline.{" "}
         Vor dem Speichern siehst du eine Vorschau zum Korrigieren.
       </p>
       <div className="karten" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))" }}>
-        <button className="karte" onClick={() => pdfRef.current && pdfRef.current.click()} disabled={!!status}>
+        {kiAktiv && <button className="karte" onClick={() => pdfRef.current && pdfRef.current.click()} disabled={!!status}>
           <div style={{ fontSize: 34 }}>📄</div>
           <h3 style={{ margin: "8px 0 4px" }}>PDF importieren</h3>
           <p className="klein ton" style={{ margin: 0 }}>z.B. abfotografiertes oder gescanntes Rezept als PDF</p>
-        </button>
+        </button>}
         <button className="karte" onClick={() => xmlRef.current && xmlRef.current.click()} disabled={!!status}>
           <div style={{ fontSize: 34 }}>🗂️</div>
           <h3 style={{ margin: "8px 0 4px" }}>XML importieren</h3>
@@ -3678,7 +3694,7 @@ function FarbWahl({ theme, farbwahl, setFarbwahl }) {
   );
 }
 
-function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
+function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
   const backupRef = useRef(null);
   const [syncWert, setSyncWert] = useState(syncUrl);
   const [syncGespeichert, setSyncGespeichert] = useState(false);
@@ -3692,104 +3708,125 @@ function EinstellungenView({ apiKey, speichernKey, openAiKey, speichernOpenAiKey
   return (
     <div className="einstellungen" style={{ marginTop: 18 }}>
       <h1>Einstellungen</h1>
-      <div className="panel">
-        <h3>Konto</h3>
-        {sitzung ? <>
-          <p className="klein ton" style={{ maxWidth: 560 }}>Du bist angemeldet. Gemeinsame Listen synchronisieren, im Verlauf steht dein Name.</p>
-          <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("uebersicht")}>Konto verwalten</button>
-        </> : <>
+      <section className="gruppe">
+        <h2>Konto & Synchronisation</h2>
+        <div className="panel">
+          <h3>Konto</h3>
+          {sitzung ? <>
+            <p className="klein ton" style={{ maxWidth: 560 }}>Du bist angemeldet. Gemeinsame Listen synchronisieren, im Verlauf steht dein Name.</p>
+            <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("uebersicht")}>Konto verwalten</button>
+          </> : <>
+            <p className="klein ton" style={{ maxWidth: 560 }}>
+              Nicht angemeldet. Rezepte und Listen funktionieren auf diesem Gerät auch ohne Konto; zum Teilen und
+              Synchronisieren von Listen brauchst du eins. Konten gibt es nur per Einladung.
+            </p>
+            <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("anmelden")}>Anmelden</button>
+          </>}
+        </div>
+        <div className="panel">
+          <h3>Sync-Server (gemeinsame Einkaufsliste)</h3>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Nicht angemeldet. Rezepte und Listen funktionieren auf diesem Gerät auch ohne Konto; zum Teilen und
-            Synchronisieren von Listen brauchst du eins. Konten gibt es nur per Einladung.
+            Für die gemeinsame Live-Einkaufsliste braucht die App einen kleinen Sync-Server – er
+            liegt im App-Paket unter server/ (eine Node.js-Datei ohne Abhängigkeiten, Anleitung im
+            README). Trag hier seine Adresse ein, z.B. https://rezeptkiste-sync.example.com.
           </p>
-          <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("anmelden")}>Anmelden</button>
-        </>}
-      </div>
-      <div className="panel">
-        <h3>Darstellung</h3>
-        <p className="klein ton" style={{ maxWidth: 560 }}>
-          Hell, dunkel oder automatisch passend zur Einstellung deines Geräts.
-        </p>
-        <div className="zeile" role="radiogroup" aria-label="Farbschema" style={{ marginTop: 10, flexWrap: "wrap" }}>
-          {THEMES.map(([wert, label]) => (
-            <button key={wert} role="radio" aria-checked={theme === wert}
-              className={"chip" + (theme === wert ? " on" : "")} onClick={() => setTheme(wert)}>{label}</button>
-          ))}
+          <div className="zeile" style={{ maxWidth: 560, marginTop: 10 }}>
+            <input value={syncWert} placeholder="https://…" autoComplete="off"
+              onChange={e => { setSyncWert(e.target.value); setSyncGespeichert(false); }} />
+          </div>
+          <div className="zeile" style={{ marginTop: 12 }}>
+            <button className="btn primaer" onClick={() => { speichernSyncUrl(syncWert.trim()); setSyncGespeichert(true); }}>URL speichern</button>
+            {syncGespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
+          </div>
         </div>
-        <FarbWahl theme={theme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
-      </div>
-      <div className="panel">
-        <h3>KI-Anbieter & API-Key</h3>
-        <p className="klein ton" style={{ maxWidth: 560 }}>
-          Für die KI-Funktionen (automatische Schlagwörter, Nährwerte, PDF-Import) nutzt die App
-          Anthropic (Claude) oder OpenAI (ChatGPT). Die Keys werden ausschließlich lokal auf diesem
-          Gerät gespeichert und nur an den gewählten Anbieter gesendet.
-        </p>
-        <div className="zeile" role="radiogroup" aria-label="KI-Anbieter" style={{ marginTop: 10, flexWrap: "wrap" }}>
-          {KI_ANBIETER_LISTE.map(([a, label]) => (
-            <button key={a} role="radio" aria-checked={anbieter === a}
-              className={"chip" + (anbieter === a ? " on" : "")}
-              onClick={() => { setAnbieter(a); setGespeichert(false); }}>{label}</button>
-          ))}
+      </section>
+      <section className="gruppe">
+        <h2>Darstellung</h2>
+        <div className="panel">
+          <h3>Farbschema & Farben</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Hell, dunkel oder automatisch passend zur Einstellung deines Geräts.
+          </p>
+          <div className="zeile" role="radiogroup" aria-label="Farbschema" style={{ marginTop: 10, flexWrap: "wrap" }}>
+            {THEMES.map(([wert, label]) => (
+              <button key={wert} role="radio" aria-checked={theme === wert}
+                className={"chip" + (theme === wert ? " on" : "")} onClick={() => setTheme(wert)}>{label}</button>
+            ))}
+          </div>
+          <FarbWahl theme={theme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
         </div>
-        <p className="klein ton" style={{ maxWidth: 560, marginTop: 12 }}>
-          {openai ? "API-Key von platform.openai.com" : "API-Key von console.anthropic.com"}
-        </p>
-        <div className="zeile" style={{ maxWidth: 560, marginTop: 6 }}>
-          <input type={zeigen ? "text" : "password"} value={keyWert} placeholder={openai ? "sk-…" : "sk-ant-…"} autoComplete="off"
-            aria-label={openai ? "OpenAI API-Key" : "Anthropic API-Key"}
-            onChange={e => { (openai ? setOaWert : setWert)(e.target.value); setGespeichert(false); }} />
-          <button className="btn leise" onClick={() => setZeigen(z => !z)} style={{ whiteSpace: "nowrap" }}>
-            {zeigen ? "Verbergen" : "Zeigen"}
-          </button>
+      </section>
+      <section className="gruppe">
+        <h2>KI</h2>
+        <div className="panel">
+          <h3>KI-Funktionen</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Automatische Schlagwörter, Nährwerte und PDF-Import. Ausgeschaltet sind alle KI-Knöpfe
+            in der App ausgeblendet; gespeicherte Keys bleiben erhalten.
+          </p>
+          <div className="schalter" role="radiogroup" aria-label="KI-Funktionen">
+            {[[true, "An"], [false, "Aus"]].map(([an, label]) => (
+              <button key={label} role="radio" aria-checked={kiAktiv === an} className={kiAktiv === an ? "on" : ""}
+                onClick={() => setKiAktiv(an)}>{label}</button>
+            ))}
+          </div>
+          {kiAktiv && <div className="kidetails">
+            <h4 style={{ margin: 0 }}>Anbieter & API-Key</h4>
+            <p className="klein ton" style={{ maxWidth: 560 }}>
+              Die App nutzt Anthropic (Claude) oder OpenAI (ChatGPT). Die Keys werden ausschließlich lokal auf diesem
+              Gerät gespeichert und nur an den gewählten Anbieter gesendet.
+            </p>
+            <div className="zeile" role="radiogroup" aria-label="KI-Anbieter" style={{ marginTop: 10, flexWrap: "wrap" }}>
+              {KI_ANBIETER_LISTE.map(([a, label]) => (
+                <button key={a} role="radio" aria-checked={anbieter === a}
+                  className={"chip" + (anbieter === a ? " on" : "")}
+                  onClick={() => { setAnbieter(a); setGespeichert(false); }}>{label}</button>
+              ))}
+            </div>
+            <p className="klein ton" style={{ maxWidth: 560, marginTop: 12 }}>
+              {openai ? "API-Key von platform.openai.com" : "API-Key von console.anthropic.com"}
+            </p>
+            <div className="zeile" style={{ maxWidth: 560, marginTop: 6 }}>
+              <input type={zeigen ? "text" : "password"} value={keyWert} placeholder={openai ? "sk-…" : "sk-ant-…"} autoComplete="off"
+                aria-label={openai ? "OpenAI API-Key" : "Anthropic API-Key"}
+                onChange={e => { (openai ? setOaWert : setWert)(e.target.value); setGespeichert(false); }} />
+              <button className="btn leise" onClick={() => setZeigen(z => !z)} style={{ whiteSpace: "nowrap" }}>
+                {zeigen ? "Verbergen" : "Zeigen"}
+              </button>
+            </div>
+            <div className="zeile" style={{ marginTop: 12 }}>
+              <button className="btn primaer" style={{ whiteSpace: "nowrap" }} onClick={() => { (openai ? speichernOpenAiKey : speichernKey)(keyWert.trim()); setGespeichert(true); }}>Key speichern</button>
+              {gespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
+              {!gespeichert && !hatKey && <span className="klein ton">Für diesen Anbieter ist noch kein Key hinterlegt.</span>}
+            </div>
+          </div>}
         </div>
-        <div className="zeile" style={{ marginTop: 12 }}>
-          <button className="btn primaer" onClick={() => { (openai ? speichernOpenAiKey : speichernKey)(keyWert.trim()); setGespeichert(true); }}>Key speichern</button>
-          {gespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
-          {!gespeichert && !hatKey && <span className="klein ton">Für diesen Anbieter ist noch kein Key hinterlegt.</span>}
+      </section>
+      <section className="gruppe">
+        <h2>Daten</h2>
+        <div className="panel">
+          <h3>Daten, Backup & Gerätewechsel</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Alle Daten liegen lokal auf diesem Gerät und bleiben auch bei App-Updates erhalten
+            (ältere Datenstände werden beim Start automatisch auf das aktuelle Format migriert).
+            Für einen Gerätewechsel oder als Sicherung: Backup exportieren und auf dem anderen
+            Gerät importieren – vorhandene Rezepte werden dabei zusammengeführt, nichts geht verloren.
+          </p>
+          <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
+            <button className="btn primaer" onClick={backupExport}>Backup exportieren</button>
+            <button className="btn leise" onClick={() => backupRef.current && backupRef.current.click()}>Backup importieren</button>
+          </div>
+          <input ref={backupRef} type="file" accept=".json,application/json" style={{ display: "none" }}
+            onChange={e => { backupImport(e.target.files[0]); e.target.value = ""; }} />
         </div>
-      </div>
-      <div className="panel">
-        <h3>Sync-Server (gemeinsame Einkaufsliste)</h3>
-        <p className="klein ton" style={{ maxWidth: 560 }}>
-          Für die gemeinsame Live-Einkaufsliste braucht die App einen kleinen Sync-Server – er
-          liegt im App-Paket unter server/ (eine Node.js-Datei ohne Abhängigkeiten, Anleitung im
-          README). Trag hier seine Adresse ein, z.B. https://rezeptkiste-sync.example.com.
-        </p>
-        <div className="zeile" style={{ maxWidth: 560, marginTop: 10 }}>
-          <input value={syncWert} placeholder="https://…" autoComplete="off"
-            onChange={e => { setSyncWert(e.target.value); setSyncGespeichert(false); }} />
-        </div>
-        <div className="zeile" style={{ marginTop: 12 }}>
-          <button className="btn primaer" onClick={() => { speichernSyncUrl(syncWert.trim()); setSyncGespeichert(true); }}>URL speichern</button>
-          {syncGespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
-        </div>
-      </div>
-      <div className="panel">
-        <h3>Daten, Backup & Gerätewechsel</h3>
-        <p className="klein ton" style={{ maxWidth: 560 }}>
-          Alle Daten liegen lokal auf diesem Gerät und bleiben auch bei App-Updates erhalten
-          (ältere Datenstände werden beim Start automatisch auf das aktuelle Format migriert).
-          Für einen Gerätewechsel oder als Sicherung: Backup exportieren und auf dem anderen
-          Gerät importieren – vorhandene Rezepte werden dabei zusammengeführt, nichts geht verloren.
-        </p>
-        <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-          <button className="btn primaer" onClick={backupExport}>Backup exportieren</button>
-          <button className="btn leise" onClick={() => backupRef.current && backupRef.current.click()}>Backup importieren</button>
-        </div>
-        <input ref={backupRef} type="file" accept=".json,application/json" style={{ display: "none" }}
-          onChange={e => { backupImport(e.target.files[0]); e.target.value = ""; }} />
-      </div>
-      <div className="panel">
-        <h3>Status</h3>
-        <p className="klein" style={{ margin: "8px 0 0" }}>
-          Verbindung: {online ? "online" : "offline"} · KI: {openai ? "OpenAI" : "Anthropic"}, API-Key {hatKey ? "hinterlegt" : "noch nicht hinterlegt"}
-        </p>
-        <p className="klein ton" style={{ marginTop: 8 }}>
-          Offline kannst du Rezepte anlegen, bearbeiten, kochen und die Einkaufsliste nutzen.
-          KI-Funktionen und die Nährwerttabellen sind nur online verfügbar.
-        </p>
-      </div>
+      </section>
+      <p className="klein ton status">
+        Verbindung: {online ? "online" : "offline"}
+        {kiAktiv && <> · KI: {openai ? "OpenAI" : "Anthropic"}, API-Key {hatKey ? "hinterlegt" : "noch nicht hinterlegt"}</>}
+        <br />
+        Offline kannst du Rezepte anlegen, bearbeiten, kochen und die Einkaufsliste nutzen.
+        {kiAktiv ? " KI-Funktionen und die Nährwerttabellen sind nur online verfügbar." : ""}
+      </p>
     </div>
   );
 }
@@ -3809,6 +3846,7 @@ export default function App() {
   const [openAiKey, setOpenAiKey] = useState(ladeOpenAiKey());
   const [anbieter, setAnbieterState] = useState(ladeAnbieter());
   const [syncUrl, setSyncUrl] = useState(ladeSyncUrl());
+  const [kiAktiv, setKiAktivState] = useState(ladeKiAktiv);
   const [theme, setThemeState] = useState(ladeTheme);
   const [farbwahl, setFarbwahlState] = useState(ladeFarbwahl);
   const [rezeptAnsicht, setRezeptAnsichtState] = useState(ladeRezeptAnsicht);
@@ -3924,6 +3962,8 @@ export default function App() {
   const speichernKey = (k) => { setApiKey(k); sichereApiKey(k); };
   const speichernOpenAiKey = (k) => { setOpenAiKey(k); sichereOpenAiKey(k); };
   const setAnbieter = (a) => { setAnbieterState(a); sichereAnbieter(a); };
+  // KI_AKTIV sofort setzen, damit frageKI nie mit dem alten Stand arbeitet
+  const setKiAktiv = (an) => { KI_AKTIV = an; setKiAktivState(an); sichereKiAktiv(an); };
   const speichernSyncUrl = (u) => { setSyncUrl(u); sichereSyncUrl(u); };
   const setTheme = (t) => { setThemeState(t); sichereTheme(t); };
   const setFarbwahl = (w) => { const n = normalisiereFarbwahl(w); setFarbwahlState(n); sichereFarbwahl(n); };
@@ -3958,7 +3998,7 @@ export default function App() {
     if (!gesichert) return;
     const ohneTags = neue.filter(r => !r.zutatenTags.length && !r.kategorieTags.length).length;
     zeigeToast((neue.length === 1 ? "1 Rezept importiert." : neue.length + " Rezepte importiert.")
-      + (ohneTags ? " Schlagwörter kannst du im Rezept per KI ergänzen." : ""));
+      + (ohneTags && kiAktiv ? " Schlagwörter kannst du im Rezept per KI ergänzen." : ""));
   };
 
   const speichernAusForm = async (form, modus, zurueck) => {
@@ -3969,6 +4009,8 @@ export default function App() {
     if (modus !== "bearbeiten") {
       if (rezept.zutatenTags.length || rezept.kategorieTags.length) {
         // Schlagwörter kamen schon mit dem Import – nicht per KI überschreiben
+      } else if (!kiAktiv) {
+        // KI ausgeschaltet: ohne Hinweis speichern
       } else if (online && hatKiKey) {
         setBusy("Schlagwörter werden generiert …");
         try {
@@ -4139,7 +4181,7 @@ export default function App() {
       </header>
       {!online && (
         <div className="offline">
-          Offline-Modus: Rezepte & Einkaufsliste funktionieren. KI-Funktionen und Nährwerttabellen sind nur online verfügbar.
+          Offline-Modus: Rezepte & Einkaufsliste funktionieren.{kiAktiv ? " KI-Funktionen und Nährwerttabellen sind nur online verfügbar." : ""}
         </div>
       )}
 
@@ -4148,7 +4190,7 @@ export default function App() {
           <div className="leer"><div className="spinner" /><p>Rezepte werden geladen …</p></div>
         ) : view.name === "start" ? (
           <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
-          <StartView rezepte={rezepte} start={start} setStart={setStart} einkauf={einkauf} zuletzt={zuletzt}
+          <StartView kiAktiv={kiAktiv} rezepte={rezepte} start={start} setStart={setStart} einkauf={einkauf} zuletzt={zuletzt}
             oeffnen={(id) => { setView({ name: "detail", id }); window.scrollTo(0, 0); }}
             zurListe={() => setView({ name: "liste" })}
             neu={() => setView({ name: "neu" })}
@@ -4156,7 +4198,7 @@ export default function App() {
             zumEinkauf={(listeId) => { setView(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" }); window.scrollTo(0, 0); }} /></>
         ) : view.name === "liste" ? (
           <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
-          <ListeView rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
+          <ListeView kiAktiv={kiAktiv} rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
             oeffnen={(id) => setView({ name: "detail", id })}
             neu={() => setView({ name: "neu" })}
             importieren={() => setView({ name: "import" })} /></>
@@ -4178,7 +4220,7 @@ export default function App() {
             speichern={(f) => speichernAusForm(f, "import", view.zurueck)}
             abbrechen={() => setView(view.zurueck || { name: "import" })} />
         ) : view.name === "detail" && aktuelles ? (
-          <DetailView key={aktuelles.id} rezept={aktuelles} online={online}
+          <DetailView kiAktiv={kiAktiv} key={aktuelles.id} rezept={aktuelles} online={online}
             bewerten={(w) => aktualisiereRezept({ ...aktuelles, bewertung: w })}
             bearbeiten={() => setView({ name: "bearbeiten", id: aktuelles.id })}
             loeschen={() => loeschen(aktuelles)}
@@ -4205,7 +4247,7 @@ export default function App() {
             teilen={() => teilenListe(offeneListe)} setEinkauf={setEinkauf}
             melde={zeigeToast} syncUrl={syncUrl} zumAnmelden={zumAnmelden} />
         ) : view.name === "import" ? (
-          <ImportView
+          <ImportView kiAktiv={kiAktiv}
             fertig={(rezept) => setView({ name: "importVorschau", rezept })}
             sammel={({ gefunden, fehlgeschlagen }) => { setView({ name: "sammelImport", gefunden, fehlgeschlagen }); window.scrollTo(0, 0); }}
             fehler={zeigeToast} />
@@ -4215,7 +4257,7 @@ export default function App() {
             einzeln={(rezept) => setView({ name: "importVorschau", rezept, zurueck: view })}
             abbrechen={() => setView({ name: "import" })} />
         ) : view.name === "einstellungen" ? (
-          <EinstellungenView apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
+          <EinstellungenView kiAktiv={kiAktiv} setKiAktiv={setKiAktiv} apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
             theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung}
             zumKonto={(modus) => { setView({ name: "konto", modus }); window.scrollTo(0, 0); }} />
         ) : view.name === "konto" ? (
