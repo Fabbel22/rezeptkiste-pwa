@@ -54,20 +54,28 @@ self.addEventListener("fetch", (e) => {
 
 // Kochtimer abgelaufen, während das Handy gesperrt oder die App zu war (siehe worker/wecker.mjs).
 // Safari entzieht die Erlaubnis, wenn auf eine Push-Nachricht keine Mitteilung folgt, deshalb immer eine zeigen.
+// Neuere iPhones zeigen sie selbst und öffnen beim Antippen "navigate", dann laufen diese Funktionen nicht.
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data.json() || {}; } catch (x) {}
-  const n = d.notification || {};
+  const n = d.notification || e.notification || {};
   e.waitUntil(self.registration.showNotification(n.title || "⏰ Timer fertig", {
-    body: n.body || "", lang: "de", tag: "timer-" + (d.id || ""), icon: "./icon-192.png",
+    body: n.body || "", lang: "de", tag: "timer-" + (d.id || ""), icon: "./icon-192.png", data: { url: n.navigate || "./" },
     requireInteraction: true, vibrate: [180, 60, 180, 60, 180],
   }));
 });
 
+// Antippen führt zum Schritt mit dem Timer. Ist die App schon offen, wird sie nicht neu geladen,
+// sondern holt sich das Ziel aus der Ablage (holeTimerZiel in src/wecker.mjs).
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true })
-      .then((fenster) => (fenster.length ? fenster[0].focus() : self.clients.openWindow("./")))
-  );
+  const url = (e.notification.data && e.notification.data.url) || "./";
+  e.waitUntil((async () => {
+    const fenster = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (!fenster.length) return self.clients.openWindow(url);
+    const ablage = await caches.open("timer-ziel");
+    await ablage.put("./timer-ziel", new Response(JSON.stringify({ url, zeit: Date.now() })));
+    fenster[0].postMessage({ type: "TIMER_ZIEL" });
+    return fenster[0].focus();
+  })());
 });

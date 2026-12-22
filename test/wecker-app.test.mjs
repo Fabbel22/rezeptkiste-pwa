@@ -1,7 +1,7 @@
 // App-Seite der Timer-Mitteilungen: Anmelden und Abstellen beim Server, Push-Abo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { weckerAbgleich, holeAbo, pushLage } from "../src/wecker.mjs";
+import { weckerAbgleich, holeAbo, pushLage, timerLink, liesTimerLink, holeTimerZiel } from "../src/wecker.mjs";
 
 const T = (id, ende) => ({ id, ende, titel: "Suppe", schritt: 2 });
 function aufbau() {
@@ -61,4 +61,24 @@ test("pushLage", () => {
   assert.equal(pushLage(da("denied")), "blockiert");
   assert.equal(pushLage({ navigator: { serviceWorker: {}, standalone: false } }), "installieren");
   assert.equal(pushLage({ navigator: {} }), "unmoeglich");
+});
+
+test("Link zum Schritt: hin und zurück, Unsinn wird ignoriert", () => {
+  for (const rezeptId of ["abc123", "a:b/ü #1"]) {
+    assert.deepEqual(liesTimerLink(timerLink("https://app/x/", { rezeptId, schritt: 12 })), { rezeptId, schritt: 12 });
+  }
+  for (const h of ["", "#liste=abc", "#timer=abc", "#timer=abc:x", "#timer=%E0%A4%A:1", null]) assert.equal(liesTimerLink(h), null);
+});
+
+test("angetippte Mitteilung gilt einmal und nur kurz", async () => {
+  let inhalt = null;
+  const ablage = { has: async () => true, open: async () => ({
+    match: async () => inhalt && new Response(inhalt), delete: async () => { const da = !!inhalt; inhalt = null; return da; } }) };
+  const lege = () => { inhalt = JSON.stringify({ url: "https://app/#timer=r:3", zeit: 1000 }); };
+  lege();
+  assert.deepEqual(await holeTimerZiel(ablage, 2000), { rezeptId: "r", schritt: 3 });
+  assert.equal(await holeTimerZiel(ablage, 2000), null);
+  lege();
+  assert.equal(await holeTimerZiel(ablage, 1000 + 61_000), null);
+  assert.equal(await holeTimerZiel(undefined), null);
 });
