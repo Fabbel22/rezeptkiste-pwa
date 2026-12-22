@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Mehr Datenschutz: Die Schriftart kommt jetzt direkt mit der App statt von Google, und in den Einstellungen stehen die Quellen für Kategorien und Nährwerte." },
   { datum: "2026-12-22", text: "Fehlen bei einem importierten Rezept einzelne Nährwerte, ergänzt die App sie aus der Lebensmitteldatenbank und kennzeichnet sie als berechnet." },
   { datum: "2026-12-22", text: "Rezeptansicht aufgeräumt: Aktionen zu Nährwerten und Schlagwörtern stehen als ruhige Zeilen am Ende der Karte, und „Heute gekocht“ hakst du einfach ab." },
   { datum: "2026-12-22", text: "Nährwerte aus Import oder KI kannst du im Rezept jetzt mit der Berechnung aus der Lebensmitteldatenbank vergleichen, ohne sie zu überschreiben." },
