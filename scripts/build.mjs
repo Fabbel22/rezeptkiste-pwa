@@ -17,7 +17,7 @@ const PLATZHALTER = "<!-- APP_SCRIPT -->";
 const SW_PLATZHALTER = "__CACHE_VERSION__";
 
 // Dateien, die neben index.html ausgeliefert werden
-const STATISCH = ["sw.js", "manifest.json", "icon-192.png", "icon-512.png", "beispiel-rezept.xml"];
+const STATISCH = ["sw.js", "manifest.json", "icon-192.png", "icon-512.png", "beispiel-rezept.xml", "naehrwerte.json"];
 
 const ergebnis = await build({
   entryPoints: [path.join(root, "src/main.jsx")],
