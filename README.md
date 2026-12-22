@@ -368,6 +368,10 @@ wird. Nach Updates sucht die App beim Start und jedes Mal, wenn sie wieder in de
 *Settings → Pages → Build and deployment* als *Source* „GitHub Actions" wählen.
 Bei Pull Requests wird nur gebaut und geprüft, nicht veröffentlicht.
 
+**Changelog:** Ganz unten in den Einstellungen steht „Was ist neu“. Die Einträge stehen in
+`src/changelog.mjs`; jeder Pull Request mit sichtbaren Änderungen ergänzt dort oben einen (die
+Action prüft das, Ausnahme: `[kein-changelog]` in einer Commit-Nachricht).
+
 ## Tests
 
 Die Datenlogik (XML-Import auch mit mehreren Rezepten und Duplikat-Erkennung, Migration beim Start, Abgleich der gemeinsamen Liste,
