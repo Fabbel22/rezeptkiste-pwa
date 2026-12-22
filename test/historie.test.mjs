@@ -15,7 +15,7 @@ import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { bearbeiteKonto } from "../worker/konto.mjs";
 import { d1, ladeMigration, kontoUmgebung } from "./d1-attrappe.mjs";
 import {
-  verlaufZeile, verlaufNachTagen, verlaufTag, verlaufUhrzeit, verlaufBloecke, verlaufZusammenfassung, bereinigeGeraetename, opsAnwenden as opsClient,
+  verlaufZeile, verlaufNachTagen, verlaufTag, verlaufUhrzeit, verlaufBloecke, verlaufNachArt, verlaufZusammenfassung, bereinigeGeraetename, opsAnwenden as opsClient,
 } from "../src/logik.mjs";
 
 const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, notiz: "", kategorie: "", checked, quellen: [] });
@@ -342,4 +342,19 @@ test("verlaufZusammenfassung: Artikel einmal je Zeile, letzter Haken zählt, ge�
     { label: "Geändert", artikel: ["Brot (Notiz, Kategorie)"] }, { label: "Abgehakt", artikel: ["Brot"] },
     { label: "Haken entfernt", artikel: ["Milch"] }, { label: "Entfernt", artikel: ["Eier"] },
   ]);
+});
+
+test("verlaufNachArt: jede Änderung einmal unter ihrer Art, ältere zuerst, auch zurückgenommene Haken", () => {
+  const gruppen = verlaufNachArt([
+    eintrag(1, 0, anna, "haken", "Milch", { checked: true }), eintrag(2, 1, anna, "ergaenzen", "Brot"),
+    eintrag(3, 2, anna, "haken", "Milch", { checked: false }), eintrag(4, 3, anna, "ergaenzen", "Eier"),
+    eintrag(5, 4, anna, "aendern", "Brot", { felder: ["notiz", "kategorie"] }), eintrag(6, 5, anna, "entfernen", "Eier"),
+    eintrag(7, 6, anna, "ergaenzen", "Brot", { vorhanden: true }),
+  ].reverse());
+  assert.deepEqual(gruppen.map((g) => [g.label, g.eintraege.map((e) => [e.nr, e.name, e.felder])]), [
+    ["Hinzugefügt", [[2, "Brot", ""], [4, "Eier", ""]]], ["Ergänzt", [[7, "Brot", ""]]],
+    ["Geändert", [[5, "Brot", "Notiz, Kategorie"]]], ["Abgehakt", [[1, "Milch", ""]]],
+    ["Haken entfernt", [[3, "Milch", ""]]], ["Entfernt", [[6, "Eier", ""]]],
+  ]);
+  assert.deepEqual(verlaufNachArt(), []);
 });

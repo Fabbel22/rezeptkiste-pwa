@@ -6,7 +6,7 @@ import {
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
-  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit, verlaufBloecke, verlaufZusammenfassung,
+  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit, verlaufBloecke, verlaufNachArt, verlaufZusammenfassung,
   istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
@@ -510,8 +510,11 @@ button.menuezeile,label.menuezeile{cursor:pointer;}
 .verlauf-pfeil{flex:none;color:var(--ton);transition:transform .15s;}
 .verlauf-kopf[aria-expanded="true"] .verlauf-pfeil{transform:rotate(90deg);}
 .verlauf-summe{margin:2px 0 0;line-height:1.45;overflow-wrap:anywhere;}
-.verlauf-einzeln{list-style:none;margin:0;padding:0 0 0 12px;border-left:2px solid var(--linie);}
-.verlauf-einzeln li{padding:6px 0;border-bottom:0;}
+.verlauf-einzeln{padding-left:12px;border-left:2px solid var(--linie);}
+.verlauf-einzeln h4{margin:0;font-size:15px;font-weight:500;color:var(--ton);}
+.verlauf-einzeln section + section{margin-top:10px;}
+.verlauf-einzeln ul{list-style:none;margin:0;padding:0;}
+.verlauf-einzeln li{padding:4px 0;border-bottom:0;}
 .verlauf-marke{display:inline-block;margin-left:5px;padding:1px 6px;border:1px solid var(--linie);border-radius:999px;
   font-size:11px;font-weight:600;color:var(--ton);vertical-align:1px;}
 /* Startseite: Begrüßung, Zufallsrezept, Schnellzugriff */
@@ -3663,14 +3666,10 @@ function VerlaufBlock({ block }) {
   const [offen, setOffen] = useState(false);
   const { eintraege, von, bis } = block;
   const z = verlaufZeile(eintraege[0]);
-  const satz = (e) => {
-    const { was, artikel } = verlaufZeile(e);
-    const [vorher, nachher] = was.split("{a}");
-    return <>{vorher}{nachher !== undefined && <><b>{artikel}</b>{nachher}</>}</>;
-  };
+  const [vorher, nachher] = z.was.split("{a}");
   if (eintraege.length === 1) return (
     <li>
-      <span className="verlauf-text"><VerlaufWer zeile={z} /> {satz(eintraege[0])}</span>
+      <span className="verlauf-text"><VerlaufWer zeile={z} /> {vorher}{nachher !== undefined && <><b>{z.artikel}</b>{nachher}</>}</span>
       <span className="klein ton verlauf-zeit">{verlaufUhrzeit(bis)}</span>
     </li>
   );
@@ -3683,14 +3682,21 @@ function VerlaufBlock({ block }) {
         <span className="verlauf-pfeil" aria-hidden="true">›</span>
       </button>
       {offen ? (
-        <ul className="verlauf-einzeln">
-          {eintraege.map(e => (
-            <li key={e.nr}>
-              <span className="verlauf-text">{satz(e)}</span>
-              <span className="klein ton verlauf-zeit">{verlaufUhrzeit(e.zeit)}</span>
-            </li>
+        <div className="verlauf-einzeln">
+          {verlaufNachArt(eintraege).map(g => (
+            <section key={g.label} aria-label={g.label}>
+              <h4>{g.label}</h4>
+              <ul>
+                {g.eintraege.map(e => (
+                  <li key={e.nr}>
+                    <span className="verlauf-text">{e.name}{e.felder && <span className="ton"> ({e.felder})</span>}</span>
+                    <span className="klein ton verlauf-zeit">{verlaufUhrzeit(e.zeit)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       ) : verlaufZusammenfassung(eintraege).map(t => (
         <p key={t.label} className="verlauf-summe"><span className="ton">{t.label}:</span> {t.artikel.join(", ")}</p>
       ))}

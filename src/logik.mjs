@@ -1010,6 +1010,23 @@ export function verlaufBloecke(eintraege) {
   return bloecke;
 }
 
+const VERLAUF_ARTEN = ["Hinzugefügt", "Ergänzt", "Geändert", "Abgehakt", "Haken entfernt", "Entfernt"];
+const verlaufArt = (e) => e.typ === "ergaenzen" ? (e.vorhanden ? "Ergänzt" : "Hinzugefügt")
+  : e.typ === "aendern" ? "Geändert" : e.typ === "haken" ? (e.checked ? "Abgehakt" : "Haken entfernt") : "Entfernt";
+
+/** Alle Änderungen eines Blocks nach Art, ältere zuerst: [{ label, eintraege: [{ nr, zeit, name, felder }] }].
+    Anders als die Zusammenfassung lässt das nichts weg, auch keinen zurückgenommenen Haken. */
+export function verlaufNachArt(eintraege) {
+  const alle = [...(eintraege || [])].reverse();
+  return VERLAUF_ARTEN.map((label) => ({
+    label,
+    eintraege: alle.filter((e) => verlaufArt(e) === label).map((e) => ({
+      nr: e.nr, zeit: e.zeit, name: String(e.name || ""),
+      felder: e.typ === "aendern" && Array.isArray(e.felder) ? e.felder.map((f) => FELD_LABEL[f] || f).join(", ") : "",
+    })),
+  })).filter((g) => g.eintraege.length);
+}
+
 /** Ein Block als kurze Zeilen: [{ label, artikel: ["Milch", …] }]. Jeder Artikel steht je Zeile einmal,
     in der Reihenfolge der Änderungen; bei Haken zählt nur der letzte Stand. */
 export function verlaufZusammenfassung(eintraege) {
