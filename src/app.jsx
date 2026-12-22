@@ -26,6 +26,7 @@ import {
   ausBackup, gesendet, istGekocht, kochenMerken, kochstatistik, leereAktivitaet, normalisiereAktivitaet, rezepteErgaenzen,
   nurUngesendetes, tagVon, vomKonto, vomKontoLoesen,
 } from "../server/aktivitaet.mjs";
+import { ladeDatenbank, rechneNaehrwerte, rechnungVeraltet, sucheLebensmittel, wasFehlt } from "./naehrwerte.mjs";
 import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
 import { Emblem } from "./emblem.jsx";
 import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeugeKlingel } from "./timer.mjs";
@@ -315,6 +316,16 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .punkt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:baseline;}
 .tabelle.nwt td:first-child{font-weight:500;white-space:normal;width:auto;}
 .tabelle.nwt td+td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;width:110px;}
+.rechenweg{margin-top:12px;}
+.rechenweg button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:10px 4px;text-align:left;background:none;
+  border:0;border-bottom:1px solid var(--linie);color:var(--tinte);font:inherit;cursor:pointer;}
+.rechenweg button>span:first-child{min-width:0;overflow-wrap:anywhere;}
+.rechenweg small{display:block;color:var(--ton);font-size:13px;margin-top:2px;}
+.rechenweg .fehlt small{color:var(--rot);}
+.rechenweg .zahl{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.rechensumme{margin:14px 0 6px;font-variant-numeric:tabular-nums;}
+.nwfehlt{margin-top:8px;}
+.nwfehlt button{background:none;border:0;padding:4px;color:var(--gruen);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;}
 .tabelle.nwt th{font-size:12px;color:var(--ton);padding:6px;font-weight:700;text-align:right;
   text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--linie);}
 @media (max-width:560px){ .zutzeile{grid-template-columns:60px 58px 1fr 44px;gap:6px;} .zutzeile input{padding:9px 8px;} }
@@ -823,6 +834,29 @@ async function generiereTags(rezept) {
     kategorieTags: Array.isArray(j.kategorieTags) ? j.kategorieTags.map(String) : [],
   };
 }
+
+// Lebensmitteldatenbank: eigene Datei, damit die App ohne sie startet. Der Service Worker hält sie offline bereit.
+let lebensmittelDb = null;
+function holeLebensmittel() {
+  lebensmittelDb ||= fetch("./naehrwerte.json")
+    .then(a => { if (!a.ok) throw new Error("HTTP " + a.status); return a.json(); })
+    .then(ladeDatenbank)
+    .catch(e => { lebensmittelDb = null; throw e; });
+  return lebensmittelDb;
+}
+
+// Neue Rezepte ohne Nährwerte bekommen welche aus der Datenbank, vorhandene Werte bleiben unberührt.
+// Gibt false zurück, wenn die Datenbank nicht geladen werden konnte.
+async function naehrwerteErgaenzen(rezepte) {
+  const ohne = rezepte.filter(r => !r.naehrwerte);
+  if (!ohne.length) return true;
+  try {
+    const db = await holeLebensmittel();
+    for (const r of ohne) r.naehrwerte = rechneNaehrwerte(r, db);
+    return true;
+  } catch (e) { return false; }
+}
+const OHNE_NW = " Die Nährwerte konnten nicht berechnet werden.";
 
 async function berechneNaehrwerte(rezept) {
   const prompt =
@@ -2094,7 +2128,101 @@ function LevelView({ level, akt, rezepte }) {
   );
 }
 
-function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen, gekochtBox }) {
+/* So wurde gerechnet: je Zutat Lebensmittel, Gramm und kcal; beides lässt sich von Hand ändern */
+function RechenwegBlatt({ rezept, aendern, schliessen }) {
+  const [offen, setOffen] = useState(null); // ID der Zutat, die gerade zugeordnet wird
+  const nw = rezept.naehrwerte;
+  const gesamt = nw.rechnung.reduce((n, z) => n + (z.kcal || 0), 0);
+  const zeile = nw.rechnung.find(z => z.id === offen);
+  if (zeile) return (
+    <Blatt titel={zeile.name} schliessen={schliessen}>
+      <ZuordnungForm key={zeile.id} zeile={zeile} zurueck={() => setOffen(null)}
+        speichern={(felder) => { aendern(zeile.id, felder); setOffen(null); }} />
+    </Blatt>
+  );
+  return (
+    <Blatt titel="So wird gerechnet" schliessen={schliessen}>
+      <p className="klein ton" style={{ margin: "4px 0 0" }}>
+        Jede Zutat wird in Gramm umgerechnet und mit den Werten je 100 g aus dem Bundeslebensmittelschlüssel
+        multipliziert. Stückzahlen und Löffel sind Durchschnittsgewichte. Stimmt etwas nicht, tippe die Zutat an.
+      </p>
+      <div className="rechenweg">
+        {nw.rechnung.map(z => {
+          const fehlt = wasFehlt(z);
+          return (
+            <button key={z.id} className={fehlt ? "fehlt" : ""} onClick={() => setOffen(z.id)}>
+              <span>
+                <b>{[z.menge, z.name].filter(Boolean).join(" ")}</b>
+                <small>{fehlt === "lebensmittel" ? "Nicht gefunden, bitte zuordnen"
+                  : fehlt === "menge" ? z.lebensmittel + " · Gramm fehlen, zählt nicht mit"
+                  : z.gering ? "Fällt kaum ins Gewicht, zählt nicht mit"
+                  : !z.code ? "Zählt nicht mit" : z.lebensmittel}</small>
+              </span>
+              <span className="zahl">
+                {z.gramm !== null && z.code ? fmtMenge(z.gramm) + " g" : "–"}
+                <small>{z.kcal !== null ? z.kcal + " kcal" : ""}</small>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="rechensumme">
+        {gesamt} kcal ÷ {fmtMenge(rezept.portionen)} {rezept.portionen === 1 ? "Portion" : "Portionen"} = <b>{fmtMenge(nw.proPortion.kcal || 0)} kcal pro Portion</b>
+      </p>
+      <p className="klein ton">
+        Daten: Max Rubner-Institut (2025), <a href="https://doi.org/10.25826/Data20251217-134202-0" target="_blank" rel="noreferrer">Bundeslebensmittelschlüssel 4.0</a>,
+        Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noreferrer">CC BY 4.0</a>, Auszug, gerundet
+      </p>
+    </Blatt>
+  );
+}
+
+function ZuordnungForm({ zeile, speichern, zurueck }) {
+  const [text, setText] = useState("");
+  const [db, setDb] = useState(null);
+  const [fehler, setFehler] = useState(false);
+  const [wahl, setWahl] = useState({ code: zeile.code, name: zeile.lebensmittel });
+  const [gramm, setGramm] = useState(zeile.gramm === null ? "" : fmtMenge(zeile.gramm));
+  useEffect(() => {
+    let da = true;
+    holeLebensmittel().then(d => { if (da) setDb(d); }, () => { if (da) setFehler(true); });
+    return () => { da = false; };
+  }, []);
+  const gefunden = useMemo(() => (db ? sucheLebensmittel(text, db) : []), [db, text]);
+  const g = parseNum(gramm);
+  const fertig = () => {
+    const felder = {};
+    if (wahl.code !== zeile.code) Object.assign(felder, { code: wahl.code, codeFest: true });
+    if (g !== null && g >= 0 && g !== zeile.gramm) Object.assign(felder, { gramm: g, grammFest: true });
+    speichern(felder);
+  };
+  return (
+    <>
+      <label className="klein ton" style={{ display: "block", marginTop: 10 }}>{zeile.menge ? "Gewicht von " + zeile.menge + " in Gramm" : "Gewicht in Gramm"}
+        <input value={gramm} inputMode="decimal" onChange={e => setGramm(e.target.value)} style={{ display: "block", width: 120, marginTop: 4 }} />
+      </label>
+      <p style={{ margin: "14px 0 0" }}><span className="klein ton">Lebensmittel</span><br /><b>{wahl.name || "Noch keins zugeordnet"}</b></p>
+      <input value={text} onChange={e => setText(e.target.value)} placeholder="Anderes Lebensmittel suchen …" aria-label="Lebensmittel suchen"
+        disabled={!db} style={{ marginTop: 8 }} />
+      {fehler && <p className="klein ton">Die Lebensmittel konnten nicht geladen werden. Prüfe deine Verbindung.</p>}
+      {db && text.trim() && !gefunden.length && <p className="klein ton">Nichts gefunden. Versuch einen allgemeineren Namen.</p>}
+      <div className="rechenweg">
+        {gefunden.map(e => (
+          <button key={e.code} onClick={() => { setWahl({ code: e.code, name: e.name }); setText(""); }}>
+            <span>{e.name}</span><span className="zahl"><small>{typeof e.werte[0] === "number" ? Math.round(e.werte[0]) + " kcal/100 g" : ""}</small></span>
+          </button>
+        ))}
+      </div>
+      <div className="sheetfuss" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <button className="btn primaer" onClick={fertig}>Übernehmen</button>
+        <button className="btn leise" onClick={zurueck}>Zurück</button>
+        <button className="btn leise" onClick={() => speichern({ code: "", codeFest: true })}>Nicht mitrechnen</button>
+      </div>
+    </>
+  );
+}
+
+function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen, gekochtBox }) {
   const [neuerTag, setNeuerTag] = useState("");
   const [tagArt, setTagArt] = useState("zutatenTags");
   const [loeschenSicher, setLoeschenSicher] = useState(false);
@@ -2127,6 +2255,9 @@ function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, k
   };
 
   const nw = rezept.naehrwerte;
+  const ausDatenbank = !!nw && nw.quelle === "datenbank" && Array.isArray(nw.rechnung);
+  const fehlend = ausDatenbank ? nw.rechnung.filter(wasFehlt) : [];
+  const [rechenweg, setRechenweg] = useState(false);
   const nwWert = (obj, k, einheit) =>
     obj && obj[k] !== undefined && obj[k] !== null ? fmtMenge(obj[k]) + " " + einheit : "–";
 
@@ -2219,7 +2350,8 @@ function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, k
       {(kiAktiv || nw) && <div className="panel p-nw">
         <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
           <h3>Nährwerte</h3>
-          {kiAktiv && <button className="btn leise" disabled={!online} onClick={naehrwerteBerechnen}>
+          {ausDatenbank ? <button className="btn leise" onClick={() => setRechenweg(true)}>ⓘ So wird gerechnet</button>
+            : kiAktiv && <button className="btn leise" disabled={!online} onClick={naehrwerteBerechnen}>
             {nw ? "Neu berechnen (KI)" : "Berechnen (KI)"}
           </button>}
         </div>
@@ -2245,15 +2377,24 @@ function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, k
                 ))}
               </tbody>
             </table>
+            {fehlend.length > 0 && (
+              <p className="klein nwfehlt">
+                Nicht mitgerechnet: {fehlend.map(z => z.name).join(", ")}.{" "}
+                <button onClick={() => setRechenweg(true)}>Ergänzen</button>
+              </p>
+            )}
             {nw.hinweis && <p className="klein ton" style={{ marginTop: 8 }}>{nw.hinweis}</p>}
             <p className="klein ton" style={{ marginTop: 8 }}>
               {nw.quelle === "import"
                 ? "Aus dem Import übernommen (pro Portion)"
+                : nw.quelle === "datenbank" ? "Berechnet aus den Zutaten mit dem Bundeslebensmittelschlüssel"
                 : `KI-Schätzung auf Basis der Zutaten (Portion = 1 von ${basisP} im Originalrezept)`} · Stand: {new Date(nw.stand).toLocaleDateString("de-DE")}
             </p>
           </>
         )}
       </div>}
+
+      {rechenweg && ausDatenbank && <RechenwegBlatt rezept={rezept} aendern={rechnungAendern} schliessen={() => setRechenweg(false)} />}
 
       <div className="panel p-tags">
         <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
@@ -5149,7 +5290,7 @@ function EinstellungenView({ timerPush, kiAktiv, setKiAktiv, apiKey, speichernKe
         <div className="panel">
           <h3>KI-Funktionen</h3>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Automatische Schlagwörter, Nährwerte und PDF-Import. Ausgeschaltet sind alle KI-Knöpfe
+            Automatische Schlagwörter, PDF-Import und Nährwerte für ältere Rezepte. Ausgeschaltet sind alle KI-Knöpfe
             in der App ausgeblendet; gespeicherte Keys bleiben erhalten.
           </p>
           <div className="schalter" role="radiogroup" aria-label="KI-Funktionen">
@@ -5213,7 +5354,7 @@ function EinstellungenView({ timerPush, kiAktiv, setKiAktiv, apiKey, speichernKe
         {kiAktiv && <> · KI: {openai ? "OpenAI" : "Anthropic"}, API-Key {hatKey ? "hinterlegt" : "noch nicht hinterlegt"}</>}
         <br />
         Offline kannst du Rezepte anlegen, bearbeiten, kochen und die Einkaufsliste nutzen.
-        {kiAktiv ? " KI-Funktionen und die Nährwerttabellen sind nur online verfügbar." : ""}
+        {kiAktiv ? " KI-Funktionen sind nur online verfügbar." : ""}
       </p>
       <Changelog />
     </div>
@@ -5400,14 +5541,15 @@ export default function App() {
 
   // Mehrere importierte Rezepte auf einmal speichern (ohne Vorschau je Rezept).
   // KI-Schlagwörter gibt es hier nicht automatisch, sonst wären es viele Anfragen auf einmal.
-  const speichernSammel = (liste) => {
+  const speichernSammel = async (liste) => {
     const neue = liste.map(normalisiereForm);
+    const mitNw = await naehrwerteErgaenzen(neue);
     const gesichert = speichereRezepte(liste => [...liste, ...neue]);
     ersetzen({ name: "liste" });
     if (!gesichert) return;
     const ohneTags = neue.filter(r => !r.zutatenTags.length && !r.kategorieTags.length).length;
     zeigeToast((neue.length === 1 ? "1 Rezept importiert." : neue.length + " Rezepte importiert.")
-      + (ohneTags && kiAktiv ? " Schlagwörter kannst du im Rezept per KI ergänzen." : ""));
+      + (ohneTags && kiAktiv ? " Schlagwörter kannst du im Rezept per KI ergänzen." : "") + (mitNw ? "" : OHNE_NW));
   };
 
   const speichernAusForm = async (form, modus, sammelSeite) => {
@@ -5435,7 +5577,15 @@ export default function App() {
       } else {
         hinweis = online
           ? "Gespeichert. Für KI-Tags fehlt der API-Key (Einstellungen)."
-          : "Offline gespeichert. Schlagwörter & Nährwerte kannst du online per KI ergänzen.";
+          : "Offline gespeichert. Schlagwörter kannst du online per KI ergänzen.";
+      }
+      if (!await naehrwerteErgaenzen([rezept])) hinweis += OHNE_NW;
+    } else if (rezept.naehrwerte && rezept.naehrwerte.quelle === "datenbank") {
+      // Aus den Zutaten berechnet: bei geänderten Zutaten neu rechnen, eigene Zuordnungen behalten
+      const vorher = rezepte.find(r => r.id === rezept.id);
+      if (!vorher || rechnungVeraltet(vorher, rezept)) {
+        try { rezept.naehrwerte = rechneNaehrwerte(rezept, await holeLebensmittel(), rezept.naehrwerte.rechnung || []); }
+        catch (e) { hinweis += " Die Nährwerte sind noch auf dem alten Stand."; }
       }
     }
     const gesichert = speichereRezepte(liste => liste.some(r => r.id === rezept.id)
@@ -5476,7 +5626,19 @@ export default function App() {
     setBusy(null);
   };
 
-  const geteiltesHinzufuegen = (rezept) => {
+  // Zutat im Rechenweg von Hand zuordnen oder wiegen
+  const rechnungAendern = async (rezept, id, felder) => {
+    if (!Object.keys(felder).length) return;
+    try {
+      const db = await holeLebensmittel();
+      const bisher = rezept.naehrwerte.rechnung.map(z => (z.id === id ? { ...z, ...felder } : z));
+      ergaenzeRezept(rezept.id, { naehrwerte: rechneNaehrwerte(rezept, db, bisher) });
+    } catch (e) { zeigeToast("Die Lebensmittel konnten nicht geladen werden. Prüfe deine Verbindung."); }
+  };
+
+  const geteiltesHinzufuegen = async (geteilt) => {
+    const rezept = { ...geteilt };
+    await naehrwerteErgaenzen([rezept]);
     if (!speichereRezepte(liste => [...liste, rezept])) return;
     ersetzen({ name: "detail", id: rezept.id });
     zeigeToast("Rezept hinzugefügt.");
@@ -5665,7 +5827,7 @@ export default function App() {
       <div className="scrollflaeche">
       {!online && (
         <div className="offline">
-          Offline-Modus: Rezepte & Einkaufsliste funktionieren.{kiAktiv ? " KI-Funktionen und Nährwerttabellen sind nur online verfügbar." : ""}
+          Offline-Modus: Rezepte & Einkaufsliste funktionieren.{kiAktiv ? " KI-Funktionen sind nur online verfügbar." : ""}
         </div>
       )}
 
@@ -5725,6 +5887,7 @@ export default function App() {
             zurEinkaufsliste={() => gehe({ name: "einkauf", vorauswahl: aktuelles.id })}
             tagsAendern={aktualisiereRezept}
             tagsNeu={() => tagsNeuGenerieren(aktuelles)}
+            rechnungAendern={(id, felder) => rechnungAendern(aktuelles, id, felder)}
             naehrwerteBerechnen={() => naehrwerteBerechnen(aktuelles)}
             teilen={() => setTeilenAuf(true)}
             gekochtBox={<GekochtBox rezept={aktuelles} rezepte={rezepte} akt={aktivitaet.akt}
