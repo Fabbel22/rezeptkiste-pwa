@@ -166,9 +166,8 @@ dem nächsten Anmelden raus.
      sonst blockt der Browser die Anfragen aus der PWA (Mixed Content). Plattformen ohne
      dauerhaften Speicher (z. B. Render Free) verlieren dort die Listen bei jedem Neustart.
 2. **In der App**: ⚙ Einstellungen → Sync-Server-URL eintragen.
-3. **Einkauf → „Gemeinsame Liste starten"** → „Einladung teilen". Die anderen
-   treten per Code oder Einladungslink (`…#liste=CODE`) bei. Der Knopf **Einladen** oben in der Liste
-   öffnet denselben Dialog. Admins können dort auch Personen ohne Konto einladen: ein Link
+3. **Einkauf → ⋯ der Liste → „Teilen und einladen"** → „Gemeinsame Liste starten" → „Einladung senden".
+   Die anderen treten per Einladungslink (`…#liste=CODE`) oder über **Einkauf → „Neu"** mit dem Code bei. Admins können dort auch Personen ohne Konto einladen: ein Link
    (`…#einladung=TOKEN&liste=CODE`) legt das Konto an und tritt danach der Liste bei.
 
 Verhalten: Abgleich alle ~4 Sekunden, Änderungen sind Operationen (abhaken,
@@ -178,7 +177,7 @@ zugleich der Zugriffsschlüssel – nur mit Vertrauten teilen; Listen ohne
 Aktivität werden nach 90 Tagen serverseitig gelöscht.
 
 **Verlauf:** Für geteilte Listen merkt sich der Server, wer wann was hinzugefügt, geändert,
-entfernt oder abgehakt hat (⚙ der Liste → „Verlauf“; letzte 500 Änderungen der vergangenen
+entfernt oder abgehakt hat (⋯ der Liste → „Verlauf“; letzte 500 Änderungen der vergangenen
 90 Tage, wird mit der Liste gelöscht). Als Urheber steht dort das angemeldete Konto. Ältere
 Einträge (vor der Anmeldepflicht) oder Einträge vom Node-Server tragen ggf. einen ungeprüften
 Gerätenamen und sind im Verlauf als „Gerät“ markiert. Abruf:

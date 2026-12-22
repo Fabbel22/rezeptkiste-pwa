@@ -302,19 +302,16 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .listenkachel .lname{font-family:var(--schrift-titel);font-weight:700;letter-spacing:-.015em;font-size:19px;line-height:1.25;min-width:0;overflow-wrap:anywhere;}
 .listenkachel .fortschritt{display:block;margin:4px 0 0;}
 .listenkachel .lvorschau{font-size:13px;color:var(--ton);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.listenkachel.neu{align-items:center;justify-content:center;flex-direction:row;gap:8px;border-style:dashed;border-width:1.5px;
-  background:transparent;color:var(--gruen2);font-weight:600;box-shadow:none;}
-.listenkachel.neu svg{width:22px;height:22px;}
-.listenkachel.neu.offen{flex-direction:column;align-items:stretch;cursor:default;background:var(--karte);}
-.listenkachel.neu.offen:hover{transform:none;box-shadow:none;}
 .kachelrahmen{position:relative;display:flex;flex-direction:column;}
-.kachelrahmen .listenkachel{flex:1;padding-bottom:46px;}
-.kachelaktion{position:absolute;right:10px;bottom:10px;border:none;background:var(--knopf);color:var(--ton);font:inherit;
-  font-size:13px;font-weight:600;border-radius:999px;padding:5px 12px;min-height:0;cursor:pointer;}
-.kachelaktion:hover{color:var(--tinte);}
+.kachelrahmen .listenkachel{flex:1;}
+.kachelrahmen .listenkachel > :first-child{padding-right:36px;}
+.kachelmenue{position:absolute;right:4px;top:4px;width:44px;height:44px;display:grid;place-items:center;border:none;
+  background:none;color:var(--ton);border-radius:12px;cursor:pointer;}
+.kachelmenue:hover{background:var(--tag-bg);color:var(--gruen2);}
+.kachelmenue svg,.iconknopf svg{width:22px;height:22px;}
+.kachelmenue path,.iconknopf.punkte path{stroke-width:4;}
 .kachelrahmen.inaktiv .listenkachel{background:transparent;border-style:dashed;box-shadow:none;}
 .kachelrahmen.inaktiv .listenkachel > *{opacity:.6;}
-.kachelrahmen.inaktiv .kachelaktion{color:var(--gruen2);}
 .inaktivbereich{margin-top:22px;}
 .inaktivbereich > summary{cursor:pointer;font-weight:600;color:var(--ton);list-style-position:inside;padding:6px 0;}
 .inaktivhinweis{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;
@@ -323,9 +320,28 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zurueck{display:inline-flex;align-items:center;gap:4px;border:none;background:none;color:var(--gruen2);font:inherit;
   font-weight:600;font-size:15px;cursor:pointer;padding:8px 8px 8px 0;min-height:44px;}
 .zurueck svg{width:20px;height:20px;}
-.listenkopf{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;}
-.listenkopf h1{cursor:text;overflow-wrap:anywhere;}
-.namefeld{font-family:var(--schrift-titel);font-size:24px;font-weight:600;flex:1;min-width:200px;}
+.listenkopf{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.listenkopf h1{min-width:0;overflow-wrap:anywhere;}
+.listenstatus{display:flex;align-items:center;gap:8px;margin-top:2px;font-weight:600;}
+.listenstatus .livestatus{margin-right:0;}
+.iconknopf{flex:none;width:44px;height:44px;display:grid;place-items:center;border:none;border-radius:12px;
+  background:var(--knopf);color:var(--gruen2);cursor:pointer;}
+.iconknopf.primaer{background:var(--gruen);color:var(--auf-gruen);}
+.iconknopf:disabled{opacity:.55;cursor:default;}
+/* Menü-Blatt: gleichartige Aktionen als Zeilen in Gruppen */
+.menuegruppe{background:var(--bg);border-radius:14px;margin-top:12px;padding:0 14px;}
+.menuezeile{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:7px 0;border:none;border-top:1px solid var(--linie);
+  background:none;color:var(--tinte);font:inherit;font-weight:600;text-align:left;}
+button.menuezeile,label.menuezeile{cursor:pointer;}
+.menuezeile:first-child{border-top:none;}
+.menuezeile > svg{width:22px;height:22px;flex:none;color:var(--ton);}
+.menuezeile .mtext{flex:1;min-width:0;line-height:1.3;}
+.menuezeile small{display:block;font-weight:400;font-size:13px;color:var(--ton);}
+.menuezeile .weiter{color:var(--gedimmt);font-size:22px;font-weight:400;line-height:1;}
+.menuezeile.rot,.menuezeile.rot > svg{color:var(--rot);}
+.menuezeile .schalter{margin:0;}
+.menuezeile .schalter button{min-height:36px;padding:0 12px;font-size:14px;}
+.menuezeile.umschalter{margin:0;gap:12px;font-weight:600;}
 .kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px;}
 .kachel{position:relative;display:flex;background:var(--karte);border:none;border-radius:14px;
   box-shadow:var(--flaeche);min-height:88px;}
@@ -347,9 +363,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
 .zeilenartikel.done .zzusatz{color:var(--gedimmt);}
 .zicon{font-size:22px;line-height:1;width:28px;text-align:center;flex:none;}
-.zeilenartikel.done .zzusatz{display:block;font-size:14px;font-weight:600;color:var(--gruen2);}
-.zeilenartikel.done .zzusatz{color:var(--gedimmt);}
-.zicon{opacity:.45;filter:grayscale(1);}
+.zeilenartikel.done .zicon{opacity:.45;filter:grayscale(1);}
 .einstellungen .gruppe{padding-top:22px;}
 .einstellungen .gruppe > h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--ton);margin:0 0 8px 4px;}
 .einstellungen .gruppe > .panel + .panel{margin-top:12px;}
@@ -981,6 +995,12 @@ const ICONS = {
   kamera: "M4 8h3l1.6-2.4A1.5 1.5 0 0 1 9.9 5h4.2a1.5 1.5 0 0 1 1.3.6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7",
   uhr: "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18zM12 7v5l3 2",
   bild: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 4 4 3-3 6 6M15.5 8.5a1 1 0 1 0 0 .01",
+  punkte: "M5 12h.01M12 12h.01M19 12h.01",
+  leute: "M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7M2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.3a6.5 6.5 0 0 1 3.5 5.7",
+  ansicht: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  archiv: "M4 5h16v4H4zM5.5 9v10h13V9M10 13h4",
+  leeren: "M4 7h16M4 12h10M4 17h6M16 15l5 5M21 15l-5 5",
+  papierkorb: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6",
   zahnrad: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.4 7.4 0 0 1-1.8 1l-.3 2h-4l-.3-2a7.4 7.4 0 0 1-1.8-1l-1.9.7-2-3.4 1.6-1.2a7.6 7.6 0 0 1 0-3L3 9.3l2-3.4 1.9.7a7.4 7.4 0 0 1 1.8-1l.3-2h4l.3 2a7.4 7.4 0 0 1 1.8 1l1.9-.7 2 3.4-1.6 1.2a7.6 7.6 0 0 1 0 3z",
 };
 function Icon({ name }) {
@@ -2278,7 +2298,6 @@ function syncStatus(l, verbunden, angemeldet = true) {
   );
 }
 
-/* Übersicht aller Listen: Listen öffnen, anlegen, aus Rezepten füllen, gemeinsamer Liste beitreten */
 /* Hinweis, wenn Teilen/Synchronisieren eine Anmeldung braucht. Lokale Listen gehen ohne. */
 function AnmeldeHinweis({ text, zumAnmelden, children }) {
   return (
@@ -2294,7 +2313,111 @@ const GAST_HINWEIS = "Gemeinsame Listen gibt es nur mit Konto, und Konten gibt e
   + "Hast du schon ein Konto? Dann melde dich an – danach geht es automatisch mit der Liste weiter.";
 const BEITRITT_OFFEN = P + "beitritt-offen";
 
-function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, melde, syncUrl, startCode, zumAnmelden }) {
+/* Blatt von unten mit Titel und Schließen; Escape und Tippen daneben schließen es auch */
+function Blatt({ titel, schliessen, children }) {
+  const zu = useRef(schliessen);
+  zu.current = schliessen;
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") zu.current(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  return (
+    <div className="sheet-hg" onClick={schliessen}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={titel} onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2 style={{ minWidth: 0, overflowWrap: "anywhere" }}>{titel}</h2>
+          <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+function MenueZeile({ icon, text, info, rot, weiter, onClick }) {
+  return (
+    <button type="button" className={"menuezeile" + (rot ? " rot" : "")} onClick={onClick}>
+      <Icon name={icon} />
+      <span className="mtext">{text}{info && <small>{info}</small>}</span>
+      {weiter && <span className="weiter" aria-hidden="true">›</span>}
+    </button>
+  );
+}
+
+/* Alle Aktionen einer Liste an einem Ort: das ⋯-Menü, gleich in der Übersicht und in der geöffneten Liste */
+function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, teilen, melde, syncUrl, zumAnmelden, schliessen }) {
+  const [blatt, setBlatt] = useState("menue");
+  const [sicher, setSicher] = useState(null);
+  const nameRef = useRef(null);
+  const s = liste.sync;
+  const istAktiv = listeIstAktiv(liste);
+  // Darstellung pro Liste, nur auf diesem Gerät (wird nicht synchronisiert)
+  const alsKachel = liste.ansicht !== "liste";
+  const einstellen = (felder) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, ...felder })));
+  const bestaetigt = (was, fn) => () => { if (sicher === was) { schliessen(); fn(); } else setSicher(was); };
+  const aktivSetzen = () => {
+    setEinkauf(prev => listeAktivSetzen(prev, liste.id, !istAktiv));
+    melde("„" + liste.name + (istAktiv ? "“ ist jetzt inaktiv." : "“ ist wieder aktiv."));
+    schliessen();
+  };
+  const namenSpeichern = () => {
+    const name = nameRef.current.value.trim();
+    if (!name) return;
+    umbenennen(liste, name);
+    schliessen();
+  };
+
+  if (blatt === "teilen") return <TeilenSheet liste={liste} sync={sync} setEinkauf={setEinkauf} syncUrl={syncUrl}
+    alsDatei={() => teilen(liste)} melde={melde} zumAnmelden={zumAnmelden} schliessen={schliessen} />;
+  if (blatt === "verlauf") return <VerlaufSheet liste={liste} syncUrl={syncUrl} sync={sync} schliessen={schliessen} />;
+  if (blatt === "name") return (
+    <Blatt titel="Liste umbenennen" schliessen={schliessen}>
+      <input ref={nameRef} autoFocus defaultValue={liste.name} aria-label="Name der Liste" enterKeyHint="done"
+        style={{ marginTop: 14 }} onKeyDown={e => { if (e.key === "Enter") namenSpeichern(); }} />
+      <button className="btn primaer" style={{ marginTop: 12, width: "100%" }} onClick={namenSpeichern}>Speichern</button>
+    </Blatt>
+  );
+  return (
+    <Blatt titel={liste.name} schliessen={schliessen}>
+      <div className="menuegruppe">
+        <MenueZeile icon="leute" text="Teilen und einladen" weiter onClick={() => setBlatt("teilen")}
+          info={!s ? null : !sync.angemeldet ? "Pausiert, bitte anmelden" : (sync.verbunden[liste.id] !== false ? "Live" : "Getrennt") + " · Code " + s.listeId} />
+        {s && <MenueZeile icon="uhr" text="Verlauf" weiter onClick={() => setBlatt("verlauf")} />}
+      </div>
+      <div className="menuegruppe">
+        <div className="menuezeile">
+          <Icon name="ansicht" /><span className="mtext">Ansicht</span>
+          <div className="schalter" role="group" aria-label="Darstellung der Einträge">
+            <button className={alsKachel ? "on" : ""} aria-pressed={alsKachel} onClick={() => einstellen({ ansicht: "kacheln" })}>Kacheln</button>
+            <button className={!alsKachel ? "on" : ""} aria-pressed={!alsKachel} onClick={() => einstellen({ ansicht: "liste" })}>Liste</button>
+          </div>
+        </div>
+        <label className="menuezeile umschalter">
+          <Icon name="bild" /><span className="mtext">Icons anzeigen</span>
+          <input type="checkbox" checked={liste.icons !== false} onChange={e => einstellen({ icons: e.target.checked })} />
+        </label>
+      </div>
+      <div className="menuegruppe">
+        <MenueZeile icon="stift" text="Umbenennen" onClick={() => setBlatt("name")} />
+        <MenueZeile icon="archiv" text={istAktiv ? "Inaktiv setzen" : "Wieder aktivieren"} onClick={aktivSetzen}
+          info={istAktiv ? "Bleibt erhalten, zählt aber nicht mehr mit" : "Zählt wieder mit und steht auf der Startseite"} />
+      </div>
+      <div className="menuegruppe">
+        {liste.artikel.length > 0 && (
+          <MenueZeile icon="leeren" rot text={sicher === "leeren" ? "Wirklich leeren?" : "Liste leeren"}
+            info={s && "Entfernt die Einträge für alle"}
+            onClick={bestaetigt("leeren", () => sync.mutiere(liste.id, [{ typ: "leeren" }]))} />
+        )}
+        <MenueZeile icon="papierkorb" rot text={sicher === "loeschen" ? "Wirklich löschen?" : "Liste löschen"}
+          info={s && "Nur auf diesem Gerät, die anderen behalten sie"}
+          onClick={bestaetigt("loeschen", () => loeschen(liste))} />
+      </div>
+    </Blatt>
+  );
+}
+
+/* Übersicht: nur die Listen. Alles zum Anlegen steckt hinter „Neu“, alles zu einer Liste hinter ihrem ⋯ */
+function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, teilen, sync, oeffnen, vorauswahl, melde, syncUrl, startCode, zumAnmelden }) {
   const listen = einkauf.listen || [];
   const aktiv = listen.filter(listeIstAktiv);
   const inaktiv = listen.filter(l => !listeIstAktiv(l));
@@ -2305,8 +2428,11 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     return a;
   });
   const [ohne, setOhne] = useState({});
-  const [ziel, setZiel] = useState(juengste ? juengste.id : "neu");
-  const [neuName, setNeuName] = useState(null);
+  const [ziel, setZiel] = useState(vorauswahl && juengste ? juengste.id : "neu");
+  // Offenes Blatt: "neu" (Auswahl), "leer", "rezepte" oder "beitreten"
+  const [blatt, setBlatt] = useState(vorauswahl ? "rezepte" : null);
+  const [menueId, setMenueId] = useState(null);
+  const nameRef = useRef(null);
   const [beitrittCode, setBeitrittCode] = useState(startCode || "");
   const dateiRef = useRef(null);
 
@@ -2316,8 +2442,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
   };
 
   const neueListeAnlegen = () => {
-    const l = anlegen(neueEinkaufsliste((neuName || "").trim() || "Einkaufsliste"));
-    setNeuName(null);
+    const l = anlegen(neueEinkaufsliste(nameRef.current.value.trim() || "Einkaufsliste"));
     oeffnen(l.id);
   };
 
@@ -2332,7 +2457,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
       zumAnmelden();
       return;
     }
-    if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
+    if (!syncUrl) { setBlatt("beitreten"); melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
     try {
       const res = await holeListe(syncUrl, id);
       const l = anlegen(neueEinkaufsliste("Gemeinsame Liste", {
@@ -2343,6 +2468,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
       oeffnen(l.id);
     } catch (e) {
       if (sync.pruefeAbmeldung(e)) { melde("Bitte erneut anmelden, um der Liste beizutreten."); return; }
+      setBlatt("beitreten"); // beim Öffnen über einen Link: Code steht im Feld, gleich noch einmal versuchen
       melde("Liste nicht gefunden oder Server nicht erreichbar.");
     }
   };
@@ -2370,10 +2496,6 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
   const anzahlRezepte = Object.keys(auswahl).length;
   // Zutaten aus Rezepten gehen nur in aktive Listen
   const zielListe = aktiv.find(l => l.id === ziel);
-  const aktivSetzen = (l, ja) => {
-    setEinkauf(prev => listeAktivSetzen(prev, l.id, ja));
-    melde(ja ? "„" + l.name + "“ ist wieder aktiv." : "„" + l.name + "“ ist jetzt inaktiv.");
-  };
 
   const ausRezepten = () => {
     const gewaehlt = gewaehlteRezepte(rezepte, auswahl, ohne);
@@ -2412,93 +2534,104 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
               <span className="lvorschau">{l.artikel.filter(a => !a.checked).slice(0, 4).map(a => a.name).join(" · ")}{offen > 4 ? " …" : ""}</span>
             )}
           </button>
-          <button className="kachelaktion" onClick={() => aktivSetzen(l, !istAktiv)}
-            aria-label={(istAktiv ? "Inaktiv setzen: " : "Aktivieren: ") + l.name}>
-            {istAktiv ? "Inaktiv setzen" : "Aktivieren"}</button>
+          <button className="kachelmenue" onClick={() => setMenueId(l.id)} aria-haspopup="dialog"
+            aria-label={"Aktionen für „" + l.name + "“"} title="Aktionen"><Icon name="punkte" /></button>
       </div>
     );
   };
 
-  const listenRaster = (<>
-    <div className="listenraster">
-      {aktiv.map(kachel)}
-      {neuName === null ? (
-        <button className="listenkachel neu" onClick={() => setNeuName("")}>
-          <Icon name="plus" /><span>Neue Liste</span>
-        </button>
-      ) : (
-        <div className="listenkachel neu offen">
-          <input autoFocus value={neuName} placeholder="Name, z. B. Wocheneinkauf" enterKeyHint="done"
-            onChange={e => setNeuName(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") neueListeAnlegen(); if (e.key === "Escape") setNeuName(null); }} />
-          <span className="zeile">
-            <button className="btn primaer" onClick={neueListeAnlegen} style={{ flex: 1 }}>Anlegen</button>
-            <button className="btn leise" onClick={() => setNeuName(null)}>Abbrechen</button>
-          </span>
-        </div>
-      )}
-    </div>
-    {inaktiv.length > 0 && (
-      <details className="inaktivbereich">
-        <summary>Inaktiv ({inaktiv.length})</summary>
-        <p className="klein ton" style={{ margin: "4px 0 0" }}>
-          Zählen nicht beim Einkaufs-Badge, erscheinen nicht auf der Startseite und nicht als Ziel für Rezepte.</p>
-        <div className="listenraster" style={{ marginTop: 10 }}>{inaktiv.map(kachel)}</div>
-      </details>
-    )}
-  </>);
-
-  const rezeptPanel = (
-    <div className="panel">
-      <h3>Zutaten aus Rezepten</h3>
-      {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an – dann kannst du hier auswählen.</p>}
-      <RezeptAuswahl rezepte={rezepte} auswahl={auswahl} setAuswahl={setAuswahl} ohne={ohne} setOhne={setOhne} />
-      {rezepte.length > 0 && <>
-        <label className="feld" htmlFor="ek-ziel">Wohin?</label>
-        <select id="ek-ziel" value={zielListe ? ziel : "neu"} onChange={e => setZiel(e.target.value)}>
-          <option value="neu">Neue Liste anlegen</option>
-          {aktiv.map(l => <option key={l.id} value={l.id}>Zu „{l.name}“ hinzufügen</option>)}
-        </select>
-        <button className="btn primaer" style={{ marginTop: 12 }} disabled={!anzahlRezepte} onClick={ausRezepten}>
-          {zielListe ? "Hinzufügen" : "Liste erstellen"} ({anzahlRezepte} {anzahlRezepte === 1 ? "Rezept" : "Rezepte"})
-        </button>
-        {zielListe && <p className="klein ton" style={{ marginTop: 8 }}>Gleiche Zutaten werden zusammengezählt, die Liste bleibt sonst wie sie ist.</p>}
-      </>}
-    </div>
-  );
+  const zu = () => setBlatt(null);
+  const menueListe = menueId && listen.find(l => l.id === menueId);
 
   return (
     <div style={{ marginTop: 18 }}>
-      <h1>Einkaufslisten</h1>
+      <div className="listenkopf">
+        <h1>Einkaufslisten</h1>
+        <button className="btn primaer" aria-haspopup="dialog" onClick={() => setBlatt("neu")}><Icon name="plus" />Neu</button>
+      </div>
       {startCode && !sync.angemeldet && (
         <div className="panel" role="status">
           <h3>Einladung zu einer gemeinsamen Liste</h3>
           <AnmeldeHinweis text={GAST_HINWEIS} zumAnmelden={zumAnmelden} />
         </div>
       )}
-      {vorauswahl ? <>{rezeptPanel}{listenRaster}</> : <>{listenRaster}{rezeptPanel}</>}
-
-      <div className="panel">
-        <h3>Gemeinsame Liste beitreten</h3>
-        <p className="klein ton" style={{ maxWidth: 620, margin: "6px 0 0" }}>
-          Hat dir jemand einen Code oder Einladungslink geschickt? Die gemeinsame Liste kommt als neue Liste dazu.
-          {sync.angemeldet && !syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
-        </p>
-        {!sync.angemeldet && !startCode && (
-          <AnmeldeHinweis text="Zum Teilen und Synchronisieren bitte anmelden. Konten gibt es nur per Einladung." zumAnmelden={zumAnmelden} />
-        )}
-        <div className="zeile" style={{ marginTop: 12 }}>
-          <input value={beitrittCode} placeholder="Code oder Einladungslink"
-            onChange={e => setBeitrittCode(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") beitreten(beitrittCode); }} />
-          <button className="btn leise" disabled={(sync.angemeldet && !syncUrl) || !beitrittCode.trim()}
-            onClick={() => beitreten(beitrittCode)} style={{ whiteSpace: "nowrap" }}>Beitreten</button>
+      {aktiv.length > 0 && <div className="listenraster">{aktiv.map(kachel)}</div>}
+      {!aktiv.length && (
+        <div className="leer" style={{ padding: "36px 16px" }}>
+          <p>{inaktiv.length ? "Keine aktive Einkaufsliste." : "Noch keine Einkaufsliste."}</p>
+          <p className="klein">Tipp oben auf „Neu“, um eine anzulegen oder einer gemeinsamen Liste beizutreten.</p>
         </div>
-        <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
-          onChange={e => { geteilteListeLaden(e.target.files[0]); e.target.value = ""; }} />
-        <button className="btn leise" style={{ marginTop: 10 }} onClick={() => dateiRef.current && dateiRef.current.click()}>
-          Geteilte Liste aus Datei laden</button>
-      </div>
+      )}
+      {inaktiv.length > 0 && (
+        <details className="inaktivbereich">
+          <summary>Inaktiv ({inaktiv.length})</summary>
+          <p className="klein ton" style={{ margin: "4px 0 0" }}>
+            Zählen nicht beim Einkaufs-Badge, erscheinen nicht auf der Startseite und nicht als Ziel für Rezepte.</p>
+          <div className="listenraster" style={{ marginTop: 10 }}>{inaktiv.map(kachel)}</div>
+        </details>
+      )}
+
+      <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
+        onChange={e => { geteilteListeLaden(e.target.files[0]); e.target.value = ""; }} />
+
+      {blatt === "neu" && (
+        <Blatt titel="Neue Liste" schliessen={zu}>
+          <div className="menuegruppe">
+            <MenueZeile icon="plus" text="Leere Liste" weiter onClick={() => setBlatt("leer")} />
+            <MenueZeile icon="buch" text="Aus Rezepten" info="Rezepte und Zutaten auswählen" weiter onClick={() => setBlatt("rezepte")} />
+            <MenueZeile icon="leute" text="Gemeinsamer Liste beitreten" info="Mit Code oder Einladungslink" weiter onClick={() => setBlatt("beitreten")} />
+            <MenueZeile icon="import" text="Aus Datei laden" info="Eine als Datei geteilte Liste" onClick={() => { zu(); dateiRef.current.click(); }} />
+          </div>
+        </Blatt>
+      )}
+      {blatt === "leer" && (
+        <Blatt titel="Leere Liste" schliessen={zu}>
+          <input ref={nameRef} autoFocus placeholder="Name, z. B. Wocheneinkauf" aria-label="Name der Liste" enterKeyHint="done"
+            style={{ marginTop: 14 }} onKeyDown={e => { if (e.key === "Enter") neueListeAnlegen(); }} />
+          <button className="btn primaer" style={{ marginTop: 12, width: "100%" }} onClick={neueListeAnlegen}>Anlegen</button>
+        </Blatt>
+      )}
+      {blatt === "rezepte" && (
+        <Blatt titel="Zutaten aus Rezepten" schliessen={zu}>
+          {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an, dann kannst du hier auswählen.</p>}
+          {rezepte.length > 0 && aktiv.length > 0 && <>
+            <label className="feld" htmlFor="ek-ziel">Wohin?</label>
+            <select id="ek-ziel" value={zielListe ? ziel : "neu"} onChange={e => setZiel(e.target.value)}>
+              <option value="neu">Neue Liste anlegen</option>
+              {aktiv.map(l => <option key={l.id} value={l.id}>Zu „{l.name}“ hinzufügen</option>)}
+            </select>
+          </>}
+          <RezeptAuswahl rezepte={rezepte} auswahl={auswahl} setAuswahl={setAuswahl} ohne={ohne} setOhne={setOhne} />
+          {rezepte.length > 0 && (
+            <div className="sheetfuss">
+              <button className="btn primaer" style={{ width: "100%" }} disabled={!anzahlRezepte} onClick={ausRezepten}>
+                {zielListe ? "Hinzufügen" : "Liste erstellen"} ({anzahlRezepte} {anzahlRezepte === 1 ? "Rezept" : "Rezepte"})
+              </button>
+            </div>
+          )}
+        </Blatt>
+      )}
+      {blatt === "beitreten" && (
+        <Blatt titel="Gemeinsamer Liste beitreten" schliessen={zu}>
+          {!sync.angemeldet ? (
+            <AnmeldeHinweis text="Gemeinsame Listen gibt es nur mit Anmeldung, und Konten gibt es nur per Einladung." zumAnmelden={zumAnmelden} />
+          ) : <>
+            <p className="klein ton">
+              Hat dir jemand einen Code oder Einladungslink geschickt? Die gemeinsame Liste kommt als neue Liste dazu.
+              {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
+            </p>
+            <input value={beitrittCode} placeholder="Code oder Einladungslink" aria-label="Code oder Einladungslink"
+              onChange={e => setBeitrittCode(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") beitreten(beitrittCode); }} />
+            <button className="btn primaer" disabled={!syncUrl || !beitrittCode.trim()} style={{ marginTop: 12, width: "100%" }}
+              onClick={() => beitreten(beitrittCode)}>Beitreten</button>
+          </>}
+        </Blatt>
+      )}
+
+      {menueListe && <ListenMenue key={menueListe.id} liste={menueListe} sync={sync} setEinkauf={setEinkauf}
+        umbenennen={umbenennen} loeschen={loeschen} teilen={teilen} melde={melde} syncUrl={syncUrl}
+        zumAnmelden={zumAnmelden} schliessen={() => setMenueId(null)} />}
     </div>
   );
 }
@@ -2631,7 +2764,7 @@ function ArtikelEintrag({ a, alsKachel, icon, abhaken, bearbeiten }) {
 
 /* Eingabezeile für neue Einträge. Den Text verwaltet der Browser selbst, nicht React: Ein Buchstabe
    zeichnet so nicht die ganze Liste neu, und nichts schreibt beim schnellen Tippen ins Feld zurück. */
-function ArtikelEingabe({ hinzufuegen }) {
+function ArtikelEingabe({ hinzufuegen, ausRezepten }) {
   const feld = useRef(null);
   const [leer, setLeer] = useState(true);
   const dazu = () => {
@@ -2644,19 +2777,27 @@ function ArtikelEingabe({ hinzufuegen }) {
       <input ref={feld} placeholder="Artikel, z. B. 500 g Mehl" enterKeyHint="done" aria-label="Artikel hinzufügen"
         onChange={e => setLeer(!e.target.value.trim())}
         onKeyDown={e => { if (e.key === "Enter") dazu(); }} />
-      <button className="btn primaer" onClick={dazu} disabled={leer}
-        style={{ whiteSpace: "nowrap" }} aria-label="Artikel hinzufügen">+ Dazu</button>
+      <button className="iconknopf primaer" onClick={dazu} disabled={leer} aria-label="Artikel hinzufügen" title="Hinzufügen">
+        <Icon name="plus" /></button>
+      {ausRezepten && (
+        <button className="iconknopf" onClick={ausRezepten} aria-haspopup="dialog" aria-label="Aus Rezepten hinzufügen" title="Aus Rezepten hinzufügen">
+          <Icon name="buch" /></button>
+      )}
     </div>
   );
 }
 
-/* Einladen zu einer gemeinsamen Liste. Geteilt wird immer per eigenem Knopfdruck, weil iOS den
+/* Alles zum Teilen einer Liste: gemeinsame Liste starten, einladen, Status, verlassen, als Datei. Geteilt wird immer per eigenem Knopfdruck, weil iOS den
    Teilen-Dialog nur direkt nach einem Tippen öffnet (nicht erst nach einer Server-Antwort). */
-function EinladenSheet({ liste, syncUrl, angemeldet, starten, senden, melde, zumAnmelden, schliessen }) {
+function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnmelden, schliessen }) {
   const [admin, setAdmin] = useState(null);
   const [neuerLink, setNeuerLink] = useState("");
   const [laeuft, setLaeuft] = useState(false);
+  const [sicher, setSicher] = useState(false);
+  const { angemeldet } = sync;
   const s = liste.sync;
+  const verbunden = sync.verbunden[liste.id] !== false;
+  const ausstehend = s ? (s.ausstehend || []).length : 0;
   const server = kontoServer(syncUrl);
   const anfrage = (pfad, opts) => kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: ladeSitzung(), ...opts });
   useEffect(() => {
@@ -2665,13 +2806,38 @@ function EinladenSheet({ liste, syncUrl, angemeldet, starten, senden, melde, zum
     anfrage("").then(r => { if (da && r.ok) setAdmin(!!r.daten && r.daten.nutzer.rolle === "admin"); });
     return () => { da = false; };
   }, [angemeldet]);
-  useEffect(() => {
-    const esc = (e) => { if (e.key === "Escape") schliessen(); };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, []);
+  const starteGemeinsam = async () => {
+    if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
+    try {
+      const res = await erstelleListe(syncUrl, liste.artikel);
+      setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({
+        ...l, artikel: res.artikel, sync: { listeId: res.id, version: res.version, ausstehend: [] },
+      })));
+      melde("Gemeinsame Liste gestartet – teile die Einladung.");
+    } catch (e) {
+      if (sync.pruefeAbmeldung(e)) { melde("Bitte erneut anmelden, um die Liste zu teilen."); return; }
+      melde("Sync-Server nicht erreichbar: " + (e.message || "unbekannter Fehler"));
+    }
+  };
+  const verlassen = () => {
+    if (!sicher) { setSicher(true); return; }
+    setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, sync: null })));
+    melde("„" + liste.name + "“ wird nicht mehr abgeglichen.");
+    schliessen();
+  };
+  const codeTeilen = async () => {
+    if (!s) return;
+    const link = location.origin + location.pathname + "#liste=" + s.listeId;
+    const text = "Mach bei unserer Einkaufsliste „" + liste.name + "“ mit!\nRezeptkiste öffnen → Einkauf → „Neu“ → „Gemeinsamer Liste beitreten“ → Code: "
+      + s.listeId + "\nOder direkt per Link: " + link;
+    try {
+      if (navigator.share) { await navigator.share({ title: "Gemeinsame Einkaufsliste", text }); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(text); melde("Einladung in die Zwischenablage kopiert."); }
+    catch (e) { melde("Code der Liste: " + s.listeId); }
+  };
 
-  const teilen = async () => { setLaeuft(true); await starten(); setLaeuft(false); };
+  const teilen = async () => { setLaeuft(true); await starteGemeinsam(); setLaeuft(false); };
   const linkErzeugen = async () => {
     setLaeuft(true);
     const r = await anfrage("/einladungen", { methode: "POST", body: { rolle: "nutzer" } });
@@ -2690,45 +2856,58 @@ function EinladenSheet({ liste, syncUrl, angemeldet, starten, senden, melde, zum
   };
 
   return (
-    <div className="sheet-hg" onClick={schliessen}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="Zur Liste einladen" onClick={e => e.stopPropagation()}>
-        <div className="zeile" style={{ justifyContent: "space-between" }}>
-          <h2>Zur Liste einladen</h2>
-          <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
-        </div>
+    <Blatt titel="Teilen und einladen" schliessen={schliessen}>
+      {!s ? <>
+        <h3 style={{ marginTop: 14 }}>Gemeinsam einkaufen</h3>
         {!angemeldet ? (
-          <AnmeldeHinweis zumAnmelden={zumAnmelden} text="Zum Einladen bitte anmelden." />
-        ) : !s ? (
-          <>
-            <p className="klein ton">Die Liste wird dafür zur gemeinsamen Liste: Alle Eingeladenen sehen sie und können mitmachen.</p>
-            {!syncUrl && <p className="klein ton">Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen.</p>}
-            <button className="btn primaer" disabled={!syncUrl || laeuft} onClick={teilen}>Gemeinsame Liste starten</button>
-          </>
-        ) : (
-          <>
-            <h3 style={{ marginTop: 14 }}>Hat schon ein Konto</h3>
-            <p className="klein ton" style={{ margin: "4px 0 8px" }}>Code der Liste: <b>{s.listeId}</b></p>
-            <button className="btn primaer" onClick={senden}>Einladung senden</button>
-            <h3 style={{ marginTop: 18 }}>Hat noch kein Konto</h3>
-            {!admin ? (
-              <p className="klein ton">{admin === false
-                ? "Konten gibt es nur per Einladung. Bitte jemanden mit Admin-Konto, die Person einzuladen."
-                : "Wird geprüft … (nur online möglich)"}</p>
-            ) : neuerLink ? (
-              <>
-                <input readOnly value={neuerLink} aria-label="Einladungslink" onFocus={e => e.target.select()} />
-                <button className="btn primaer" style={{ marginTop: 8 }} onClick={linkSenden}>Link senden</button>
-              </>
-            ) : (
-              <>
-                <p className="klein ton" style={{ margin: "4px 0 8px" }}>Ein Link für beides: Konto anlegen und dieser Liste beitreten.</p>
-                <button className="btn" disabled={laeuft} onClick={linkErzeugen}>Einladungslink erzeugen</button>
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+          <AnmeldeHinweis zumAnmelden={zumAnmelden}
+            text="Zum Teilen und Synchronisieren bitte anmelden. Diese Liste funktioniert auf diesem Gerät auch ohne Konto." />
+        ) : <>
+          <p className="klein ton">Alle Eingeladenen sehen diese Liste und können abhaken, ergänzen und bearbeiten, auch während jemand im Laden steht.
+            {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}</p>
+          <button className="btn primaer" disabled={!syncUrl || laeuft} onClick={teilen}>Gemeinsame Liste starten</button>
+        </>}
+      </> : <>
+        <p className="klein" style={{ margin: "10px 0 0" }}>
+          <span className="punkt" style={{ background: angemeldet && verbunden ? "var(--gruen)" : "var(--rot)" }} />
+          {!angemeldet ? "Pausiert" : verbunden ? "Verbunden" : "Getrennt, Änderungen werden nachgereicht"}
+          {ausstehend > 0 && <> {" · "}{ausstehend} Änderung{ausstehend === 1 ? "" : "en"} ausstehend</>}
+        </p>
+        {!angemeldet ? (
+          <AnmeldeHinweis zumAnmelden={zumAnmelden}
+            text="Deine Änderungen bleiben auf diesem Gerät gespeichert und gehen nach dem Anmelden automatisch raus." />
+        ) : <>
+          <h3 style={{ marginTop: 14 }}>Hat schon ein Konto</h3>
+          <p className="klein ton" style={{ margin: "4px 0 8px" }}>
+            Code der Liste: <b>{s.listeId}</b>. Nur mit Leuten teilen, die mitlesen dürfen.</p>
+          <button className="btn primaer" onClick={codeTeilen}>Einladung senden</button>
+          <h3 style={{ marginTop: 18 }}>Hat noch kein Konto</h3>
+          {!admin ? (
+            <p className="klein ton">{admin === false
+              ? "Konten gibt es nur per Einladung. Bitte jemanden mit Admin-Konto, die Person einzuladen."
+              : "Wird geprüft … (nur online möglich)"}</p>
+          ) : neuerLink ? (
+            <>
+              <input readOnly value={neuerLink} aria-label="Einladungslink" onFocus={e => e.target.select()} />
+              <button className="btn primaer" style={{ marginTop: 8 }} onClick={linkSenden}>Link senden</button>
+            </>
+          ) : (
+            <>
+              <p className="klein ton" style={{ margin: "4px 0 8px" }}>Ein Link für beides: Konto anlegen und dieser Liste beitreten.</p>
+              <button className="btn" disabled={laeuft} onClick={linkErzeugen}>Einladungslink erzeugen</button>
+            </>
+          )}
+        </>}
+      </>}
+      {(liste.artikel.length > 0 || s) && (
+        <div className="menuegruppe" style={{ marginTop: 18 }}>
+          {s && angemeldet && <MenueZeile icon="uhr" text="Jetzt aktualisieren" onClick={() => sync.abgleichen(liste.id)} />}
+          {liste.artikel.length > 0 && <MenueZeile icon="import" text="Als Datei teilen" info="Kopie zum Verschicken, ohne Abgleich" onClick={alsDatei} />}
+          {s && <MenueZeile icon="leute" rot text={sicher ? "Wirklich verlassen?" : "Gemeinsame Liste verlassen"}
+            info="Die Liste bleibt als Kopie auf diesem Gerät" onClick={verlassen} />}
+        </div>
+      )}
+    </Blatt>
   );
 }
 
@@ -2835,28 +3014,15 @@ function RezeptSheet({ rezepte, hinzufuegen, schliessen }) {
   );
 }
 
-/* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im Zahnrad-Menü der Liste */
+/* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im ⋯-Menü der Liste */
 function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
   const [bearbeite, setBearbeite] = useState(null);
-  const [name, setName] = useState(null);
-  const [sicher, setSicher] = useState(null);
   const [menue, setMenue] = useState(false);
-  const [verlauf, setVerlauf] = useState(false);
-  const [einladen, setEinladen] = useState(false);
   const [ausRezept, setAusRezept] = useState(false);
-  useEffect(() => {
-    if (!menue) return;
-    const esc = (e) => { if (e.key === "Escape") setMenue(false); };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [menue]);
   const mutiere = (ops) => sync.mutiere(liste.id, ops);
   const artikel = liste.artikel;
   const offen = artikel.filter(a => !a.checked);
   const erledigt = artikel.filter(a => a.checked);
-  const s = liste.sync;
-  const verbunden = sync.verbunden[liste.id] !== false;
-  const ausstehend = s ? (s.ausstehend || []).length : 0;
 
   const hinzufuegen = (eingabe) => {
     const p = parseArtikelEingabe(eingabe);
@@ -2872,44 +3038,9 @@ function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenen
     melde(hinzugefuegtText(zutaten.length, liste.name));
     setAusRezept(false);
   };
-  const namenSpeichern = () => {
-    if (name !== null && name.trim()) umbenennen(name.trim());
-    setName(null);
-  };
-  const bestaetigt = (was, fn) => () => {
-    if (sicher === was) { setSicher(null); fn(); } else setSicher(was);
-  };
 
-  const starteGemeinsam = async () => {
-    if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
-    try {
-      const res = await erstelleListe(syncUrl, artikel);
-      setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({
-        ...l, artikel: res.artikel, sync: { listeId: res.id, version: res.version, ausstehend: [] },
-      })));
-      melde("Gemeinsame Liste gestartet – teile die Einladung.");
-    } catch (e) {
-      if (sync.pruefeAbmeldung(e)) { melde("Bitte erneut anmelden, um die Liste zu teilen."); return; }
-      melde("Sync-Server nicht erreichbar: " + (e.message || "unbekannter Fehler"));
-    }
-  };
-  const verlassen = () => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, sync: null })));
-  const codeTeilen = async () => {
-    if (!s) return;
-    const link = location.origin + location.pathname + "#liste=" + s.listeId;
-    const text = "Mach bei unserer Einkaufsliste „" + liste.name + "“ mit!\nRezeptkiste öffnen → Einkauf → „Beitreten“ → Code: "
-      + s.listeId + "\nOder direkt per Link: " + link;
-    try {
-      if (navigator.share) { await navigator.share({ title: "Gemeinsame Einkaufsliste", text }); return; }
-    } catch (e) { if (e && e.name === "AbortError") return; }
-    try { await navigator.clipboard.writeText(text); melde("Einladung in die Zwischenablage kopiert."); }
-    catch (e) { melde("Code der Liste: " + s.listeId); }
-  };
-
-  // Darstellung pro Liste, nur auf diesem Gerät (wird nicht synchronisiert)
   const alsKachel = liste.ansicht !== "liste";
   const mitIcons = liste.icons !== false;
-  const einstellen = (felder) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, ...felder })));
   const istAktiv = listeIstAktiv(liste);
   const aktivSetzen = (ja) => setEinkauf(prev => listeAktivSetzen(prev, liste.id, ja));
   const kacheln = (eintraege) => (
@@ -2927,21 +3058,13 @@ function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenen
     <div style={{ marginTop: 10 }}>
       <button className="zurueck" onClick={zurueck}><Icon name="zurueck" />Alle Listen</button>
       <div className="listenkopf">
-        {name === null ? (
-          <h1 onClick={() => setName(liste.name)} title="Umbenennen">{liste.name}</h1>
-        ) : (
-          <input className="namefeld" autoFocus value={name} aria-label="Name der Liste" enterKeyHint="done"
-            onChange={e => setName(e.target.value)} onBlur={namenSpeichern}
-            onKeyDown={e => { if (e.key === "Enter") namenSpeichern(); if (e.key === "Escape") setName(null); }} />
-        )}
-        <span className="klein" style={{ fontWeight: 600, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}>
-          {syncStatus(liste, sync.verbunden, sync.angemeldet)}
-          {artikel.length > 0 && <span className="ton">{offen.length ? offen.length + " offen" : "alles erledigt"}</span>}
-          <button className="btn leise klein" onClick={() => setEinladen(true)}>Einladen</button>
-          <button className="zahnradknopf" onClick={() => setMenue(true)} aria-label="Einstellungen der Liste" title="Einstellungen der Liste">
-            <Icon name="zahnrad" />
-          </button>
-        </span>
+        <h1>{liste.name}</h1>
+        <button className="iconknopf punkte" onClick={() => setMenue(true)} aria-haspopup="dialog" aria-label="Aktionen der Liste" title="Aktionen">
+          <Icon name="punkte" /></button>
+      </div>
+      <div className="listenstatus klein">
+        {syncStatus(liste, sync.verbunden, sync.angemeldet)}
+        {artikel.length > 0 && <span className="ton">{offen.length ? offen.length + " offen" : "alles erledigt"}</span>}
       </div>
       {artikel.length > 0 && (
         <div className="fortschritt" role="progressbar" aria-label="Erledigt" aria-valuemin={0}
@@ -2956,10 +3079,7 @@ function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenen
           <button className="btn leise klein" onClick={() => aktivSetzen(true)}>Aktivieren</button>
         </div>
       )}
-      <ArtikelEingabe hinzufuegen={hinzufuegen} />
-      {istAktiv && (
-        <button className="btn leise" style={{ marginTop: 8 }} onClick={() => setAusRezept(true)}>Aus Rezepten hinzufügen</button>
-      )}
+      <ArtikelEingabe hinzufuegen={hinzufuegen} ausRezepten={istAktiv ? () => setAusRezept(true) : null} />
       {ausRezept && <RezeptSheet rezepte={rezepte} hinzufuegen={rezepteHinzufuegen} schliessen={() => setAusRezept(false)} />}
 
       {!artikel.length && (
@@ -2983,96 +3103,8 @@ function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenen
         {kacheln(erledigt)}
       </>}
 
-      {menue && (
-      <div className="sheet-hg" onClick={() => setMenue(false)}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="Einstellungen der Liste" onClick={e => e.stopPropagation()}>
-        <div className="zeile" style={{ justifyContent: "space-between" }}>
-          <h2>Einstellungen der Liste</h2>
-          <button className="zahnradknopf" onClick={() => setMenue(false)} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
-        </div>
-        <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-          {artikel.length > 0 && <button className="btn" onClick={teilen}>Als Datei teilen</button>}
-          <button className="btn leise" onClick={() => { setMenue(false); setName(liste.name); }}>Umbenennen</button>
-          <button className="btn leise" onClick={() => { setMenue(false); setVerlauf(true); }}>Verlauf</button>
-        </div>
-        <label className="umschalter" style={{ marginTop: 16 }}>
-          <input type="checkbox" checked={istAktiv} onChange={e => aktivSetzen(e.target.checked)} />
-          <span>Liste aktiv</span>
-        </label>
-        <p className="klein ton" style={{ margin: "6px 0 0", maxWidth: 620 }}>
-          Inaktive Listen bleiben erhalten, stehen in der Übersicht unter „Inaktiv“, zählen nicht beim Badge,
-          erscheinen nicht auf der Startseite und werden beim Hinzufügen aus Rezepten nicht angeboten.
-          {s && " Der Abgleich der gemeinsamen Liste läuft weiter; der Status gilt nur auf diesem Gerät."}
-        </p>
-        <h3 style={{ marginTop: 18 }}>Darstellung</h3>
-        <div className="schalter" role="group" aria-label="Darstellung der Einträge">
-          <button className={alsKachel ? "on" : ""} aria-pressed={alsKachel} onClick={() => einstellen({ ansicht: "kacheln" })}>Kacheln</button>
-          <button className={!alsKachel ? "on" : ""} aria-pressed={!alsKachel} onClick={() => einstellen({ ansicht: "liste" })}>Liste</button>
-        </div>
-        <label className="umschalter">
-          <input type="checkbox" checked={mitIcons} onChange={e => einstellen({ icons: e.target.checked })} />
-          <span>Icons anzeigen</span>
-        </label>
-        <h3 style={{ marginTop: 18 }}>Gemeinsam einkaufen (live)</h3>
-        {!s && !sync.angemeldet ? (
-          <AnmeldeHinweis zumAnmelden={zumAnmelden}
-            text="Zum Teilen und Synchronisieren bitte anmelden. Diese Liste funktioniert auf diesem Gerät auch ohne Konto." />
-        ) : !s ? (
-          <>
-            <p className="klein ton" style={{ maxWidth: 620 }}>
-              Alle Verbundenen sehen diese Liste, können abhaken, ergänzen und bearbeiten – auch während jemand im Laden steht.
-              {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
-            </p>
-            <button className="btn primaer" disabled={!syncUrl} onClick={starteGemeinsam}>Gemeinsame Liste starten</button>
-          </>
-        ) : !sync.angemeldet ? (
-          <>
-            <p className="klein" style={{ margin: "6px 0 0" }}>
-              <span className="punkt" style={{ background: "var(--rot)" }} />
-              Pausiert – zum Synchronisieren bitte anmelden
-              {ausstehend > 0 && <> {" · "}{ausstehend} Änderung{ausstehend === 1 ? "" : "en"} warten</>}
-            </p>
-            <AnmeldeHinweis zumAnmelden={zumAnmelden}
-              text="Deine Änderungen bleiben auf diesem Gerät gespeichert und gehen nach dem Anmelden automatisch raus." />
-            <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-              <button className="btn gefahr" onClick={verlassen}>Verlassen</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="klein" style={{ margin: "6px 0 0" }}>
-              <span className="punkt" style={{ background: verbunden ? "var(--gruen)" : "var(--rot)" }} />
-              {verbunden ? "Verbunden" : "Getrennt – Änderungen werden nachgereicht"}
-              {" · Code: "}<b>{s.listeId}</b>
-              {ausstehend > 0 && <> {" · "}{ausstehend} Änderung{ausstehend === 1 ? "" : "en"} ausstehend</>}
-            </p>
-            <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-              <button className="btn" onClick={() => { setMenue(false); setEinladen(true); }}>Einladung teilen</button>
-              <button className="btn leise" onClick={() => sync.abgleichen(liste.id)}>Jetzt aktualisieren</button>
-              <button className="btn gefahr" onClick={verlassen}>Verlassen</button>
-            </div>
-            <p className="klein ton" style={{ marginTop: 8 }}>
-              Der Code ist der Zugriffsschlüssel – nur mit Leuten teilen, die mitlesen dürfen.
-            </p>
-          </>
-        )}
-        <div className="zeile" style={{ marginTop: 18, flexWrap: "wrap" }}>
-          {artikel.length > 0 && (
-            <button className="btn gefahr" onClick={bestaetigt("leeren", () => mutiere([{ typ: "leeren" }]))}>
-              {sicher === "leeren" ? "Wirklich leeren?" : "Liste leeren"}</button>
-          )}
-          <button className="btn gefahr" onClick={bestaetigt("loeschen", loeschen)}>
-            {sicher === "loeschen" ? "Wirklich löschen?" : "Liste löschen"}</button>
-        </div>
-        {s && <p className="klein ton" style={{ marginTop: 8 }}>Löschen entfernt die Liste nur auf diesem Gerät, die anderen behalten sie.</p>}
-      </div>
-      </div>
-      )}
-
-      {einladen && <EinladenSheet liste={liste} syncUrl={syncUrl} angemeldet={sync.angemeldet} starten={starteGemeinsam}
-        senden={codeTeilen} melde={melde} zumAnmelden={zumAnmelden} schliessen={() => setEinladen(false)} />}
-
-      {verlauf && <VerlaufSheet liste={liste} syncUrl={syncUrl} sync={sync} schliessen={() => setVerlauf(false)} />}
+      {menue && <ListenMenue liste={liste} sync={sync} setEinkauf={setEinkauf} umbenennen={umbenennen} loeschen={loeschen}
+        teilen={teilen} melde={melde} syncUrl={syncUrl} zumAnmelden={zumAnmelden} schliessen={() => setMenue(false)} />}
 
       {aktuellBearbeitet && (
         <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet} nachschlagen={nachschlagen}
@@ -3122,7 +3154,7 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
           <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
         </div>
         {!s ? (
-          <p className="klein ton">Den Verlauf gibt es nur bei geteilten Listen. Starte unter „Gemeinsam einkaufen“ eine
+          <p className="klein ton">Den Verlauf gibt es nur bei geteilten Listen. Starte unter „Teilen und einladen“ eine
             gemeinsame Liste – ab dann siehst du hier, wer was hinzugefügt, geändert oder abgehakt hat.</p>
         ) : !syncUrl ? (
           <p className="klein ton">Für den Verlauf braucht die App die Sync-Server-URL (Mehr → Einstellungen).</p>
@@ -4795,6 +4827,11 @@ export default function App() {
     if (m) zeigeToast(m);
   };
 
+  const listeUmbenennen = (liste, name) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, name })));
+  const listeLoeschen = (liste) => {
+    setEinkauf(prev => ({ ...prev, listen: prev.listen.filter(l => l.id !== liste.id) }));
+    zeigeToast("Liste „" + liste.name + "“ gelöscht.");
+  };
   const teilenListe = async (liste) => {
     const m = await teileInhalt({
       titel: liste.name,
@@ -4998,19 +5035,15 @@ export default function App() {
             teilen={() => setTeilenAuf(true)} />
         ) : view.name === "einkauf" ? (
           <EinkaufView key={view.vorauswahl || view.beitretenCode || "einkauf"} rezepte={rezepte}
-            einkauf={einkauf} setEinkauf={setEinkauf} sync={einkaufSync} vorauswahl={view.vorauswahl}
+            einkauf={einkauf} setEinkauf={setEinkauf} umbenennen={listeUmbenennen} loeschen={listeLoeschen} teilen={teilenListe}
+            sync={einkaufSync} vorauswahl={view.vorauswahl}
             oeffnen={(listeId) => gehe({ name: "einkaufListe", listeId })}
             melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} zumAnmelden={zumAnmelden} />
         ) : view.name === "einkaufListe" && offeneListe ? (
           <EinkaufListeView key={offeneListe.id} rezepte={rezepte} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
             zurueck={() => zurueckZu({ name: "einkauf" })}
-            umbenennen={(name) => setEinkauf(prev => listeAktualisieren(prev, offeneListe.id, l => ({ ...l, name })))}
-            loeschen={() => {
-              setEinkauf(prev => ({ ...prev, listen: prev.listen.filter(l => l.id !== offeneListe.id) }));
-              zurueckZu({ name: "einkauf" });
-              zeigeToast("Liste „" + offeneListe.name + "“ gelöscht.");
-            }}
-            teilen={() => teilenListe(offeneListe)} setEinkauf={setEinkauf}
+            umbenennen={listeUmbenennen} loeschen={(l) => { listeLoeschen(l); zurueckZu({ name: "einkauf" }); }}
+            teilen={teilenListe} setEinkauf={setEinkauf}
             melde={zeigeToast} syncUrl={syncUrl} zumAnmelden={zumAnmelden} />
         ) : view.name === "import" ? (
           <ImportView kiAktiv={kiAktiv} linkOeffnen={linkOeffnen}

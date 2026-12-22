@@ -35,8 +35,8 @@ export function useVerlauf(start) {
     const jetzt = stapel.current[pos.current];
     if (gleicheSeite(jetzt.view, view) && schlicht(view) && schlicht(jetzt.view)) { scrolleZu(0); return; }
     merkeStelle();
-    // Ein Beitrittscode gilt nur einmal, beim Zurückgehen nicht noch einmal ausfüllen
-    if (jetzt.view.beitretenCode) jetzt.view = { name: jetzt.view.name };
+    // Beitrittscode und Rezept-Vorauswahl gelten nur einmal, beim Zurückgehen nicht noch einmal öffnen
+    if (jetzt.view.beitretenCode || jetzt.view.vorauswahl) jetzt.view = { name: jetzt.view.name };
     pos.current += 1;
     stapel.current.length = pos.current;
     stapel.current.push({ view, scroll: 0 });
