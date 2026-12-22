@@ -434,8 +434,8 @@ Action prüft das, Ausnahme: `[kein-changelog]` in einer Commit-Nachricht).
 ausgeliefert, damit beim Öffnen nichts von Google geladen wird. Quelle: npm-Paket `@fontsource-variable/inter` 5.3.2.
 
 **Datenschutzerklärung:** Der Text steht in `src/datenschutz.mjs`. Er erscheint in den Einstellungen und als
-Checkbox beim Konto-Anlegen, sobald dort Name, Anschrift und E-Mail in `VERANTWORTLICHER` eingetragen sind
-(die Angaben sind dann öffentlich). Ändert sich, was gespeichert oder übertragen wird, den Text mit anpassen.
+Checkbox beim Konto-Anlegen, sobald dort Name und E-Mail in `VERANTWORTLICHER` eingetragen sind
+(die Angaben sind öffentlich, die Anschrift ist freiwillig). Ändert sich, was gespeichert oder übertragen wird, den Text mit anpassen.
 
 ## Tests
 

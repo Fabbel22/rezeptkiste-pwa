@@ -1,20 +1,21 @@
 // Datenschutzerklärung der App, angezeigt in den Einstellungen und beim Anlegen eines Kontos.
 //
-// Solange in VERANTWORTLICHER etwas fehlt, zeigt die App weder die Erklärung noch die Checkbox
-// beim Konto-Anlegen. Achtung: Die Angaben stehen dann öffentlich in der App und im Repository.
+// Solange in VERANTWORTLICHER Name oder E-Mail fehlt, zeigt die App weder die Erklärung noch die Checkbox
+// beim Konto-Anlegen. Achtung: Die Angaben stehen öffentlich in der App und im Repository.
 //
 // Wer ändert, welche Daten die App oder der Worker speichert oder wohin sie gehen, passt den Text
 // hier mit an und setzt STAND neu. Die Fristen prüft test/datenschutz.test.mjs.
 // Links im Text: [Beschriftung](https://…).
 
 export const VERANTWORTLICHER = {
-  name: "",
-  anschrift: "", // Straße Hausnummer, PLZ Ort
-  email: "",
+  name: "Fabian Hallmann",
+  // Bewusst leer: Die App ist nur für Familie und Freunde. Wird sie öffentlich, neu prüfen (auch Impressum).
+  anschrift: "",
+  email: "RezeptKiste@devtekk.com",
 };
 export const STAND = "2026-12-22";
 
-export const datenschutzFertig = (v = VERANTWORTLICHER) => !!(v.name && v.anschrift && v.email);
+export const datenschutzFertig = (v = VERANTWORTLICHER) => !!(v.name && v.email);
 
 /** [{ titel, absaetze: [Text oder [Listenpunkt, …]] }] */
 export function datenschutzText(v = VERANTWORTLICHER) {
@@ -23,7 +24,7 @@ export function datenschutzText(v = VERANTWORTLICHER) {
       "Die Rezeptkiste ist eine private App für Familie und Freunde. Es gibt keine Werbung, kein Tracking und keine Analyse-Dienste. Ohne Konto bleiben deine Rezepte und Listen auf deinem Gerät. Mit Konto liegen die Daten, die du abgleichst oder teilst, auf einem Server bei Cloudflare.",
     ] },
     { titel: "Verantwortlich", absaetze: [
-      `${v.name}, ${v.anschrift}, E-Mail: ${v.email}`,
+      `${[v.name, v.anschrift].filter(Boolean).join(", ")}, E-Mail: [${v.email}](mailto:${v.email})`,
     ] },
     { titel: "Aufruf der App", absaetze: [
       "Die App wird über GitHub Pages ausgeliefert (GitHub, Inc., USA, und GitHub B.V., Niederlande). Dabei verarbeitet GitHub technisch nötige Daten wie deine IP-Adresse und [speichert die IP-Adresse aus Sicherheitsgründen](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages). Wie lange, legt GitHub fest, siehe [Datenschutzerklärung von GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).",
