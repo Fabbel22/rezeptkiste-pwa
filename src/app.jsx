@@ -10,6 +10,7 @@ import {
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
   FARB_VORSCHLAEGE, EINZELFARBEN, normalisiereFarbwahl, istStandardFarbwahl, farbPalette, farbCss, normalisiereHex, statusleistenFarbe,
+  zutatenJeSchritt, schritteMitZutaten,
 } from "./logik.mjs";
 import {
   STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink, codesAlsText,
@@ -219,6 +220,11 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .cook ul.mise{list-style:none;padding:0;margin:14px 0;}
 .cook ul.mise li{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.14);display:flex;gap:12px;font-size:17px;}
 .cook ul.mise b{min-width:96px;color:#F2CE79;font-variant-numeric:tabular-nums;}
+.cook .schrittzutaten{margin-top:18px;padding:10px 14px 2px;border-radius:12px;background:rgba(255,255,255,.07);}
+.cook .schrittzutaten ul.mise{margin:6px 0 4px;}
+.cook .schrittzutaten ul.mise li{font-size:16px;padding:7px 0;}
+.cook .schrittzutaten ul.mise li:last-child{border-bottom:0;}
+.cook .schrittzutaten small{opacity:.65;font-size:13px;}
 .portion{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;}
 .portion button{width:38px;height:38px;border-radius:50%;border:none;background:rgba(255,255,255,.16);
   color:inherit;font-size:18px;cursor:pointer;font-weight:700;}
@@ -245,6 +251,8 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 }
 .zutzeile{display:grid;grid-template-columns:78px 88px 1fr 44px;gap:7px;margin-bottom:7px;}
 .schrittzeile{display:grid;grid-template-columns:28px 1fr 44px;gap:8px;margin-bottom:8px;align-items:start;}
+.schrittzeile .schrittinfo{grid-column:2;margin-top:-2px;}
+.schrittzeile .schrittinfo button{background:none;border:none;padding:4px 0;color:var(--gruen2);font:inherit;text-decoration:underline;cursor:pointer;}
 .schrittzeile .nr{font-family:var(--schrift-titel);font-weight:700;color:var(--ton);padding-top:9px;text-align:right;}
 .xbtn{border:none;background:var(--knopf);color:var(--rot);border-radius:10px;cursor:pointer;font-size:20px;min-height:44px;}
 .tabelle{width:100%;border-collapse:collapse;margin-top:8px;}
@@ -611,7 +619,7 @@ async function frageAnthropic(content) {
     },
     body: JSON.stringify({
       model: "claude-sonnet-4-6",
-      max_tokens: 1000,
+      max_tokens: 4000,
       messages: [{ role: "user", content }],
     }),
   });
@@ -693,10 +701,11 @@ async function berechneNaehrwerte(rezept) {
 
 const EXTRAKT_PROMPT =
   "Extrahiere das Rezept aus diesem Dokument. Antworte NUR mit JSON, ohne Markdown, exakt in diesem Format:\n" +
-  '{"titel":"...","beschreibung":"...","portionen":4,"zutaten":[{"menge":250,"einheit":"g","name":"Mehl"}],"schritte":["..."],"backform":{"typ":"","mass":""},"zeiten":{"arbeit":15,"koch":30,"gesamt":45}}\n' +
+  '{"titel":"...","beschreibung":"...","portionen":4,"zutaten":[{"menge":250,"einheit":"g","name":"Mehl"}],"schritte":[{"text":"...","zutaten":[{"menge":100,"einheit":"g","name":"Mehl"}]}],"backform":{"typ":"","mass":""},"zeiten":{"arbeit":15,"koch":30,"gesamt":45}}\n' +
   "Regeln: menge als Zahl mit Punkt als Dezimaltrennzeichen oder null, wenn keine Menge angegeben ist. " +
   'einheit leer lassen bei Stueckzahlen (z.B. 2 Eier -> menge 2, einheit "", name "Eier"). ' +
-  "schritte als einzelne, vollstaendige Zubereitungsschritte. " +
+  "schritte als einzelne, vollstaendige Zubereitungsschritte, der Text vollstaendig in text. " +
+  "zutaten je Schritt: nur was in diesem Schritt neu dazukommt, name genau wie in der Zutatenliste, menge nur der Anteil fuer diesen Schritt (null, wenn unklar); leere Liste, wenn nichts dazukommt. " +
   'backform.typ: "rund", "springform", "kasten" oder "blech", falls das Rezept eine Backform nennt, sonst leer; ' +
   "backform.mass: Durchmesser bzw. Laenge in cm als Zahl (ohne Einheit), sonst leer. " +
   "zeiten in Minuten als Zahl (arbeit = Arbeits-/Vorbereitungszeit, koch = Koch-/Backzeit, gesamt = Gesamtdauer), null wenn nicht genannt. Alles auf Deutsch.";
@@ -1359,7 +1368,14 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
   const setSchritt = (i, text) =>
     set({ schritte: r.schritte.map((s, j) => j === i ? text : s) });
   const entfSchritt = (i) =>
-    set({ schritte: r.schritte.length > 1 ? r.schritte.filter((_, j) => j !== i) : r.schritte });
+    r.schritte.length > 1 && set({
+      schritte: r.schritte.filter((_, j) => j !== i),
+      schrittZutaten: r.schritte.map((_, j) => (r.schrittZutaten || [])[j] || null).filter((_, j) => j !== i),
+    });
+  // Zuordnung aus dem Import verwerfen, danach gilt wieder die Erkennung aus dem Text
+  const zuordnungWeg = (i) =>
+    set({ schrittZutaten: r.schritte.map((_, j) => (j === i ? null : (r.schrittZutaten || [])[j] || null)) });
+  const jeSchritt = useMemo(() => zutatenJeSchritt(r), [r.zutaten, r.schritte, r.schrittZutaten]);
 
   const toggleKat = (k) =>
     set({ kategorien: (r.kategorien || []).includes(k) ? r.kategorien.filter(x => x !== k) : [...(r.kategorien || []), k] });
@@ -1471,6 +1487,14 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
           <textarea rows={2} value={s} placeholder={"Schritt " + (i + 1) + " beschreiben …"}
             onChange={e => setSchritt(i, e.target.value)} />
           <button className="xbtn" title="Schritt entfernen" onClick={() => entfSchritt(i)}>×</button>
+          {(jeSchritt[i] || []).length > 0 && (
+            <div className="schrittinfo klein ton">
+              Im Kochmodus: {jeSchritt[i].map(z => [z.gesamt ? "" : fmtMenge(z.menge), z.gesamt ? "" : z.einheit, z.name].filter(Boolean).join(" ")).join(" · ")}
+              {(r.schrittZutaten || [])[i] && (
+                <div><button type="button" onClick={() => zuordnungWeg(i)}>Zuordnung aus dem Import verwerfen</button></div>
+              )}
+            </div>
+          )}
         </div>
       ))}
       <button className="btn leise" onClick={() => set({ schritte: [...r.schritte, ""] })}>+ Schritt</button>
@@ -1759,6 +1783,9 @@ function KochModus({ rezept, schliessen }) {
   const stundenMatch = schrittText.match(/(\d+)\s*(?:std\b|stunden?)/i);
   const timerMin = timerMatch ? parseInt(timerMatch[1], 10) : (stundenMatch ? parseInt(stundenMatch[1], 10) * 60 : null);
   const fortschritt = ((idx) / gesamt) * 100;
+  // Zutaten des aktuellen Schritts: aus dem Import, sonst aus dem Text erkannt (auch bei alten Rezepten)
+  const jeSchritt = useMemo(() => zutatenJeSchritt(rezept), [rezept]);
+  const schrittZutaten = (idx > 0 && jeSchritt[idx - 1]) || [];
 
   return (
     <div className="cook" role="dialog" aria-label="Kochmodus">
@@ -1794,6 +1821,19 @@ function KochModus({ rezept, schliessen }) {
           <>
             <div className="klein" style={{ opacity: .7, marginBottom: 10 }}>Schritt {idx} von {gesamt}</div>
             <div className="schritttext">{schrittText}</div>
+            {schrittZutaten.length ? (
+              <div className="schrittzutaten">
+                <div className="klein" style={{ opacity: .7 }}>Dafür brauchst du</div>
+                <ul className="mise">
+                  {schrittZutaten.map((z, i) => (
+                    <li key={i}>
+                      <b>{[fmtMenge(z.menge !== null && z.menge !== undefined ? z.menge * faktor : null), z.einheit].filter(Boolean).join(" ") || "–"}</b>
+                      <span>{z.name}{z.gesamt ? <small> (Menge fürs ganze Rezept)</small> : null}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {timerMin ? <StepTimer key={idx + "-" + timerMin} minuten={timerMin} /> : null}
           </>
         )}
@@ -3726,7 +3766,7 @@ export default function App() {
     zutaten: f.zutaten
       .filter(z => z.name.trim())
       .map(z => ({ ...z, name: z.name.trim(), einheit: z.einheit.trim(), menge: parseNum(z.menge) })),
-    schritte: f.schritte.map(s => s.trim()).filter(Boolean),
+    ...schritteMitZutaten(f.schritte, f.schrittZutaten, f.zutaten.filter(z => z.name.trim()), { ohneLeere: true }),
     zeiten: normalisiereZeiten(f.zeiten),
   });
 
