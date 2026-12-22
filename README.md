@@ -32,7 +32,7 @@ Danach startet die App wie eine native App im Vollbild – auch offline.
 
 ## API-Key für KI-Funktionen
 
-Automatische Schlagwörter, Nährwertberechnung und PDF-Import nutzen ein
+Automatische Schlagwörter, PDF-Import und die Nährwerte älterer Rezepte nutzen ein
 KI-Modell. Wählbar sind zwei Anbieter:
 
 Unter **⚙ Einstellungen → KI** lassen sich die KI-Funktionen auch ganz ausschalten.
@@ -377,11 +377,25 @@ Vor dem ersten Deploy: `npx wrangler d1 migrations apply rezeptkiste-konten --re
 | Rezept als Datei teilen, Backup | ✅ | ✅ |
 | Rezept per Link teilen, Liste gemeinsam nutzen | ❌ | ✅ (Konto) |
 | KI-Schlagwörter | ❌ | ✅ (API-Key) |
-| Nährwerttabellen anzeigen/berechnen | ❌ | ✅ (API-Key) |
+| Nährwerte neuer Rezepte berechnen (Lebensmitteldatenbank) | ✅ | ✅ |
+| Nährwerte älterer Rezepte schätzen | ❌ | ✅ (API-Key) |
 | PDF-Import | ❌ | ✅ (API-Key) |
 
 Rezepte und Kategorien liegen im Browser-Speicher des Geräts. Mit einem Konto werden sie auf Wunsch
 zwischen Geräten abgeglichen, sonst wandern sie per Backup oder geteilter Rezept-Datei.
+
+## Nährwerte
+
+Neue Rezepte ohne eigene Nährwerte rechnet die App beim Speichern selbst aus (`src/naehrwerte.mjs`):
+Lebensmittel suchen, Menge in Gramm umrechnen, zusammenzählen. Der Rechenweg steht im Rezept unter
+„So wird gerechnet“ und lässt sich je Zutat ändern. Mitgelieferte Werte und ältere Rezepte bleiben unverändert.
+
+Die Daten in `naehrwerte.json` sind ein Auszug (acht Nährwerte je 100 g, gerundet) aus:
+Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 – Deutsche Nährstoffdatenbank.
+Karlsruhe. DOI: [10.25826/Data20251217-134202-0](https://doi.org/10.25826/Data20251217-134202-0),
+Lizenz [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de).
+Neu bauen: `python3 scripts/naehrwerte-daten.py BLS_4_0_Daten_2025_DE.xlsx` ([Download](https://blsdb.de/download)).
+Geläufige Namen wie „Mehl“ oder „Ei“ stehen in `scripts/naehrwerte-kurznamen.json`.
 
 ## Bauen & Veröffentlichen
 

@@ -25,6 +25,12 @@ export function liesRezeptLink(text) {
 const zahlen = (o) => (o && typeof o === "object"
   ? Object.fromEntries(Object.entries(o).filter(([, w]) => typeof w === "number")) : null);
 
+const rechenzeile = (z) => ({
+  id: String(z.id), name: String(z.name || ""), menge: String(z.menge || ""), code: String(z.code || ""), lebensmittel: String(z.lebensmittel || ""),
+  gramm: typeof z.gramm === "number" ? z.gramm : null, kcal: typeof z.kcal === "number" ? z.kcal : null,
+  ...(z.codeFest === true ? { codeFest: true } : {}), ...(z.grammFest === true ? { grammFest: true } : {}), ...(z.gering === true ? { gering: true } : {}),
+});
+
 /**
  * Nur der Inhalt des Rezepts, ohne Persönliches (Bewertung, eigene Kategorien, Anlagezeit).
  * Läuft beim Senden und beim Empfangen: Vom Server kommt damit nur an, was die App kennt.
@@ -41,6 +47,7 @@ export function rezeptFuerLink(rezept) {
     naehrwerte: n && {
       proPortion: zahlen(n.proPortion), pro100g: zahlen(n.pro100g),
       hinweis: String(n.hinweis || ""), quelle: String(n.quelle || ""), stand: Number(n.stand) || Date.now(),
+      ...(Array.isArray(n.rechnung) ? { rechnung: n.rechnung.filter(z => z && typeof z === "object").map(rechenzeile) } : {}),
     },
     bild: r.bild, zeiten: r.zeiten,
   };
@@ -51,7 +58,8 @@ export const ausLink = (daten) => normalisiereRezept({ ...rezeptFuerLink(daten),
 
 /** Das eigene Rezept mit demselben Inhalt, falls es schon in der Kiste liegt. */
 export function schonVorhanden(rezepte, rezept) {
-  const schluessel = (r) => inhaltsSchluessel(rezeptFuerLink(r));
+  // Ohne Nährwerte: Die rechnet die App beim Hinzufügen aus, das Rezept bleibt dasselbe
+  const schluessel = (r) => inhaltsSchluessel({ ...rezeptFuerLink(r), naehrwerte: null });
   const gesucht = schluessel(rezept);
   return rezepte.find(r => r.titel === rezept.titel && schluessel(r) === gesucht) || null;
 }
