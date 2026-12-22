@@ -80,7 +80,7 @@ export function istErlaubterOrigin(origin, env) {
 export function corsHeader(request, env) {
   const origin = request.headers.get("Origin");
   const h = {
-    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "600",
     Vary: "Origin",
@@ -148,7 +148,7 @@ async function angemeldet(db, request, jetzt) {
   const zeile = await db.prepare(
     `SELECT s.token_hash, s.id AS sitzung_id, s.laeuft_ab, n.id, n.anzeigename, n.email, n.rolle, n.erstellt
        FROM sitzungen s JOIN nutzer n ON n.id = s.nutzer_id
-      WHERE s.token_hash = ? AND n.geloescht_am IS NULL`,
+      WHERE s.token_hash = ? AND n.geloescht_am IS NULL AND n.gesperrt_am IS NULL`,
   ).bind(await sha256(token)).first();
   if (!zeile) return null;
   if (zeile.laeuft_ab <= jetzt) {
@@ -173,7 +173,7 @@ export async function kontoZurAnfrage(request, env, jetzt = Date.now(), { strikt
   try {
     const zeile = await env.DB.prepare(
       `SELECT n.id, n.anzeigename FROM sitzungen s JOIN nutzer n ON n.id = s.nutzer_id
-        WHERE s.token_hash = ? AND s.laeuft_ab > ? AND n.geloescht_am IS NULL`,
+        WHERE s.token_hash = ? AND s.laeuft_ab > ? AND n.geloescht_am IS NULL AND n.gesperrt_am IS NULL`,
     ).bind(await sha256(token), jetzt).first();
     return zeile ? { id: zeile.id, anzeigename: zeile.anzeigename } : null;
   } catch (e) {
@@ -231,8 +231,8 @@ async function einladungErstellen({ db, env, request, jetzt }) {
   const daten = await leseBody(request);
   const rolle = daten.rolle === "admin" ? "admin" : "nutzer";
   const token = neuesToken();
-  await db.prepare("INSERT INTO einladungen (token_hash, erstellt_von, rolle, laeuft_ab) VALUES (?, ?, ?, ?)")
-    .bind(await sha256(token), erstelltVon, rolle, jetzt + EINLADUNG_MS).run();
+  await db.prepare("INSERT INTO einladungen (token_hash, id, erstellt, erstellt_von, rolle, laeuft_ab) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(await sha256(token), neueId(), jetzt, erstelltVon, rolle, jetzt + EINLADUNG_MS).run();
   return [200, { einladung: token, rolle, laeuftAb: jetzt + EINLADUNG_MS }];
 }
 
@@ -289,10 +289,16 @@ async function anmeldenMitCode({ db, request, jetzt }) {
   const zeile = await db.prepare(
     `UPDATE wiederherstellung SET benutzt_am = ?
       WHERE code_hash = ? AND benutzt_am IS NULL
-        AND nutzer_id IN (SELECT id FROM nutzer WHERE geloescht_am IS NULL)
+        AND nutzer_id IN (SELECT id FROM nutzer WHERE geloescht_am IS NULL AND gesperrt_am IS NULL)
       RETURNING nutzer_id`,
   ).bind(jetzt, await codeHash(daten.code)).first();
   if (!zeile) {
+    // Gültiger Code eines gesperrten Kontos: klar sagen, den Code aber nicht verbrauchen
+    const gesperrt = await db.prepare(
+      `SELECT 1 AS x FROM wiederherstellung w JOIN nutzer n ON n.id = w.nutzer_id
+        WHERE w.code_hash = ? AND w.benutzt_am IS NULL AND n.geloescht_am IS NULL AND n.gesperrt_am IS NOT NULL`,
+    ).bind(await codeHash(daten.code)).first();
+    if (gesperrt) throw new Fehler(403, "Konto gesperrt");
     await fehlversuchMerken(db, schluessel, jetzt);
     throw new Fehler(401, "Code ungültig oder schon benutzt");
   }
@@ -337,16 +343,146 @@ async function sitzungLoeschen({ db, request, jetzt }, id) {
   return [200, { ok: true }];
 }
 
+// Die Zeile bleibt (für spätere Verweise, z. B. Kisten), wird aber anonymisiert.
+const kontoEntfernen = (db, nutzerId, jetzt) => db.batch([
+  db.prepare("DELETE FROM passkeys WHERE nutzer_id = ?").bind(nutzerId),
+  db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzerId),
+  db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(nutzerId),
+  db.prepare("DELETE FROM challenges WHERE nutzer_id = ?").bind(nutzerId),
+  db.prepare("UPDATE nutzer SET anzeigename = '', email = NULL, geloescht_am = ? WHERE id = ?").bind(jetzt, nutzerId),
+]);
+
 async function kontoLoeschen({ db, request, jetzt }) {
   const { nutzer } = await mussAngemeldetSein(db, request, jetzt);
-  // Die Zeile bleibt (für spätere Verweise, z. B. Kisten), wird aber anonymisiert.
-  await db.batch([
-    db.prepare("DELETE FROM passkeys WHERE nutzer_id = ?").bind(nutzer.id),
-    db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzer.id),
-    db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(nutzer.id),
-    db.prepare("DELETE FROM challenges WHERE nutzer_id = ?").bind(nutzer.id),
-    db.prepare("UPDATE nutzer SET anzeigename = '', email = NULL, geloescht_am = ? WHERE id = ?").bind(jetzt, nutzer.id),
-  ]);
+  if (nutzer.rolle === "admin" && (await aktiveAdmins(db)) <= 1) {
+    throw new Fehler(409, "Du bist der letzte Admin – ernenne zuerst jemand anderen zum Admin");
+  }
+  await kontoEntfernen(db, nutzer.id, jetzt);
+  return [200, { ok: true }];
+}
+
+/* ---------- Mitglieder verwalten (nur Admins) ---------- */
+
+async function mussAdminSein(db, request, jetzt) {
+  const a = await mussAngemeldetSein(db, request, jetzt);
+  if (a.nutzer.rolle !== "admin") throw new Fehler(403, "Nur für Admins");
+  return a;
+}
+
+/** Admins, die sich anmelden können (nicht gesperrt, nicht gelöscht). */
+async function aktiveAdmins(db) {
+  const z = await db.prepare(
+    "SELECT COUNT(*) AS n FROM nutzer WHERE rolle = 'admin' AND geloescht_am IS NULL AND gesperrt_am IS NULL",
+  ).first();
+  return z.n;
+}
+
+async function zielKonto(db, id) {
+  const z = await db.prepare("SELECT id, anzeigename, rolle, gesperrt_am FROM nutzer WHERE id = ? AND geloescht_am IS NULL")
+    .bind(id).first();
+  if (!z) throw new Fehler(404, "Konto nicht gefunden");
+  return z;
+}
+
+async function codesErzeugen(db, nutzerId) {
+  const codes = Array.from({ length: ANZAHL_CODES }, neuerCode);
+  const stmts = await Promise.all(codes.map(async (c) =>
+    db.prepare("INSERT INTO wiederherstellung (nutzer_id, code_hash) VALUES (?, ?)").bind(nutzerId, await codeHash(c))));
+  await db.batch([db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzerId), ...stmts]);
+  return codes;
+}
+
+async function adminNutzerListe({ db, request, jetzt }) {
+  const { nutzer: ich } = await mussAdminSein(db, request, jetzt);
+  const r = await db.prepare(
+    `SELECT n.id, n.anzeigename, n.rolle, n.erstellt, n.gesperrt_am,
+            (SELECT MAX(MAX(s.erstellt), MAX(s.laeuft_ab) - ?) FROM sitzungen s WHERE s.nutzer_id = n.id) AS sitzung_aktiv,
+            (SELECT MAX(p.zuletzt_genutzt) FROM passkeys p WHERE p.nutzer_id = n.id) AS passkey_aktiv,
+            (SELECT COUNT(*) FROM sitzungen s WHERE s.nutzer_id = n.id AND s.laeuft_ab > ?) AS geraete,
+            (SELECT COUNT(*) FROM passkeys p WHERE p.nutzer_id = n.id) AS passkeys,
+            (SELECT COUNT(*) FROM wiederherstellung w WHERE w.nutzer_id = n.id AND w.benutzt_am IS NULL) AS codes
+       FROM nutzer n WHERE n.geloescht_am IS NULL ORDER BY n.rolle = 'admin' DESC, n.anzeigename COLLATE NOCASE`,
+  ).bind(SITZUNG_MS, jetzt).all();
+  return [200, {
+    nutzer: r.results.map((n) => ({
+      id: n.id, anzeigename: n.anzeigename, rolle: n.rolle, erstellt: n.erstellt,
+      gesperrt: !!n.gesperrt_am, gesperrtAm: n.gesperrt_am || null,
+      // Sitzungen verlängern sich höchstens einmal am Tag – „zuletzt aktiv“ ist also tagesgenau
+      zuletztAktiv: Math.max(n.sitzung_aktiv || 0, n.passkey_aktiv || 0) || null,
+      geraete: n.geraete, passkeys: n.passkeys, codesUebrig: n.codes, du: n.id === ich.id,
+    })),
+  }];
+}
+
+async function adminNutzerAendern({ db, request, jetzt }, id) {
+  const { nutzer: ich } = await mussAdminSein(db, request, jetzt);
+  const ziel = await zielKonto(db, id);
+  const daten = await leseBody(request);
+  const rolle = daten.rolle === undefined ? ziel.rolle : daten.rolle;
+  if (rolle !== "admin" && rolle !== "nutzer") throw new Fehler(400, "Rolle muss admin oder nutzer sein");
+  const gesperrt = daten.gesperrt === undefined ? !!ziel.gesperrt_am : daten.gesperrt === true;
+  if (gesperrt && ziel.id === ich.id) throw new Fehler(409, "Du kannst dich nicht selbst sperren");
+  const istAktiverAdmin = ziel.rolle === "admin" && !ziel.gesperrt_am;
+  const bleibtAktiverAdmin = rolle === "admin" && !gesperrt;
+  if (istAktiverAdmin && !bleibtAktiverAdmin && (await aktiveAdmins(db)) <= 1) {
+    throw new Fehler(409, "Das ist der letzte Admin – ernenne zuerst jemand anderen zum Admin");
+  }
+  const stmts = [db.prepare("UPDATE nutzer SET rolle = ?, gesperrt_am = ? WHERE id = ?")
+    .bind(rolle, gesperrt ? (ziel.gesperrt_am || jetzt) : null, ziel.id)];
+  if (gesperrt && !ziel.gesperrt_am) {
+    // Sperren beendet sofort alle Sitzungen
+    stmts.push(db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(ziel.id));
+    stmts.push(db.prepare("DELETE FROM challenges WHERE nutzer_id = ?").bind(ziel.id));
+  }
+  await db.batch(stmts);
+  return [200, { id: ziel.id, rolle, gesperrt }];
+}
+
+async function adminNutzerEntfernen({ db, request, jetzt }, id) {
+  await mussAdminSein(db, request, jetzt);
+  const ziel = await zielKonto(db, id);
+  if (ziel.rolle === "admin" && !ziel.gesperrt_am && (await aktiveAdmins(db)) <= 1) {
+    throw new Fehler(409, "Das ist der letzte Admin – ernenne zuerst jemand anderen zum Admin");
+  }
+  await kontoEntfernen(db, ziel.id, jetzt);
+  return [200, { ok: true }];
+}
+
+async function adminNeueCodes({ db, request, jetzt }, id) {
+  await mussAdminSein(db, request, jetzt);
+  const ziel = await zielKonto(db, id);
+  const codes = await codesErzeugen(db, ziel.id);
+  return [200, { id: ziel.id, anzeigename: ziel.anzeigename, wiederherstellungscodes: codes }];
+}
+
+const BENUTZT_ANZEIGEN_MS = 30 * 24 * 3600 * 1000;
+
+async function adminEinladungen({ db, request, jetzt }) {
+  await mussAdminSein(db, request, jetzt);
+  const r = await db.prepare(
+    `SELECT e.id, e.rolle, e.erstellt, e.laeuft_ab, e.benutzt_am,
+            v.anzeigename AS von_name, b.anzeigename AS benutzt_name, b.geloescht_am AS benutzt_geloescht
+       FROM einladungen e
+       LEFT JOIN nutzer v ON v.id = e.erstellt_von
+       LEFT JOIN nutzer b ON b.id = e.benutzt_von
+      WHERE (e.benutzt_am IS NULL AND e.laeuft_ab > ?) OR e.benutzt_am > ?
+      ORDER BY COALESCE(e.benutzt_am, e.erstellt) DESC`,
+  ).bind(jetzt, jetzt - BENUTZT_ANZEIGEN_MS).all();
+  const eintrag = (e) => ({
+    id: e.id, rolle: e.rolle, erstellt: e.erstellt, laeuftAb: e.laeuft_ab,
+    erstelltVon: e.von_name || null, // null: per ADMIN_TOKEN erzeugt
+    benutztAm: e.benutzt_am || null, benutztVon: e.benutzt_am ? (e.benutzt_geloescht ? "(gelöschtes Konto)" : e.benutzt_name) : null,
+  });
+  return [200, {
+    offen: r.results.filter((e) => !e.benutzt_am).map(eintrag),
+    benutzt: r.results.filter((e) => e.benutzt_am).map(eintrag),
+  }];
+}
+
+async function adminEinladungWiderrufen({ db, request, jetzt }, id) {
+  await mussAdminSein(db, request, jetzt);
+  const r = await db.prepare("DELETE FROM einladungen WHERE id = ? AND benutzt_am IS NULL").bind(id).run();
+  if (!r.meta || !r.meta.changes) throw new Fehler(404, "Einladung nicht gefunden oder schon benutzt");
   return [200, { ok: true }];
 }
 
@@ -438,7 +574,7 @@ async function anmeldenMitPasskey({ db, env, request, jetzt, webauthn }) {
   const antwort = daten.antwort;
   const credentialId = antwort && typeof antwort.id === "string" ? antwort.id : "";
   const passkey = credentialId && await db.prepare(
-    `SELECT p.credential_id, p.nutzer_id, p.public_key, p.zaehler, p.transports
+    `SELECT p.credential_id, p.nutzer_id, p.public_key, p.zaehler, p.transports, n.gesperrt_am
        FROM passkeys p JOIN nutzer n ON n.id = p.nutzer_id
       WHERE p.credential_id = ? AND n.geloescht_am IS NULL`,
   ).bind(credentialId).first();
@@ -471,6 +607,7 @@ async function anmeldenMitPasskey({ db, env, request, jetzt, webauthn }) {
   const neuerZaehler = ergebnis.authenticationInfo.newCounter || 0;
   // Zähler muss steigen, sobald einer im Spiel ist (sonst Hinweis auf geklonten Schlüssel).
   if ((neuerZaehler > 0 || passkey.zaehler > 0) && neuerZaehler <= passkey.zaehler) throw await fehlschlag();
+  if (passkey.gesperrt_am) throw new Fehler(403, "Konto gesperrt");
 
   const sitzung = await sitzungAnlegen(db, passkey.nutzer_id, daten.geraet, jetzt);
   await db.batch([
@@ -520,6 +657,16 @@ export async function bearbeiteKonto(request, env = {}, optionen = {}) {
     else if (m === "POST" && pfad === "passkeys/registrieren") ergebnis = await passkeyRegistrieren(ctx);
     else if (m === "DELETE" && teile[0] === "passkeys" && teile.length === 2) ergebnis = await passkeyLoeschen(ctx, teile[1]);
     else if (m === "DELETE" && teile[0] === "sitzungen" && teile.length === 2) ergebnis = await sitzungLoeschen(ctx, teile[1]);
+    else if (teile[0] === "admin") {
+      const [, art, id, extra] = teile;
+      if (m === "GET" && art === "nutzer" && teile.length === 2) ergebnis = await adminNutzerListe(ctx);
+      else if (m === "PATCH" && art === "nutzer" && teile.length === 3) ergebnis = await adminNutzerAendern(ctx, id);
+      else if (m === "DELETE" && art === "nutzer" && teile.length === 3) ergebnis = await adminNutzerEntfernen(ctx, id);
+      else if (m === "POST" && art === "nutzer" && extra === "codes" && teile.length === 4) ergebnis = await adminNeueCodes(ctx, id);
+      else if (m === "GET" && art === "einladungen" && teile.length === 2) ergebnis = await adminEinladungen(ctx);
+      else if (m === "DELETE" && art === "einladungen" && teile.length === 3) ergebnis = await adminEinladungWiderrufen(ctx, id);
+      else return json(404, { fehler: "unbekannter Pfad" });
+    }
     else return json(404, { fehler: "unbekannter Pfad" });
     return json(ergebnis[0], ergebnis[1]);
   } catch (e) {

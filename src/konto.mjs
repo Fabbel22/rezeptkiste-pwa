@@ -84,7 +84,10 @@ export function kontoFehlerText(fehler, wofuer = "") {
     case 401:
       if (wofuer === "code") return "Dieser Code stimmt nicht oder wurde schon benutzt.";
       return "Du bist nicht mehr angemeldet.";
-    case 403: return "Dafür fehlen deinem Konto die Rechte.";
+    case 403:
+      if (f.daten && f.daten.fehler === "Konto gesperrt") return "Dieses Konto ist gesperrt. Bitte wende dich an einen Admin.";
+      return "Dafür fehlen deinem Konto die Rechte.";
+    case 409: return (f.daten && f.daten.fehler) || "Das geht so nicht.";
     case 404: return wofuer === "konto" ? "Der Server kennt noch keine Konten – ist die Sync-Server-Adresse richtig?" : "Nicht gefunden.";
     case 429: return "Zu viele Versuche. Bitte warte etwa 15 Minuten und versuch es dann erneut.";
     case 503: return "Konten sind auf diesem Server noch nicht eingerichtet.";
@@ -220,3 +223,28 @@ export const istPasskeyAbbruch = (e) => !!e && (e.name === "NotAllowedError" || 
 
 /** Gibt es WebAuthn in diesem Browser? */
 export const passkeysMoeglich = (w) => !!(w && w.PublicKeyCredential && w.navigator && w.navigator.credentials);
+
+/** „zuletzt aktiv“ für die Mitgliederliste: heute, gestern, vor n Tagen, sonst Datum. */
+export function zuletztAktivText(ms, jetzt = Date.now()) {
+  if (!ms) return "noch nie aktiv";
+  const tag = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+  const tage = Math.round((tag(jetzt) - tag(ms)) / 86400000);
+  if (tage <= 0) return "heute aktiv";
+  if (tage === 1) return "gestern aktiv";
+  if (tage < 7) return "vor " + tage + " Tagen aktiv";
+  return "zuletzt aktiv am " + kurzesDatum(ms);
+}
+
+/** Darf diese Aktion im Menü angeboten werden? (Der Server prüft es ohnehin noch einmal.) */
+export function mitgliedAktionen(n, alle) {
+  const aktiveAdmins = (alle || []).filter((x) => x.rolle === "admin" && !x.gesperrt).length;
+  const letzterAdmin = n.rolle === "admin" && !n.gesperrt && aktiveAdmins <= 1;
+  return {
+    adminMachen: n.rolle !== "admin",
+    adminEntziehen: n.rolle === "admin" && !letzterAdmin,
+    sperren: !n.gesperrt && !n.du && !letzterAdmin,
+    entsperren: !!n.gesperrt,
+    neueCodes: true,
+    entfernen: !letzterAdmin && !n.du,
+  };
+}
