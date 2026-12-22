@@ -52,3 +52,36 @@ test("useVerlauf: vor, zurück und Scrollposition", async () => {
   await tu(() => root.unmount());
   window.close();
 });
+
+test("useVerlauf: mehrteilige Seite als Ganzes verlassen", async () => {
+  const d = new JSDOM("<!doctype html><div id=r></div>", { url: "https://app.example/" });
+  const w = d.window;
+  w.scrollTo = () => {};
+  Object.assign(globalThis, { window: w, document: w.document });
+  let v;
+  const Probe = () => { v = useVerlauf({ name: "start" }); return null; };
+  const root = createRoot(w.document.getElementById("r"));
+  await act(async () => root.render(React.createElement(Probe)));
+  const tu = (fn) => act(async () => fn());
+  const mitZurueck = (fn) => act(async () => {
+    const da = new Promise((fertig) => w.addEventListener("popstate", fertig, { once: true }));
+    fn();
+    await da;
+  });
+
+  await tu(() => v.gehe({ name: "liste" }));
+  await tu(() => v.gehe({ name: "neu" }));
+  await tu(() => v.gehe({ name: "neu", schritt: 2 }));
+  await tu(() => v.gehe({ name: "neu", schritt: 3 }));
+  // Zurück geht einen Schritt zurück, nicht aus dem Assistenten hinaus
+  await mitZurueck(() => v.zurueck({ name: "liste" }));
+  assert.equal(v.view.schritt, 2);
+  await tu(() => v.gehe({ name: "neu", schritt: 3 }));
+  // Nach dem Speichern führt Zurück vom Rezept nicht wieder in den Assistenten
+  await mitZurueck(() => v.zumErsten(() => v.ersetzen({ name: "detail", id: "a" })));
+  assert.equal(v.view.name, "detail");
+  assert.equal(v.davor.name, "liste");
+
+  await tu(() => root.unmount());
+  w.close();
+});

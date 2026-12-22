@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Neue Rezepte legst du jetzt Schritt für Schritt an; „Alles auf einer Seite“ geht weiterhin." },
   { datum: "2026-12-22", text: "Am Handy läuft die Scrollleiste nicht mehr über die obere und untere Leiste." },
   { datum: "2026-12-22", text: "Neue Navigation: vier Tabs und ein Plus oben rechts für neue Rezepte; Zurück-Wischen funktioniert, deine Eingaben bleiben beim Seitenwechsel erhalten, und beim Scrollen scheint nichts mehr durch die Leisten." },
   { datum: "2026-12-22", text: "In einer geöffneten Einkaufsliste kannst du jetzt Rezepte suchen und genau die Zutaten auswählen, die auf die Liste sollen." },
