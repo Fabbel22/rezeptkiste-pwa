@@ -13,7 +13,8 @@ import {
   zutatenJeSchritt, schritteMitZutaten,
 } from "./logik.mjs";
 import {
-  STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink, codesAlsText,
+  STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink,
+  PASSWORT_MIN, benutzernameFehler, passwortFehler, passwortSchluessel, liesPasswortLink, passwortLink,
   geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
   erstellOptionenAusJson, anmeldeOptionenAusJson, erstellAntwortAlsJson, anmeldeAntwortAlsJson,
   passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
@@ -382,10 +383,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   max-height:92vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.2);}
 @media (min-width:720px){ .sheet-hg{align-items:center;} .sheet{border-radius:16px;} }
 /* Konto */
-.konto-codes{margin:0;padding-left:28px;columns:2;column-gap:24px;}
-.konto-codes li{padding:4px 0;break-inside:avoid;}
-.konto-codes code,.konto-codefeld{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;}
-@media (max-width:520px){ .konto-codes{columns:1;} }
+.konto-codefeld{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;}
 .konto-geraete{list-style:none;margin:6px 0 0;padding:0;}
 .konto-geraete li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--linie);}
 .konto-geraete li:last-child{border-bottom:0;}
@@ -2869,16 +2867,17 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
 }
 
 /* ---------- Konto ----------
-   Anlegen per Einladungslink, Anmelden mit Wiederherstellungscode, Kontoseite.
+   Anlegen per Einladungslink, Anmelden mit Benutzername und Passwort, Kontoseite.
    Ohne Konto funktioniert die App wie bisher; alle Daten bleiben lokal auf dem Gerät. */
-function KontoView({ modus, einladung, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, anzahlRezepte }) {
-  const server = (einladung && einladung.server) || kontoServer(syncUrl);
+function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, anzahlRezepte }) {
+  const server = (einladung && einladung.server) || (ruecksetzen && ruecksetzen.server) || kontoServer(syncUrl);
   const anfrage = async (pfad, opts = {}) => {
     const r = await kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: opts.ohneToken ? undefined : sitzung, ...opts });
     if (r.abgemeldet) abgemeldet();
     return r;
   };
   if (modus === "anlegen") return <KontoAnlegen einladung={einladung} server={server} anfrage={anfrage} setSitzung={setSitzung} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
+  if (modus === "passwort") return <PasswortNeu link={ruecksetzen} anfrage={anfrage} setSitzung={setSitzung} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
   if (!sitzung || modus === "anmelden") return <KontoAnmelden anfrage={anfrage} server={server} setSitzung={setSitzung} online={online} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
   if (modus === "mitglieder") return <MitgliederVerwalten anfrage={anfrage} server={server} online={online} melde={melde} zurueck={() => setModus("uebersicht")} />;
   return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck}
@@ -2893,7 +2892,7 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
   const [fehler, setFehler] = useState("");
   const [offen, setOffen] = useState(null);     // Konto, dessen Aktionen gerade sichtbar sind
   const [sicher, setSicher] = useState(null);   // zweistufige Bestätigung
-  const [codes, setCodes] = useState(null);     // frisch erzeugte Codes { anzeigename, liste }
+  const [link, setLink] = useState(null);       // frischer Passwort-Link { anzeigename, url }
   const [beschaeftigt, setBeschaeftigt] = useState(false);
   const [neueEinladung, setNeueEinladung] = useState(null);
   const [rolle, setRolle] = useState("nutzer");
@@ -2917,9 +2916,9 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
   };
   const bestaetigt = (was, fn) => () => { if (sicher === was) fn(); else setSicher(was); };
   const aendern = (n, felder, text) => aktion("/admin/nutzer/" + encodeURIComponent(n.id), { methode: "PATCH", body: felder }, text);
-  const neueCodes = async (n) => {
-    const r = await aktion("/admin/nutzer/" + encodeURIComponent(n.id) + "/codes", { methode: "POST", body: {} });
-    if (r) { setCodes({ anzeigename: r.daten.anzeigename, liste: r.daten.wiederherstellungscodes, kopiert: false }); window.scrollTo(0, 0); }
+  const linkErzeugen = async (n) => {
+    const r = await aktion("/admin/nutzer/" + encodeURIComponent(n.id) + "/passwortlink", { methode: "POST", body: {} });
+    if (r) { setLink({ anzeigename: r.daten.anzeigename, url: passwortLink(location.origin + location.pathname, r.daten.link, server) }); window.scrollTo(0, 0); }
   };
   const entfernen = (n) => aktion("/admin/nutzer/" + encodeURIComponent(n.id), { methode: "DELETE" }, "„" + n.anzeigename + "“ wurde entfernt.");
   const widerrufen = (e) => aktion("/admin/einladungen/" + encodeURIComponent(e.id), { methode: "DELETE" }, "Einladung widerrufen.");
@@ -2934,9 +2933,12 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
     try { await navigator.clipboard.writeText(neueEinladung.link); melde("Einladungslink kopiert."); }
     catch (e) { melde("Kopieren ging nicht – bitte den Link markieren und kopieren."); }
   };
-  const codesKopieren = async () => {
-    try { await navigator.clipboard.writeText(codesAlsText(codes.anzeigename, codes.liste)); setCodes({ ...codes, kopiert: true }); }
-    catch (e) { melde("Kopieren ging nicht – bitte abschreiben."); }
+  const linkSenden = async () => {
+    const text = "Hier legst du ein neues Passwort für die Rezeptkiste fest (24 Stunden gültig, nur einmal nutzbar):\n" + link.url;
+    try { if (navigator.share) { await navigator.share({ title: "Neues Passwort", text }); return; } }
+    catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(link.url); melde("Link kopiert."); }
+    catch (e) { melde("Kopieren ging nicht – bitte den Link markieren und kopieren."); }
   };
 
   if (!nutzer) {
@@ -2957,17 +2959,16 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
   return (
     <div className="konto" style={{ marginTop: 18 }}>
       <h1>Mitglieder</h1>
-      {codes && (
+      {link && (
         <div className="panel" role="status">
-          <h3>Neue Codes für {codes.anzeigename}</h3>
+          <h3>Passwort-Link für {link.anzeigename}</h3>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Die alten Codes gelten nicht mehr. Diese Codes siehst du <b>nur jetzt</b> – gib sie {codes.anzeigename} auf
-            sicherem Weg (z. B. persönlich oder im Passwortmanager), jeder Code funktioniert einmal.
+            Schick ihn {link.anzeigename} auf sicherem Weg. Er gilt 24 Stunden und nur einmal; das neue Passwort siehst du nicht.
           </p>
-          <ol className="konto-codes">{codes.liste.map(c => <li key={c}><code>{c}</code></li>)}</ol>
+          <input readOnly value={link.url} aria-label="Passwort-Link" style={{ marginTop: 8 }} onFocus={e => e.target.select()} />
           <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-            <button className="btn" onClick={codesKopieren}>{codes.kopiert ? "✓ Kopiert" : "Kopieren"}</button>
-            <button className="btn leise" onClick={() => setCodes(null)}>Fertig, ausblenden</button>
+            <button className="btn primaer" onClick={linkSenden}>Teilen</button>
+            <button className="btn leise" onClick={() => setLink(null)}>Fertig, ausblenden</button>
           </div>
         </div>
       )}
@@ -2988,7 +2989,7 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
                   <span className="klein ton" style={{ display: "block" }}>
                     {zuletztAktivText(n.zuletztAktiv)} · {n.geraete} Gerät{n.geraete === 1 ? "" : "e"}
                     {n.passkeys > 0 && <> · {n.passkeys} Passkey{n.passkeys === 1 ? "" : "s"}</>}
-                    {" · "}{n.codesUebrig} Code{n.codesUebrig === 1 ? "" : "s"} übrig
+                    {!n.benutzername && " · noch ohne Passwort"}
                   </span>
                 </span>
                 <button className="btn leise klein" aria-expanded={auf} disabled={!online}
@@ -3005,9 +3006,8 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
                       {sicher === "sperren:" + n.id ? "Wirklich sperren?" : "Sperren"}</button>}
                     {a.entsperren && <button className="btn leise klein" disabled={beschaeftigt}
                       onClick={() => aendern(n, { gesperrt: false }, n.anzeigename + " ist entsperrt.")}>Entsperren</button>}
-                    <button className="btn leise klein" disabled={beschaeftigt}
-                      onClick={bestaetigt("codes:" + n.id, () => neueCodes(n))}>
-                      {sicher === "codes:" + n.id ? "Alte Codes ungültig machen?" : "Neue Codes erzeugen"}</button>
+                    {!n.gesperrt && <button className="btn leise klein" disabled={beschaeftigt}
+                      onClick={() => linkErzeugen(n)}>Passwort-Link erzeugen</button>}
                     {a.entfernen && <button className={"btn klein " + (sicher === "entfernen:" + n.id ? "gefahr" : "leise")} disabled={beschaeftigt}
                       onClick={bestaetigt("entfernen:" + n.id, () => entfernen(n))}>
                       {sicher === "entfernen:" + n.id ? "„" + n.anzeigename + "“ wirklich entfernen?" : "Entfernen"}</button>}
@@ -3075,23 +3075,50 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
   );
 }
 
+/* Benutzername + Passwort als echtes Formular, damit iPhone, Android und Passwortmanager
+   das Passwort speichern und wieder ausfüllen können. */
+function PasswortFelder({ name, setName, nameFest, passwort, setPasswort, neu }) {
+  const [zeigen, setZeigen] = useState(false);
+  return <>
+    <label className="feldlabel" htmlFor="konto-name"><b>Benutzername</b></label>
+    <input id="konto-name" name="username" value={name} maxLength={40} autoComplete="username" autoCapitalize="none"
+      autoCorrect="off" spellCheck={false} readOnly={nameFest} style={{ marginTop: 8 }} onChange={e => setName(e.target.value)} />
+    <label className="feldlabel" htmlFor="konto-passwort" style={{ display: "block", marginTop: 12 }}>
+      <b>{neu ? "Neues Passwort" : "Passwort"}</b></label>
+    <input id="konto-passwort" name="password" type={zeigen ? "text" : "password"} value={passwort}
+      autoComplete={neu ? "new-password" : "current-password"} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+      style={{ marginTop: 8 }} onChange={e => setPasswort(e.target.value)} />
+    {neu && <p className="klein ton" style={{ margin: "6px 0 0" }}>Mindestens {PASSWORT_MIN} Zeichen. Ein paar Wörter hintereinander sind gut zu merken.</p>}
+    <label className="umschalter">
+      <input type="checkbox" checked={zeigen} onChange={e => setZeigen(e.target.checked)} />
+      <span>Passwort anzeigen</span>
+    </label>
+  </>;
+}
+
+const Fehlerzeile = ({ text }) => text
+  ? <p className="klein" role="alert" style={{ color: "var(--rot)", margin: "10px 0 0" }}>{text}</p> : null;
+
 function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck }) {
   const [name, setName] = useState("");
+  const [passwort, setPasswort] = useState("");
   const [status, setStatus] = useState(null);
   const [fehler, setFehler] = useState("");
-  const [ergebnis, setErgebnis] = useState(null);
-  const [gesichert, setGesichert] = useState(false);
 
-  const anlegen = async () => {
-    if (!name.trim() || status) return;
+  const anlegen = async (ev) => {
+    ev.preventDefault();
+    if (status) return;
+    const mangel = benutzernameFehler(name) || passwortFehler(passwort);
+    if (mangel) { setFehler(mangel); return; }
     setStatus("laedt"); setFehler("");
+    const schluessel = await passwortSchluessel(name, passwort);
     const r = await anfrage("/registrieren", { methode: "POST", ohneToken: true,
-      body: { einladung: einladung.token, anzeigename: name.trim(), geraet: sitzungsGeraet() } });
+      body: { einladung: einladung.token, benutzername: name, schluessel, geraet: sitzungsGeraet() } });
     setStatus(null);
     if (!r.ok) { setFehler(kontoFehlerText(r, "registrieren")); return; }
     if (einladung.server) sichereKontoServer(einladung.server);
     setSitzung(r.daten.sitzung);
-    setErgebnis(r.daten);
+    fertig();
   };
 
   if (!einladung) {
@@ -3104,85 +3131,99 @@ function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck 
     );
   }
 
-  if (ergebnis) {
-    const codes = ergebnis.wiederherstellungscodes || [];
-    const text = codesAlsText(ergebnis.nutzer && ergebnis.nutzer.anzeigename, codes);
-    const kopieren = async () => {
-      try { await navigator.clipboard.writeText(text); setStatus("kopiert"); } catch (e) { setStatus("kopierfehler"); }
-    };
-    const herunterladen = () => {
-      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-      const a = document.createElement("a");
-      a.href = url; a.download = "rezeptkiste-wiederherstellungscodes.txt";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setStatus("geladen");
-    };
-    return (
-      <div className="konto" style={{ marginTop: 18 }}>
-        <h1>Deine Wiederherstellungscodes</h1>
-        <p className="ton" style={{ maxWidth: 560 }}>
-          Willkommen, {ergebnis.nutzer && ergebnis.nutzer.anzeigename}! Mit diesen Codes meldest du dich auf anderen Geräten an –
-          jeder Code funktioniert genau einmal. Sie werden <b>nur jetzt</b> angezeigt. Bewahre sie sicher auf,
-          z. B. im Passwortmanager.
-        </p>
-        <div className="panel">
-          <ol className="konto-codes">{codes.map(c => <li key={c}><code>{c}</code></li>)}</ol>
-          <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-            <button className="btn" onClick={kopieren}>Kopieren</button>
-            <button className="btn leise" onClick={herunterladen}>Als .txt herunterladen</button>
-          </div>
-          {status === "kopiert" && <p className="klein" style={{ color: "var(--gruen)", fontWeight: 600, margin: "8px 0 0" }}>✓ In die Zwischenablage kopiert</p>}
-          {status === "geladen" && <p className="klein" style={{ color: "var(--gruen)", fontWeight: 600, margin: "8px 0 0" }}>✓ Datei heruntergeladen</p>}
-          {status === "kopierfehler" && <p className="klein" style={{ color: "var(--rot)", margin: "8px 0 0" }}>Kopieren ging nicht – bitte herunterladen oder abschreiben.</p>}
-        </div>
-        <label className="umschalter">
-          <input type="checkbox" checked={gesichert} onChange={e => setGesichert(e.target.checked)} />
-          <span>Ich habe die Codes gesichert</span>
-        </label>
-        <button className="btn primaer" style={{ marginTop: 14 }} disabled={!gesichert} onClick={fertig}>Weiter zum Konto</button>
-        {passkeysMoeglich(window) && (
-          <p className="klein ton" style={{ margin: "12px 0 0" }}>Du kannst später im Profil einen Passkey hinzufügen.</p>
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className="konto" style={{ marginTop: 18 }}>
       <h1>Konto anlegen</h1>
       <p className="ton" style={{ maxWidth: 560 }}>
-        Du wurdest zur Rezeptkiste eingeladen. Mit einem Konto steht in geteilten Einkaufslisten dein Name
-        im Verlauf. Deine Rezepte und Listen bleiben wie bisher auf diesem Gerät.
+        Du wurdest zur Rezeptkiste eingeladen. Mit Benutzername und Passwort meldest du dich auf jedem Gerät an;
+        der Name steht auch im Verlauf geteilter Einkaufslisten.
       </p>
-      <div className="panel">
-        <label className="feldlabel" htmlFor="konto-name"><b>Wie sollen dich die anderen sehen?</b></label>
-        <input id="konto-name" value={name} maxLength={60} placeholder="z. B. Anna" autoComplete="nickname" enterKeyHint="done"
-          style={{ marginTop: 8 }} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Enter") anlegen(); }} />
-        {fehler && <p className="klein" role="alert" style={{ color: "var(--rot)", margin: "10px 0 0" }}>{fehler}</p>}
+      <form className="panel" onSubmit={anlegen}>
+        <PasswortFelder name={name} setName={setName} passwort={passwort} setPasswort={setPasswort} neu />
+        <Fehlerzeile text={fehler} />
         <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
-          <button className="btn primaer" disabled={!name.trim() || !!status} onClick={anlegen}>
+          <button type="submit" className="btn primaer" disabled={!name.trim() || !passwort || !!status}>
             {status ? "Wird angelegt …" : "Konto anlegen"}</button>
-          <button className="btn leise" onClick={zurueck}>Abbrechen</button>
+          <button type="button" className="btn leise" onClick={zurueck}>Abbrechen</button>
         </div>
         <p className="klein ton" style={{ margin: "12px 0 0" }}>Server: {server.replace(/^https?:\/\//, "")}</p>
-      </div>
+      </form>
+    </div>
+  );
+}
+
+/* Neues Passwort über den Einmal-Link eines Admins */
+function PasswortNeu({ link, anfrage, setSitzung, fertig, zurueck }) {
+  const [ziel, setZiel] = useState(null);
+  const [name, setName] = useState("");
+  const [passwort, setPasswort] = useState("");
+  const [status, setStatus] = useState(null);
+  const [fehler, setFehler] = useState("");
+
+  useEffect(() => {
+    if (!link) return;
+    anfrage("/passwort/link/pruefen", { methode: "POST", ohneToken: true, body: { token: link.token } }).then(r => {
+      if (!r.ok) { setFehler(kontoFehlerText(r)); return; }
+      setZiel(r.daten);
+      setName(r.daten.benutzername || r.daten.anzeigename || "");
+    });
+  }, [link && link.token]);
+
+  const speichern = async (ev) => {
+    ev.preventDefault();
+    if (status) return;
+    const mangel = (ziel.benutzername ? "" : benutzernameFehler(name)) || passwortFehler(passwort);
+    if (mangel) { setFehler(mangel); return; }
+    setStatus("laedt"); setFehler("");
+    const schluessel = await passwortSchluessel(name, passwort);
+    const r = await anfrage("/passwort/link", { methode: "POST", ohneToken: true,
+      body: { token: link.token, benutzername: name, schluessel, geraet: sitzungsGeraet() } });
+    setStatus(null);
+    if (!r.ok) { setFehler(kontoFehlerText(r)); return; }
+    if (link.server) sichereKontoServer(link.server);
+    setSitzung(r.daten.sitzung);
+    fertig();
+  };
+
+  return (
+    <div className="konto" style={{ marginTop: 18 }}>
+      <h1>Neues Passwort</h1>
+      {!ziel ? <>
+        {fehler ? <p className="ton" role="alert">{fehler}</p>
+          : <p style={{ textAlign: "center", marginTop: 30 }}><span className="spinner" style={{ display: "inline-block" }} /></p>}
+        <button className="btn leise" onClick={zurueck}>Zurück</button>
+      </> : (
+        <form className="panel" onSubmit={speichern}>
+          <PasswortFelder name={name} setName={setName} nameFest={!!ziel.benutzername} passwort={passwort} setPasswort={setPasswort} neu />
+          <Fehlerzeile text={fehler} />
+          <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
+            <button type="submit" className="btn primaer" disabled={!passwort || !!status}>
+              {status ? "Wird gespeichert …" : "Passwort speichern"}</button>
+            <button type="button" className="btn leise" onClick={zurueck}>Abbrechen</button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
 
 function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck }) {
+  const [name, setName] = useState("");
+  const [passwort, setPasswort] = useState("");
+  const [mitCode, setMitCode] = useState(false); // nur für Konten, die noch kein Passwort haben
   const [code, setCode] = useState("");
   const [status, setStatus] = useState(null);
   const [fehler, setFehler] = useState("");
-  const anmelden = async () => {
-    if (!istVollstaendigerCode(code) || status) return;
+  const anmelden = async (ev) => {
+    ev.preventDefault();
+    if (status || (mitCode ? !istVollstaendigerCode(code) : !name.trim() || !passwort)) return;
     setStatus("laedt"); setFehler("");
-    const r = await anfrage("/anmelden/code", { methode: "POST", ohneToken: true, body: { code, geraet: sitzungsGeraet() } });
+    const body = mitCode ? { code } : { benutzername: name, schluessel: await passwortSchluessel(name, passwort) };
+    const r = await anfrage(mitCode ? "/anmelden/code" : "/anmelden/passwort",
+      { methode: "POST", ohneToken: true, body: { ...body, geraet: sitzungsGeraet() } });
     setStatus(null);
-    if (!r.ok) { setFehler(kontoFehlerText(r, "code")); return; }
+    if (!r.ok) { setFehler(kontoFehlerText(r, mitCode ? "code" : "passwort")); return; }
     setSitzung(r.daten.sitzung);
-    setCode("");
     fertig();
   };
   const [pkHinweis, setPkHinweis] = useState("");
@@ -3207,23 +3248,31 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
     <div className="konto" style={{ marginTop: 18 }}>
       <h1>Anmelden</h1>
       <p className="ton" style={{ maxWidth: 560 }}>
-        Melde dich mit einem deiner Wiederherstellungscodes an. Jeder Code funktioniert nur einmal.
         Deine Rezepte und Listen auf diesem Gerät bleiben, wie sie sind.
       </p>
       <div className="panel">
-        <label className="feldlabel" htmlFor="konto-code"><b>Wiederherstellungscode</b></label>
-        <input id="konto-code" value={code} placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autoComplete="one-time-code"
-          autoCapitalize="characters" spellCheck={false} enterKeyHint="go" inputMode="text"
-          className="konto-codefeld" style={{ marginTop: 8 }}
-          onChange={e => { setCode(formatiereCode(e.target.value)); setFehler(""); }}
-          onKeyDown={e => { if (e.key === "Enter") anmelden(); }} />
-        {!online && <p className="klein ton" style={{ margin: "10px 0 0" }}>Du bist offline – Anmelden geht nur mit Internet.</p>}
-        {fehler && <p className="klein" role="alert" style={{ color: "var(--rot)", margin: "10px 0 0" }}>{fehler}</p>}
-        <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
-          <button className="btn primaer" disabled={!istVollstaendigerCode(code) || !!status} onClick={anmelden}>
-            {status === "laedt" ? "Wird geprüft …" : "Anmelden"}</button>
-          <button className="btn leise" onClick={zurueck}>Abbrechen</button>
-        </div>
+        <form onSubmit={anmelden}>
+          {mitCode ? <>
+            <label className="feldlabel" htmlFor="konto-code"><b>Wiederherstellungscode</b></label>
+            <input id="konto-code" value={code} placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autoComplete="one-time-code"
+              autoCapitalize="characters" spellCheck={false} enterKeyHint="go" inputMode="text"
+              className="konto-codefeld" style={{ marginTop: 8 }}
+              onChange={e => { setCode(formatiereCode(e.target.value)); setFehler(""); }} />
+          </> : <PasswortFelder name={name} setName={v => { setName(v); setFehler(""); }}
+            passwort={passwort} setPasswort={v => { setPasswort(v); setFehler(""); }} />}
+          {!online && <p className="klein ton" style={{ margin: "10px 0 0" }}>Du bist offline – Anmelden geht nur mit Internet.</p>}
+          <Fehlerzeile text={fehler} />
+          <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
+            <button type="submit" className="btn primaer" disabled={!!status || (mitCode ? !istVollstaendigerCode(code) : !name.trim() || !passwort)}>
+              {status === "laedt" ? "Wird geprüft …" : "Anmelden"}</button>
+            <button type="button" className="btn leise" onClick={zurueck}>Abbrechen</button>
+          </div>
+        </form>
+        <p className="klein ton" style={{ margin: "14px 0 0" }}>
+          {mitCode ? "" : "Passwort vergessen? Ein Admin schickt dir einen Link für ein neues. "}
+          <button type="button" className="btn leise klein" onClick={() => { setMitCode(!mitCode); setFehler(""); }}>
+            {mitCode ? "Mit Benutzername und Passwort anmelden" : "Noch ohne Passwort? Mit Code anmelden"}</button>
+        </p>
         {passkeysMoeglich(window) && <>
           <p className="klein ton" style={{ margin: "16px 0 0" }}>Schon einen Passkey in deinem Profil hinterlegt?</p>
           <button className="btn leise" style={{ marginTop: 8 }} disabled={!!status || !online} onClick={mitPasskey}>
@@ -3234,6 +3283,55 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
           Noch kein Konto? Konten gibt es nur per Einladungslink. Server: {server.replace(/^https?:\/\//, "")}
         </p>
       </div>
+    </div>
+  );
+}
+
+/* Passwort festlegen (Konten von früher) oder ändern */
+function PasswortPanel({ nutzer, anfrage, online, melde, geaendert }) {
+  const hat = !!nutzer.benutzername;
+  const [offen, setOffen] = useState(!hat);
+  const [name, setName] = useState(nutzer.benutzername || nutzer.anzeigename || "");
+  const [alt, setAlt] = useState("");
+  const [passwort, setPasswort] = useState("");
+  const [status, setStatus] = useState(null);
+  const [fehler, setFehler] = useState("");
+
+  const speichern = async (ev) => {
+    ev.preventDefault();
+    if (status) return;
+    const mangel = (hat ? "" : benutzernameFehler(name)) || passwortFehler(passwort);
+    if (mangel) { setFehler(mangel); return; }
+    setStatus("laedt"); setFehler("");
+    const body = { benutzername: name, schluessel: await passwortSchluessel(name, passwort) };
+    if (hat) body.alterSchluessel = await passwortSchluessel(name, alt);
+    const r = await anfrage("/passwort", { methode: "POST", body });
+    setStatus(null);
+    if (!r.ok) { if (!r.abgemeldet) setFehler(kontoFehlerText(r)); return; }
+    setAlt(""); setPasswort(""); setOffen(false);
+    melde(hat ? "Passwort geändert. Andere Geräte sind abgemeldet." : "Gespeichert. Ab jetzt meldest du dich mit Benutzername und Passwort an.");
+    geaendert();
+  };
+
+  return (
+    <div className="panel">
+      <h3>Passwort</h3>
+      {!hat && <p className="klein ton" style={{ maxWidth: 560 }}>
+        Du hast noch keins. Leg es jetzt fest, dann brauchst du keine Wiederherstellungscodes mehr, sie verfallen dabei.
+      </p>}
+      {!offen ? <button className="btn leise" style={{ marginTop: 6 }} onClick={() => setOffen(true)}>Passwort ändern</button> : (
+        <form onSubmit={speichern} style={{ marginTop: 8 }}>
+          {hat && <>
+            <label className="feldlabel" htmlFor="konto-altes"><b>Bisheriges Passwort</b></label>
+            <input id="konto-altes" type="password" autoComplete="current-password" value={alt}
+              style={{ marginTop: 8, marginBottom: 12 }} onChange={e => setAlt(e.target.value)} />
+          </>}
+          <PasswortFelder name={name} setName={setName} nameFest={hat} passwort={passwort} setPasswort={setPasswort} neu />
+          <Fehlerzeile text={fehler} />
+          <button type="submit" className="btn primaer" style={{ marginTop: 10 }} disabled={!passwort || (hat && !alt) || !!status || !online}>
+            {status ? "Wird gespeichert …" : "Passwort speichern"}</button>
+        </form>
+      )}
     </div>
   );
 }
@@ -3345,7 +3443,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
     );
   }
 
-  const { nutzer, sitzungen = [], passkeys = [], wiederherstellungscodesUebrig: uebrig = 0 } = konto;
+  const { nutzer, sitzungen = [], passkeys = [] } = konto;
   const admin = nutzer.rolle === "admin";
   return (
     <div className="konto" style={{ marginTop: 18 }}>
@@ -3355,11 +3453,10 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
         <p className="klein ton" style={{ margin: "4px 0 0" }}>
           {admin ? "Admin" : "Mitglied"} · dabei seit {kurzesDatum(nutzer.erstellt)}
         </p>
-        <p className="klein" style={{ margin: "12px 0 0" }}>
-          Wiederherstellungscodes übrig: <b>{uebrig}</b> von 10
-          {uebrig <= 3 && <span style={{ color: "var(--rot)" }}> – bald aufgebraucht. {admin ? "Unter „Mitglieder verwalten“ kannst du dir neue erzeugen." : "Ein Admin kann dir neue Codes erzeugen."}</span>}
-        </p>
+        {nutzer.benutzername && <p className="klein" style={{ margin: "12px 0 0" }}>Benutzername: <b>{nutzer.benutzername}</b></p>}
       </div>
+
+      <PasswortPanel key={nutzer.benutzername || "neu"} nutzer={nutzer} anfrage={anfrage} online={online} melde={melde} geaendert={laden} />
 
       <div className="panel">
         <h3>Rezepte auf allen Geräten</h3>
@@ -3398,8 +3495,8 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
         <div className="panel">
           <h3>Passkeys</h3>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Mit einem Passkey meldest du dich per Fingerabdruck, Gesicht oder Geräte-PIN an – ohne Code.
-            Freiwillig: Die Wiederherstellungscodes funktionieren weiterhin.
+            Mit einem Passkey meldest du dich per Fingerabdruck, Gesicht oder Geräte-PIN an – ohne Passwort.
+            Freiwillig: Benutzername und Passwort funktionieren weiterhin.
           </p>
           {passkeys.length > 0 && (
             <ul className="konto-geraete">
@@ -3435,7 +3532,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
         <div className="panel">
           <h3>Mitglieder</h3>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Rollen ändern, Konten sperren oder entfernen, neue Codes erzeugen und offene Einladungen widerrufen.
+            Rollen ändern, Konten sperren oder entfernen, Passwort-Links erzeugen und offene Einladungen widerrufen.
           </p>
           <button className="btn primaer" style={{ marginTop: 10 }} onClick={mitglieder}>Mitglieder verwalten</button>
         </div>
@@ -3484,7 +3581,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
       <div className="panel">
         <h3>Konto löschen</h3>
         <p className="klein ton" style={{ maxWidth: 560 }}>
-          Löscht dein Konto mit allen Anmeldungen, Codes und abgeglichenen Rezepten auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
+          Löscht dein Konto mit allen Anmeldungen, Passkeys und abgeglichenen Rezepten auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
           Rezepte und Listen auf diesem Gerät bleiben erhalten.
         </p>
         <button className="btn gefahr" disabled={beschaeftigt || !online} onClick={bestaetigt("loeschen", kontoLoeschen)}>
@@ -3923,8 +4020,9 @@ export default function App() {
     // Auch wenn die App schon offen ist und nur die Adresse wechselt (hashchange).
     const pruefen = () => {
       const e = liesEinladung(window.location.hash);
-      if (!e) return;
-      setView({ name: "konto", modus: "anlegen", einladung: e });
+      const p = e ? null : liesPasswortLink(window.location.hash);
+      if (!e && !p) return;
+      setView(e ? { name: "konto", modus: "anlegen", einladung: e } : { name: "konto", modus: "passwort", ruecksetzen: p });
       try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (x) {}
       window.scrollTo(0, 0);
     };
@@ -4164,7 +4262,7 @@ export default function App() {
   }, [geladen, sitzung, rezeptSync.entschieden, rezepte.length]);
   const zumAnmelden = () => { setView({ name: "konto", modus: "anmelden" }); window.scrollTo(0, 0); };
   // Nach dem Anmelden: einer gemerkten Einladung zu einer gemeinsamen Liste beitreten
-  const legtKontoAn = view.name === "konto" && view.modus === "anlegen"; // erst die Codes sichern lassen
+  const legtKontoAn = view.name === "konto" && view.modus === "anlegen"; // erst das Konto fertig anlegen
   useEffect(() => {
     if (!sitzung || legtKontoAn) return;
     let offen = "";
@@ -4288,7 +4386,7 @@ export default function App() {
             theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung}
             zumKonto={(modus) => { setView({ name: "konto", modus }); window.scrollTo(0, 0); }} />
         ) : view.name === "konto" ? (
-          <KontoView key={view.modus} modus={view.modus} einladung={view.einladung} sitzung={sitzung} setSitzung={setSitzung}
+          <KontoView key={view.modus} modus={view.modus} einladung={view.einladung} ruecksetzen={view.ruecksetzen} sitzung={sitzung} setSitzung={setSitzung}
             abgemeldet={() => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Daten auf diesem Gerät sind noch da."); setView({ name: "konto", modus: "anmelden" }); }}
             syncUrl={syncUrl} online={online} melde={zeigeToast} rezeptSync={rezeptSync} anzahlRezepte={rezepte.length}
             setModus={(modus) => setView({ name: "konto", modus })}

@@ -47,21 +47,53 @@ export function einladungsLink(appUrl, token, server) {
     + (s && s !== STANDARD_KONTO_SERVER ? "&server=" + encodeURIComponent(s) : "");
 }
 
-/** Text für die Datei mit den Wiederherstellungscodes. */
-export function codesAlsText(anzeigename, codes, jetzt = Date.now()) {
-  const d = new Date(jetzt);
-  const datum = d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear();
-  return [
-    "Rezeptkiste – Wiederherstellungscodes",
-    "Konto: " + (anzeigename || ""),
-    "Erstellt am " + datum,
-    "",
-    "Mit jedem Code kannst du dich genau einmal anmelden (Mehr → Einstellungen → Konto → Anmelden).",
-    "Bewahre die Codes sicher auf, z. B. im Passwortmanager. Wer einen Code hat, kann sich als du anmelden.",
-    "",
-    ...(codes || []).map((c, i) => String(i + 1).padStart(2, " ") + ". " + c),
-    "",
-  ].join("\n");
+/* ---------- Benutzername und Passwort ---------- */
+
+export const PASSWORT_MIN = 10;
+export const PASSWORT_RUNDEN = 600000;
+
+/** Wie im Backend: ohne Groß/klein und doppelte Leerzeichen. */
+export function normalisiereBenutzername(name) {
+  return String(name ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Meldung, was an Benutzername bzw. Passwort noch fehlt – oder "". */
+export function benutzernameFehler(name) {
+  return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{1,39}$/u.test(normalisiereBenutzername(name))
+    ? "" : "Der Benutzername braucht 2–40 Zeichen: Buchstaben, Ziffern, Leerzeichen, Punkt, _ oder -.";
+}
+export function passwortFehler(passwort) {
+  return String(passwort || "").length >= PASSWORT_MIN ? "" : "Das Passwort braucht mindestens " + PASSWORT_MIN + " Zeichen.";
+}
+
+/**
+ * Leitet aus dem Passwort den Schlüssel ab, der an den Server geht – das Passwort selbst bleibt
+ * im Browser. PBKDF2-SHA256, das Salz hängt am Benutzernamen.
+ */
+export async function passwortSchluessel(benutzername, passwort) {
+  const kodiere = (t) => new TextEncoder().encode(t);
+  const key = await crypto.subtle.importKey("raw", kodiere(String(passwort).normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2", hash: "SHA-256", iterations: PASSWORT_RUNDEN,
+    salt: kodiere("rezeptkiste:" + normalisiereBenutzername(benutzername)),
+  }, key, 256);
+  return bufferZuBase64url(bits);
+}
+
+/** Link eines Admins zum Neusetzen: #passwort=<token>[&server=…] → { token, server } oder null. */
+export function liesPasswortLink(hash) {
+  const params = new URLSearchParams(String(hash || "").replace(/^#/, ""));
+  const token = params.get("passwort") || "";
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(token)) return null;
+  let server = basis(params.get("server") || "");
+  if (server && !/^https?:\/\/[^\s/]+/i.test(server)) server = "";
+  return { token, server };
+}
+
+export function passwortLink(appUrl, token, server) {
+  const s = basis(server);
+  return String(appUrl || "").replace(/#.*$/, "") + "#passwort=" + encodeURIComponent(token)
+    + (s && s !== STANDARD_KONTO_SERVER ? "&server=" + encodeURIComponent(s) : "");
 }
 
 /** Vorschlag für den Gerätenamen einer Sitzung, aus dem User-Agent. */
@@ -83,6 +115,7 @@ export function kontoFehlerText(fehler, wofuer = "") {
   switch (f.status) {
     case 401:
       if (wofuer === "code") return "Dieser Code stimmt nicht oder wurde schon benutzt.";
+      if (wofuer === "passwort") return "Benutzername oder Passwort stimmt nicht.";
       return "Du bist nicht mehr angemeldet.";
     case 403:
       if (f.daten && f.daten.fehler === "Konto gesperrt") return "Dieses Konto ist gesperrt. Bitte wende dich an einen Admin.";

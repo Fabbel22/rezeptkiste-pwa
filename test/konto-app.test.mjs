@@ -3,18 +3,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   STANDARD_KONTO_SERVER, normalisiereCode, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink,
-  codesAlsText, geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
+  geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
   base64urlZuBuffer, bufferZuBase64url, erstellOptionenAusJson, anmeldeOptionenAusJson,
   erstellAntwortAlsJson, anmeldeAntwortAlsJson, passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
 } from "../src/konto.mjs";
 import { generateRegistrationOptions, generateAuthenticationOptions } from "@simplewebauthn/server";
-import { normalisiereCode as normalisiereCodeServer, neuerCode } from "../worker/konto.mjs";
+import { normalisiereCode as normalisiereCodeServer } from "../worker/konto.mjs";
+import { testCode } from "./d1-attrappe.mjs";
 
 const TOKEN = "AbC_dEf-0123456789abcdefghijklmnopqrstuvwx"; // 43 Zeichen base64url wie vom Server
 
 test("Code-Eingabe: normalisiert wie das Backend und in Fünfergruppen", () => {
   for (let i = 0; i < 20; i++) {
-    const c = neuerCode();
+    const c = testCode();
     assert.equal(formatiereCode(c), c);
     assert.equal(formatiereCode(c.toLowerCase().replace(/-/g, " ")), c);
     assert.equal(normalisiereCode(c), normalisiereCodeServer(c));
@@ -25,7 +26,7 @@ test("Code-Eingabe: normalisiert wie das Backend und in Fünfergruppen", () => {
   assert.equal(formatiereCode("1".repeat(40)).replace(/-/g, "").length, 25);
   assert.equal(formatiereCode(""), "");
   assert.equal(istVollstaendigerCode("x".repeat(24)), false);
-  assert.equal(istVollstaendigerCode(neuerCode()), true);
+  assert.equal(istVollstaendigerCode(testCode()), true);
 });
 
 test("Einladungslink lesen: Token, optional Server, sonst null", () => {
@@ -47,13 +48,7 @@ test("Einladungslink bauen: Server nur, wenn er vom Standard abweicht; Rundreise
   assert.deepEqual(liesEinladung(new URL(link).hash), { token: TOKEN, server: "https://eigener.example" });
 });
 
-test("Codes als Textdatei: alle Codes nummeriert, mit Name und Datum", () => {
-  const codes = Array.from({ length: 10 }, neuerCode);
-  const text = codesAlsText("Anna", codes, new Date(2026, 11, 21).getTime());
-  assert.match(text, /Konto: Anna/);
-  assert.match(text, /Erstellt am 21\.12\.2026/);
-  for (const c of codes) assert.ok(text.includes(c));
-  assert.match(text, /^10\. /m);
+test("Datum kurz", () => {
   assert.equal(kurzesDatum(new Date(2026, 0, 5).getTime()), "5.1.2026");
 });
 
