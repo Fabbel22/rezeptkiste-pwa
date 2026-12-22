@@ -35,10 +35,13 @@ Danach startet die App wie eine native App im Vollbild – auch offline.
 Automatische Schlagwörter, Nährwertberechnung und PDF-Import nutzen ein
 KI-Modell. Wählbar sind zwei Anbieter:
 
+Unter **⚙ Einstellungen → KI** lassen sich die KI-Funktionen auch ganz ausschalten.
+Dann sind alle KI-Knöpfe samt PDF-Import ausgeblendet; gespeicherte Keys bleiben erhalten.
+
 - **Anthropic (Claude)** – API-Key von https://console.anthropic.com
 - **OpenAI (ChatGPT)** – API-Key von https://platform.openai.com
 
-In der App unter **⚙ Einstellungen → KI-Anbieter & API-Key** den Anbieter wählen
+In der App unter **⚙ Einstellungen → KI → Anbieter & API-Key** den Anbieter wählen
 und den passenden Key eintragen. Die Keys werden nur lokal auf dem Gerät
 gespeichert (localStorage) und ausschließlich an den gewählten Anbieter gesendet.
 
