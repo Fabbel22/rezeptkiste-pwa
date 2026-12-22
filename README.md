@@ -187,7 +187,13 @@ letzten Eintrags als `vor` übergeben).
 geteilten Listen auch von wem. Gezählt wird je Monat, Eintrag (nach Name) und Konto in
 `server/statistik.mjs`: bei geteilten Listen auf dem Server (`GET /api/listen/<id>/statistik`), bei
 eigenen Listen nur auf dem Gerät. Listen von vor der Einführung zählen ihren Verlauf nach. Ein Haken,
-der binnen 10 Minuten zurückgenommen wird, zählt nicht. Die Statistik wird mit der Liste gelöscht.
+der binnen 10 Minuten zurückgenommen wird, zählt nicht.
+
+**Meine Statistik** (Einkauf, unter den Listen) hängt am Konto statt an der Liste und bleibt, wenn
+Listen gelöscht werden oder ablaufen. Tabelle `einkauf_statistik` (Migration 0006): Geteilte Listen
+schreibt der Worker bei jeder Änderung gut, eigene Listen schickt die App als Summe je Gerät
+(`GET`/`POST /api/statistik`). Beim Löschen des Kontos wird sie mit gelöscht. Backups enthalten sie nicht.
+Ausrollen: Migration 0006, dann Worker, dann App.
 
 ### Sync-Server bei Cloudflare
 

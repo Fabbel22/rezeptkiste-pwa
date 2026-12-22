@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bestimmeAkteur, listeAendern, neueListe, statistikAntwort } from "../server/kern.mjs";
-import { STATISTIK_MAX, VERTIPPT_MS, statistikAuswerten, statistikErgaenzen } from "../server/statistik.mjs";
+import { STATISTIK_MAX, VERTIPPT_MS, statistikAuswerten, statistikErgaenzen, zeilenBeimTeilen, zeilenZusammenfassen } from "../server/statistik.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { kontoUmgebung } from "./d1-attrappe.mjs";
 import { listeMitOps, neueEinkaufsliste, normalisiereEinkauf } from "../src/logik.mjs";
@@ -115,4 +115,94 @@ test("Worker: Statistik nur angemeldet, mit den Konten als Personen", async () =
   assert.equal(status, 200);
   assert.deepEqual(Object.keys(json).sort(), ["seit", "zeilen"]);
   assert.deepEqual(statistikAuswerten(json).personen.map((p) => [p.wer, p.auf, p.ab]), [["Anna", 1, 0], ["Ben", 0, 1]]);
+});
+
+/* ---------- Statistik je Konto, unabhängig von der Liste ---------- */
+
+async function workerUmgebung() {
+  const k = await kontoUmgebung("Anna");
+  const objekte = new Map();
+  const objekt = (n) => {
+    if (!objekte.has(n)) {
+      const daten = new Map();
+      const logik = new ListenLogik({ storage: {
+        async get(x) { return structuredClone(daten.get(x)); }, async put(x, v) { daten.set(x, structuredClone(v)); },
+        async deleteAll() { daten.clear(); }, async setAlarm() {},
+      } });
+      logik.daten = daten;
+      objekte.set(n, logik);
+    }
+    return objekte.get(n);
+  };
+  const env = { DB: k.DB, LISTEN: { idFromName: (n) => n, get: objekt } };
+  const anfrage = async (p, token, body) => {
+    const res = await bearbeiteAnfrage(new Request("https://sync.test" + p, {
+      headers: token ? { Authorization: "Bearer " + token } : {}, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+    }), env);
+    return { status: res.status, json: await res.json() };
+  };
+  const meine = async (token) => (await anfrage("/api/statistik", token)).json.zeilen.map((z) => [z.name, z.auf, z.ab]).sort();
+  return { k, objekt, anfrage, meine };
+}
+
+test("Konto: Statistik bleibt, wenn die geteilte Liste weg ist, und gehört nur der Person", async () => {
+  const { k, objekt, anfrage, meine } = await workerUmgebung();
+  const ben = await k.neuesKonto("Ben");
+  const { json: l1 } = await anfrage("/api/listen", k.sitzung, { artikel: [art("1", "Milch")] });
+  const { json: l2 } = await anfrage("/api/listen", k.sitzung, { artikel: [art("1", "milch")] });
+  await anfrage(`/api/listen/${l1.id}/ops`, ben.sitzung, { ops: [haken("1"), auf("2", "Brot")] });
+  objekt(l1.id).daten.clear();
+  objekt(l2.id).daten.clear();
+  assert.equal((await anfrage(`/api/listen/${l1.id}`, k.sitzung)).status, 404);
+  assert.deepEqual((await meine(k.sitzung)).map(([n, a, b]) => [n.toLowerCase(), a, b]), [["milch", 2, 0]]);
+  assert.deepEqual(await meine(ben.sitzung), [["Brot", 1, 0], ["Milch", 0, 1]]);
+  assert.equal((await anfrage("/api/statistik")).status, 401);
+  // Die Listen-ID ist der Schlüssel zur Liste und steht nicht in der Datenbank
+  assert.ok(!JSON.stringify(k.sqlite.prepare("SELECT * FROM einkauf_statistik").all()).includes(l1.id));
+});
+
+test("Konto: zurückgenommener Haken wird auch dort zurückgenommen", async () => {
+  const { k, anfrage, meine } = await workerUmgebung();
+  const ben = await k.neuesKonto("Ben");
+  const { json: l } = await anfrage("/api/listen", k.sitzung, { artikel: [art("1", "Milch")] });
+  await anfrage(`/api/listen/${l.id}/ops`, ben.sitzung, { ops: [haken("1")] });
+  assert.deepEqual(await meine(ben.sitzung), [["Milch", 0, 1]]);
+  await anfrage(`/api/listen/${l.id}/ops`, k.sitzung, { ops: [haken("1", false)] });
+  assert.deepEqual(await meine(ben.sitzung), []);
+});
+
+test("Konto: ältere Liste wird beim ersten Öffnen einmal gutgeschrieben", async () => {
+  const { k, objekt, anfrage, meine } = await workerUmgebung();
+  const { json: l } = await anfrage("/api/listen", k.sitzung, { artikel: [] });
+  await anfrage(`/api/listen/${l.id}/ops`, k.sitzung, { ops: [auf("1", "Milch")] });
+  const daten = objekt(l.id).daten, { statistik, ...alt } = daten.get("liste");
+  daten.set("liste", alt);
+  k.sqlite.exec("DELETE FROM einkauf_statistik");
+  await anfrage(`/api/listen/${l.id}`, k.sitzung);
+  await anfrage(`/api/listen/${l.id}`, k.sitzung);
+  assert.deepEqual(await meine(k.sitzung), [["Milch", 1, 0]]);
+});
+
+test("Konto: Geräte-Zählung ersetzt sich selbst, fremdes Konto 409, Konto löschen räumt auf", async () => {
+  const { k, anfrage, meine } = await workerUmgebung();
+  const zeile = (n) => ({ monat: "2026-12", artikel: "egal", name: "Milch", auf: n, ab: 0, zuletzt: T });
+  const senden = (geraet, zeilen, konto) => anfrage("/api/statistik", k.sitzung, { geraet, konto, zeilen });
+  await senden("handy-123", [zeile(2)]);
+  await senden("handy-123", [zeile(3), { monat: "kaputt", name: "x", auf: 1 }, null]);
+  await senden("tablet-12", [zeile(1)], k.nutzer.id);
+  assert.deepEqual(await meine(k.sitzung), [["Milch", 4, 0]]);
+  assert.equal((await senden("handy-123", [], "anderes")).status, 409);
+  assert.equal((await senden("x", [])).status, 400);
+  const { bearbeiteKonto } = await import("../worker/konto.mjs");
+  await k.neuesKonto("Admin zwei");
+  await bearbeiteKonto(new Request("https://sync.test/api/konto", { method: "DELETE", headers: { Authorization: "Bearer " + k.sitzung } }), { DB: k.DB });
+  assert.equal(k.sqlite.prepare("SELECT COUNT(*) AS n FROM einkauf_statistik").get().n, 0);
+});
+
+test("Beim Teilen wandert die Zählung ohne den Bestand auf den Server; Zeilen zusammenfassen", () => {
+  let l = neueEinkaufsliste("Woche", { artikel: [art("1", "Milch"), art("2", "Brot")] });
+  l = listeMitOps(l, [haken("1"), { typ: "entfernen", key: "1" }, auf("3", "Milch")]);
+  const rest = zeilenBeimTeilen(l.statistik, l.artikel);
+  assert.deepEqual(rest.map((z) => [z.name, z.auf, z.ab]), [["Milch", 1, 1]]);
+  assert.deepEqual(zeilenZusammenfassen([...rest, ...rest]).map((z) => [z.name, z.auf, z.ab]), [["Milch", 2, 2]]);
 });

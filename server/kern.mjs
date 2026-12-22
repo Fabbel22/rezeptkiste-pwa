@@ -152,7 +152,7 @@ export function listeAendern(liste, ops, jetzt = Date.now(), akteur = { art: "un
 }
 
 /** Statistik einer Liste (siehe statistik.mjs); ältere Listen ohne eine zählen ihren Verlauf nach. */
-const statistikVon = (liste, jetzt) => liste.statistik || statistikAusHistorie(liste.historie, jetzt);
+export const statistikVon = (liste, jetzt) => liste.statistik || statistikAusHistorie(liste.historie, jetzt);
 
 /** Antwort auf GET /api/listen/:id/statistik. */
 export function statistikAntwort(liste, jetzt = Date.now()) {

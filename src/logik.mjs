@@ -614,7 +614,9 @@ export function backupZusammenfuehren(bestand, backup) {
   const syncVorhanden = new Set(lokal.filter((l) => l.sync).map((l) => l.sync.listeId));
   const neu = normalisiereEinkauf(backup.einkauf).listen
     .filter((l) => (l.artikel.length || l.sync) && !vorhanden.has(l.id) && !(l.sync && syncVorhanden.has(l.sync.listeId)))
-    .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l));
+    .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l))
+    // Die Statistik hängt am Konto und am Gerät; aus dem Backup würde sie doppelt zählen
+    .map((l) => ({ ...l, statistik: null }));
   if (neu.length) ergebnis.einkauf = { ...ergebnis.einkauf, listen: [...lokal, ...neu] };
   return ergebnis;
 }

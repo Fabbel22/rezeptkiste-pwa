@@ -8,11 +8,13 @@
    Nach 90 Tagen ohne Änderung löscht ein Alarm die Liste. */
 import {
   AUFBEWAHRUNG_MS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern,
-  neueListe, neueListeId, parseBody, statistikAntwort,
+  neueListe, neueListeId, parseBody, statistikAntwort, statistikVon,
 } from "../server/kern.mjs";
 import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
 import { bearbeiteRezeptSync } from "./rezepte.mjs";
+import { bearbeiteStatistik, statistikMerken } from "./statistik.mjs";
 import { bearbeiteTeilen } from "./teilen.mjs";
+import { geaenderteZeilen } from "../server/statistik.mjs";
 
 async function leseBody(request) {
   const laenge = Number(request.headers.get("Content-Length") || 0);
@@ -21,7 +23,7 @@ async function leseBody(request) {
 }
 
 /** Einstieg des Workers; env.LISTEN ist der Durable-Object-Namespace, env.DB die Konten-Datenbank. */
-export async function bearbeiteAnfrage(request, env) {
+export async function bearbeiteAnfrage(request, env, ctx) {
   const url = new URL(request.url);
   const teile = url.pathname.split("/").filter(Boolean); // ["api","listen",id?,"ops"?]
 
@@ -33,6 +35,9 @@ export async function bearbeiteAnfrage(request, env) {
 
   // Rezepte per Link teilen (siehe teilen.mjs)
   if (teile[0] === "api" && teile[1] === "teilen") return bearbeiteTeilen(request, env);
+
+  // Einkaufsstatistik des eigenen Kontos (siehe statistik.mjs)
+  if (teile[0] === "api" && teile[1] === "statistik" && teile.length === 2) return bearbeiteStatistik(request, env);
 
   // Listen: dieselben CORS-Regeln wie für Konten (nur die App-Adresse und localhost)
   const cors = corsHeader(request, env);
@@ -74,7 +79,13 @@ export async function bearbeiteAnfrage(request, env) {
     }
 
     const objekt = env.LISTEN.get(env.LISTEN.idFromName(id));
-    const { status, antwort } = await objekt.bearbeite(aktion, daten || {});
+    const { status, antwort, gezaehlt } = await objekt.bearbeite(aktion, daten || {});
+    if (gezaehlt && gezaehlt.length) {
+      // Zur Statistik der Konten. Schlägt das fehl, ist die Änderung an der Liste trotzdem gespeichert.
+      const merken = statistikMerken(env.DB, id, antwort.version || 0, gezaehlt)
+        .catch((e) => console.error("Statistik nicht gespeichert:", e.message));
+      if (ctx && ctx.waitUntil) ctx.waitUntil(merken); else await merken;
+    }
     return json(status, status === 200 && aktion === "erstellen" ? { id, ...antwort } : antwort);
   } catch (e) {
     return json(400, { fehler: e.message || "ungültige Anfrage" });
@@ -95,6 +106,14 @@ export class ListenLogik {
       liste = undefined;
     }
 
+    // Listen von vor der Statistik: Verlauf einmal nachzählen und den Konten gutschreiben
+    const vorher = liste && liste.statistik;
+    if (liste && !vorher) {
+      liste = { ...liste, statistik: statistikVon(liste, Date.now()) };
+      if (aktion !== "ops") await speicher.put("liste", liste);
+    }
+    const gezaehlt = () => geaenderteZeilen(vorher, liste.statistik);
+
     if (aktion === "erstellen") {
       if (liste) return { status: 409, antwort: { fehler: "Liste existiert schon" } };
       liste = neueListe(daten.artikel, Date.now(), daten.akteur);
@@ -103,16 +122,16 @@ export class ListenLogik {
     } else if (aktion === "ops") {
       liste = listeAendern(liste, daten.ops, Date.now(), daten.akteur);
     } else if (aktion === "historie") {
-      return { status: 200, antwort: historieSeite(liste, daten) };
+      return { status: 200, antwort: historieSeite(liste, daten), gezaehlt: gezaehlt() };
     } else if (aktion === "statistik") {
-      return { status: 200, antwort: statistikAntwort(liste) };
+      return { status: 200, antwort: statistikAntwort(liste), gezaehlt: gezaehlt() };
     } else {
-      return { status: 200, antwort: { version: liste.version, artikel: liste.artikel } };
+      return { status: 200, antwort: { version: liste.version, artikel: liste.artikel }, gezaehlt: gezaehlt() };
     }
 
     await speicher.put("liste", liste);
     await speicher.setAlarm(liste.aktualisiert + AUFBEWAHRUNG_MS);
-    return { status: 200, antwort: { version: liste.version, artikel: liste.artikel } };
+    return { status: 200, antwort: { version: liste.version, artikel: liste.artikel }, gezaehlt: gezaehlt() };
   }
 
   async alarm() {

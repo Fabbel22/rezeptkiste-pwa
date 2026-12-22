@@ -22,6 +22,14 @@ function nutzerSchluessel(akteur) {
   return "unbekannt";
 }
 
+/** Nimmt in der jüngsten passenden Zeile eins zurück (verändert zeilen) und gibt sie zurück. */
+function zuruecknehmen(zeilen, name, feld) {
+  const artikel = artikelSchluessel(name);
+  const z = zeilen.filter((x) => x.artikel === artikel && x[feld]).sort((a, b) => b.zuletzt - a.zuletzt)[0];
+  if (z) z[feld] -= 1;
+  return z;
+}
+
 /** Zählt Protokoll-Einträge [{ typ, key, name, checked?, … }] dazu und gibt eine neue Statistik zurück. */
 export function statistikErgaenzen(statistik, eintraege, akteur, zeit) {
   const s = statistik || { seit: zeit, zeilen: [], marken: [] };
@@ -45,10 +53,8 @@ export function statistikErgaenzen(statistik, eintraege, akteur, zeit) {
       if (!e.vorhanden || e.wieder) { zaehle(e.name, "auf"); ohneMarke(e.key); }
     } else if (e.typ === "aendern" && e.vorher) {
       // Umbenannt (meist ein Tippfehler): das letzte Aufschreiben zählt für den neuen Namen
-      const alt = zeilen.filter((z) => z.artikel === artikelSchluessel(e.vorher) && z.auf)
-        .sort((a, b) => b.zuletzt - a.zuletzt)[0];
+      const alt = zuruecknehmen(zeilen, e.vorher, "auf");
       if (!alt) continue;
-      alt.auf -= 1;
       const artikel = artikelSchluessel(e.name);
       const neu = zeilen.find((z) => z.monat === alt.monat && z.nutzer === alt.nutzer && z.artikel === artikel);
       if (neu) Object.assign(neu, { name: e.name, auf: neu.auf + 1 });
@@ -76,6 +82,43 @@ export const startEintraege = (artikel) => (artikel || []).flatMap((a) => [
   ...(a.checked ? [{ typ: "haken", key: a.key, name: a.name, checked: true }] : []),
 ]);
 
+/**
+ * Zeilen einer eigenen Liste, wenn sie geteilt wird: Was gerade darauf steht, zählt ab jetzt der
+ * Server (startEintraege) und wird hier abgezogen, sonst stünde es doppelt in der Statistik.
+ */
+export function zeilenBeimTeilen(statistik, artikel) {
+  const zeilen = ((statistik && statistik.zeilen) || []).map((z) => ({ ...z }));
+  for (const e of startEintraege(artikel)) zuruecknehmen(zeilen, e.name, e.typ === "haken" ? "ab" : "auf");
+  return zeilen.filter((z) => z.auf || z.ab);
+}
+
+/** Fasst Zeilen mehrerer Listen zu einer je Monat und Eintrag zusammen, ohne Person. */
+export function zeilenZusammenfassen(zeilen) {
+  const map = new Map();
+  for (const { monat, artikel, name, auf, ab, zuletzt } of zeilen) {
+    const id = monat + "|" + artikel, x = map.get(id);
+    if (!x) map.set(id, { monat, artikel, name, auf, ab, zuletzt });
+    else map.set(id, {
+      ...x, auf: x.auf + auf, ab: x.ab + ab, ...(zuletzt >= x.zuletzt ? { name, zuletzt } : {}),
+    });
+  }
+  return [...map.values()];
+}
+
+/** Zeilen, die sich von vorher zu nachher geändert haben; ganz zurückgenommene mit 0. */
+export function geaenderteZeilen(vorher, nachher) {
+  const id = (z) => [z.monat, z.nutzer, z.artikel].join("|");
+  const alt = new Map(((vorher && vorher.zeilen) || []).map((z) => [id(z), z]));
+  const geaendert = nachher.zeilen.filter((z) => {
+    const a = alt.get(id(z));
+    alt.delete(id(z));
+    return !a || a.auf !== z.auf || a.ab !== z.ab || a.name !== z.name;
+  });
+  // Volle Statistik: was fehlt, ist nur hinten herausgefallen und beim Konto weiter gültig
+  const weg = nachher.zeilen.length < STATISTIK_MAX ? [...alt.values()].map((z) => ({ ...z, auf: 0, ab: 0 })) : [];
+  return [...geaendert, ...weg];
+}
+
 /** Statistik für Listen von vor der Einführung: so weit nachgezählt, wie der Verlauf zurückreicht. */
 export function statistikAusHistorie(historie, jetzt) {
   const h = historie || [];
@@ -85,6 +128,7 @@ export function statistikAusHistorie(historie, jetzt) {
 
 /**
  * Fasst die Zeilen für die Anzeige zusammen, optional nur für einen Monat ("2026-12").
+ * Zeilen ohne nutzer (eigene Statistik eines Kontos) gelten als eine Person.
  * Ergebnis: { personen: [{ nutzer, wer, auf, ab }], artikel: [{ artikel, name, auf, ab, zuletzt, personen }] },
  * jeweils das Häufigste zuerst.
  */
