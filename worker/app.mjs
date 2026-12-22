@@ -13,6 +13,7 @@ import {
 import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
 import { bearbeiteRezeptSync } from "./rezepte.mjs";
 import { bearbeiteStatistik, statistikMerken } from "./statistik.mjs";
+import { bearbeiteAktivitaet } from "./aktivitaet.mjs";
 import { bearbeiteTeilen } from "./teilen.mjs";
 import { geaenderteZeilen } from "../server/statistik.mjs";
 
@@ -38,6 +39,9 @@ export async function bearbeiteAnfrage(request, env, ctx) {
 
   // Einkaufsstatistik des eigenen Kontos (siehe statistik.mjs)
   if (teile[0] === "api" && teile[1] === "statistik" && teile.length === 2) return bearbeiteStatistik(request, env);
+
+  // Kochstatistik und angelegte Rezepte des eigenen Kontos (siehe aktivitaet.mjs)
+  if (teile[0] === "api" && teile[1] === "aktivitaet" && teile.length === 2) return bearbeiteAktivitaet(request, env);
 
   // Listen: dieselben CORS-Regeln wie für Konten (nur die App-Adresse und localhost)
   const cors = corsHeader(request, env);

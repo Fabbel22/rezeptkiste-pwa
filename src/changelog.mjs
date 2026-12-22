@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Neu: Level und Ränge von Eisen bis Challenger fürs Kochen, für Rezepte, Vielfalt und Einkäufe, dazu eine Kochstatistik und „Heute gekocht“ im Rezept; abschaltbar in den Einstellungen." },
   { datum: "2026-12-22", text: "Neu: „Meine Statistik“ unter Einkauf zeigt, was du wie oft aufschreibst und abhakst, auch aus gelöschten Listen; bei geteilten Listen siehst du im ⋯-Menü, wer was macht." },
   { datum: "2026-12-22", text: "Aufgeräumt: Anmelden geht nur noch mit Passwort oder Passkey, importiert wird über das Plus, Einkaufslisten teilst du nur noch als gemeinsame Liste, und die Server-Adresse in den Einstellungen ist weg." },
   { datum: "2026-12-22", text: "Einkaufslisten aufgeräumt: Alle Aktionen einer Liste stecken jetzt im ⋯-Menü, neue Listen legst du über „Neu“ an." },
