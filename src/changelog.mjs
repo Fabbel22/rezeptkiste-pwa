@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Neu: Kochtimer melden sich per Mitteilung, auch wenn das Handy gesperrt ist; einschalten kannst du das am laufenden Timer oder in den Einstellungen (mit Konto)." },
   { datum: "2026-12-22", text: "Kochtimer klingeln jetzt mit Ton, laufen beim Blättern und außerhalb des Kochmodus weiter, auch mehrere gleichzeitig, und zeigen nach dem Entsperren die richtige Restzeit." },
   { datum: "2026-12-22", text: "Neu: Level und Ränge von Eisen bis Challenger fürs Kochen, für Rezepte, Vielfalt und Einkäufe, dazu eine Kochstatistik und „Heute gekocht“ im Rezept; abschaltbar in den Einstellungen." },
   { datum: "2026-12-22", text: "Neu: „Meine Statistik“ unter Einkauf zeigt, was du wie oft aufschreibst und abhakst, auch aus gelöschten Listen; bei geteilten Listen siehst du im ⋯-Menü, wer was macht." },

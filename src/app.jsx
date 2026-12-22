@@ -29,6 +29,7 @@ import {
 import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
 import { Emblem } from "./emblem.jsx";
 import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeugeKlingel } from "./timer.mjs";
+import { pushLage, holeAbo, weckerAnfrage, weckerAbgleich } from "./wecker.mjs";
 import { CHANGELOG } from "./changelog.mjs";
 import { rezeptLink, liesRezeptLink, rezeptFuerLink, ausLink, schonVorhanden, teilenAnfrage } from "./teilen.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken, streuwert } from "./abgleich.mjs";
@@ -296,6 +297,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .timerbox .zeit{font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;font-family:var(--schrift-titel);}
 .timerbox.fertig{background:var(--honig);color:#2B2005;animation:timerpuls 1.4s ease-in-out infinite;}
 .timerbox .btn.leise{background:transparent;color:inherit;border:1px solid currentColor;}
+.timerfrage{display:block;margin-top:6px;min-height:44px;padding:0 4px;background:none;border:none;color:#F2CE79;font:inherit;font-size:15px;text-decoration:underline;cursor:pointer;}
 @keyframes timerpuls{50%{filter:brightness(1.18);}}
 /* Laufende Timer: im Kochmodus über den Knöpfen, sonst unter der Kopfleiste (breiter Bildschirm: unten rechts) */
 .timerleiste{flex:none;display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow-y:auto;padding:8px 16px;}
@@ -2301,7 +2303,72 @@ function useTimerBetrieb() {
   }, []);
 }
 
-function StepTimer({ rezept, schritt, minuten }) {
+/* Mitteilung bei gesperrtem Handy: hält Server und Mitteilungen auf dem Stand der Timer.
+   wahl: "an", "aus" oder "" (noch nie gefragt). */
+function useTimerPush({ sitzung, server, melde }) {
+  const [wahl, setWahlState] = useState(() => { try { return localStorage.getItem(P + "timerpush") || ""; } catch (e) { return ""; } });
+  const [lage, setLage] = useState(pushLage);
+  const setWahl = (w) => { setWahlState(w); try { localStorage.setItem(P + "timerpush", w); } catch (e) {} };
+  const zugang = useRef(null);
+  zugang.current = { sitzung, server };
+  const anfrage = (pfad, opts) => weckerAnfrage(fetch, zugang.current.server, zugang.current.sitzung, pfad, opts);
+  // Schlägt die Registrierung des Service Workers fehl, wird ready nie fertig
+  const bereit = () => Promise.race([navigator.serviceWorker.ready,
+    new Promise((_, nein) => setTimeout(() => nein(new Error("Service Worker nicht bereit")), 8000))]);
+  const abo = async () => holeAbo(await bereit(), (await anfrage()).schluessel);
+  const abgleich = useRef(null);
+  if (!abgleich.current) abgleich.current = weckerAbgleich({
+    lesen: () => { try { return JSON.parse(localStorage.getItem(P + "timer-gemeldet")); } catch (e) { return null; } },
+    schreiben: (g) => speichere("timer-gemeldet", g),
+    anfrage, abo, seite: window.location.origin + window.location.pathname,
+  });
+  const aktiv = wahl === "an" && lage === "bereit" && !!sitzung;
+
+  useEffect(() => {
+    if (!aktiv) return;
+    let letzte = null;
+    const melden = () => { if (Notification.permission === "granted") abgleich.current(TIMER.stand().timer); };
+    const aufraeumen = async () => {
+      try {
+        const da = new Set(TIMER.stand().timer.map(t => "timer-" + t.id));
+        for (const n of await (await bereit()).getNotifications()) if (/^timer-/.test(n.tag) && !da.has(n.tag)) n.close();
+      } catch (e) {}
+    };
+    const geaendert = () => {
+      const { timer } = TIMER.stand();
+      if (timer === letzte) return; // nur eine Sekunde weiter
+      letzte = timer;
+      melden();
+      aufraeumen();
+    };
+    const sichtbar = () => { if (!document.hidden) melden(); };
+    geaendert();
+    const ab = TIMER.abonnieren(geaendert);
+    window.addEventListener("online", melden);
+    document.addEventListener("visibilitychange", sichtbar);
+    return () => { ab(); window.removeEventListener("online", melden); document.removeEventListener("visibilitychange", sichtbar); };
+  }, [aktiv]);
+
+  const einschalten = async () => {
+    // Zuerst und ohne Umweg fragen: Safari erlaubt das nur direkt nach dem Tippen
+    let erlaubnis = "denied";
+    try { erlaubnis = await Notification.requestPermission(); } catch (e) {}
+    setLage(pushLage());
+    if (erlaubnis !== "granted") return melde("Ohne Erlaubnis für Mitteilungen klingeln Timer nur, solange die App offen ist.");
+    try {
+      await abo();
+      setWahl("an");
+      melde("Timer melden sich jetzt auch bei gesperrtem Handy.");
+    } catch (e) {
+      melde(e.status === 401 ? "Bitte melde dich neu an, um Mitteilungen einzuschalten."
+        : "Mitteilungen ließen sich gerade nicht einschalten. Bitte später noch einmal versuchen.");
+    }
+  };
+  const ausschalten = () => { setWahl("aus"); if (sitzung) abgleich.current([]); };
+  return { lage, an: wahl === "an", fragen: !wahl && lage === "bereit" && !!sitzung, einschalten, ausschalten };
+}
+
+function StepTimer({ rezept, schritt, minuten, push }) {
   const { timer, jetzt } = useTimer();
   const t = timer.find(x => x.rezeptId === rezept.id && x.schritt === schritt);
   if (!t) {
@@ -2309,13 +2376,14 @@ function StepTimer({ rezept, schritt, minuten }) {
       onClick={() => TIMER.starten({ rezeptId: rezept.id, titel: rezept.titel, schritt, minuten })}>⏱ {Number.isInteger(minuten) ? fmtDauer(minuten) : fmtRest(Math.round(minuten * 60))} Timer starten</button></div>;
   }
   const rest = restSekunden(t, jetzt);
-  return (
+  return (<>
     <div className={"timerbox" + (rest ? "" : " fertig")}>
       <span className="zeit" role={rest ? "timer" : "alert"}>{rest ? fmtRest(rest) : "⏰ Fertig!"}</span>
       {!rest && fertigSeit(t, jetzt) && <span className="klein">{fertigSeit(t, jetzt)}</span>}
       <button className="btn leise" onClick={() => TIMER.beenden(t.id)}>{rest ? "Abbrechen" : "OK"}</button>
     </div>
-  );
+    {rest > 0 && push.fragen && <button type="button" className="timerfrage" onClick={push.einschalten}>🔔 Auch bei gesperrtem Handy melden</button>}
+  </>);
 }
 
 /* Alle laufenden Timer außer dem, der gerade groß zu sehen ist. Antippen führt zum Schritt. */
@@ -2366,7 +2434,7 @@ function KochAbschluss({ rezept, ergebnis }) {
   );
 }
 
-function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer }) {
+function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer, push }) {
   const [ergebnis, setErgebnis] = useState(null);
   const [idx, setIdx] = useState(Math.min(startSchritt, rezept.schritte.length)); // 0 = Zutatenübersicht, danach Schritte
   const [portionen, setPortionen] = useState(rezept.portionen || 1);
@@ -2451,7 +2519,7 @@ function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer }) {
                 </ul>
               </div>
             ) : null}
-            {timerMin ? <StepTimer rezept={rezept} schritt={idx} minuten={timerMin} /> : null}
+            {timerMin ? <StepTimer rezept={rezept} schritt={idx} minuten={timerMin} push={push} /> : null}
           </>
         )}
       </div>
@@ -4907,7 +4975,7 @@ function FarbWahl({ theme, farbwahl, setFarbwahl }) {
   );
 }
 
-function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto, levelAktiv, setLevelAktiv }) {
+function EinstellungenView({ timerPush, kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto, levelAktiv, setLevelAktiv }) {
   const backupRef = useRef(null);
   const [wert, setWert] = useState(apiKey);
   const [oaWert, setOaWert] = useState(openAiKey);
@@ -4949,6 +5017,32 @@ function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKe
             ))}
           </div>
           <FarbWahl theme={theme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
+        </div>
+      </section>
+      <section className="gruppe">
+        <h2>Kochtimer</h2>
+        <div className="panel">
+          <h3>Mitteilung bei gesperrtem Handy</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Läuft ein Timer ab, während das Handy gesperrt oder die App zu ist, bekommst du eine Mitteilung.
+            Dafür gehen Rezepttitel, Schritt und Uhrzeit an den Server, und du brauchst Internet, wenn du den Timer startest und wenn er abläuft.
+          </p>
+          {timerPush.lage === "installieren" ? (
+            <p className="klein" style={{ maxWidth: 560 }}>Am iPhone geht das nur mit der App auf dem Home-Bildschirm: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.</p>
+          ) : timerPush.lage === "unmoeglich" ? (
+            <p className="klein" style={{ maxWidth: 560 }}>Dieser Browser unterstützt keine Mitteilungen.</p>
+          ) : timerPush.lage === "blockiert" ? (
+            <p className="klein" style={{ maxWidth: 560 }}>Mitteilungen sind für die Rezeptkiste gesperrt. Erlaube sie in den Einstellungen deines Geräts und öffne die App neu.</p>
+          ) : !sitzung ? (
+            <p className="klein" style={{ maxWidth: 560 }}>Dafür musst du angemeldet sein.</p>
+          ) : (
+            <div className="schalter" role="radiogroup" aria-label="Mitteilung bei gesperrtem Handy">
+              {[[true, "An"], [false, "Aus"]].map(([an, label]) => (
+                <button key={label} role="radio" aria-checked={timerPush.an === an} className={timerPush.an === an ? "on" : ""}
+                  onClick={an ? timerPush.einschalten : timerPush.ausschalten}>{label}</button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
       <section className="gruppe">
@@ -5415,6 +5509,7 @@ export default function App() {
   const offeneListe = view.name === "einkaufListe" ? (einkauf.listen || []).find(l => l.id === view.listeId) : null;
 
   useTimerBetrieb();
+  const timerPush = useTimerPush({ sitzung, server: syncUrl, melde: zeigeToast });
   const zumTimer = (t, wechseln) => {
     if (rezepte.some(r => r.id === t.rezeptId)) wechseln({ name: "kochen", id: t.rezeptId, schritt: t.schritt });
     else zeigeToast("Dieses Rezept gibt es nicht mehr.");
@@ -5565,7 +5660,7 @@ export default function App() {
             einzeln={(rezept) => gehe({ name: "importVorschau", rezept, zurueck: view })}
             abbrechen={() => zurueck({ name: "liste" })} />
         ) : view.name === "einstellungen" ? (
-          <EinstellungenView kiAktiv={kiAktiv} setKiAktiv={setKiAktiv} apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport}
+          <EinstellungenView timerPush={timerPush} kiAktiv={kiAktiv} setKiAktiv={setKiAktiv} apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport}
             theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung} levelAktiv={levelAktiv} setLevelAktiv={setLevelAktiv}
             zumKonto={(modus) => gehe({ name: "konto", modus })} />
         ) : view.name === "konto" ? (
@@ -5584,7 +5679,7 @@ export default function App() {
 
       {view.name === "kochen" && aktuelles && (
         <KochModus key={aktuelles.id + ":" + (view.schritt || 0)} rezept={aktuelles} startSchritt={view.schritt}
-          zuTimer={(t) => zumTimer(t, ersetzen)} fertig={() => zuEndeGekocht(aktuelles)} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
+          push={timerPush} zuTimer={(t) => zumTimer(t, ersetzen)} fertig={() => zuEndeGekocht(aktuelles)} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
       )}
 
       {teilenAuf && view.name === "detail" && aktuelles && (

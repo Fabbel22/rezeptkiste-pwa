@@ -51,3 +51,23 @@ self.addEventListener("fetch", (e) => {
     )
   );
 });
+
+// Kochtimer abgelaufen, während das Handy gesperrt oder die App zu war (siehe worker/wecker.mjs).
+// Safari entzieht die Erlaubnis, wenn auf eine Push-Nachricht keine Mitteilung folgt, deshalb immer eine zeigen.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data.json() || {}; } catch (x) {}
+  const n = d.notification || {};
+  e.waitUntil(self.registration.showNotification(n.title || "⏰ Timer fertig", {
+    body: n.body || "", lang: "de", tag: "timer-" + (d.id || ""), icon: "./icon-192.png",
+    requireInteraction: true, vibrate: [180, 60, 180, 60, 180],
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true })
+      .then((fenster) => (fenster.length ? fenster[0].focus() : self.clients.openWindow("./")))
+  );
+});
