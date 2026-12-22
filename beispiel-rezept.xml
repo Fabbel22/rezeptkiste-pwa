@@ -18,10 +18,23 @@
     <zutat menge="1" einheit="Prise">Salz, Pfeffer &amp; Muskatnuss</zutat>
   </zutaten>
   <zubereitung>
-    <schritt nr="1" titel="Gnocchi kochen">Gnocchi nach Packungsanleitung in Salzwasser garen (sie sind fertig, wenn sie oben schwimmen), abgießen.</schritt>
-    <schritt nr="2" titel="Mehlschwitze machen">Butter in einer Pfanne schmelzen, Knoblauch kurz anschwitzen. Mehl einrühren und 1 Minute anschwitzen (helle Mehlschwitze).</schritt>
-    <schritt nr="3" titel="Sauce binden">Nach und nach die Milch unter ständigem Rühren angießen, bis eine glatte, leicht angedickte Sauce entsteht.</schritt>
-    <schritt nr="4" titel="Cheddar schmelzen">Hitze reduzieren, Cheddar einrühren, bis er geschmolzen ist. Mit Senf, Paprikapulver, Salz, Pfeffer &amp; Muskat abschmecken.</schritt>
+    <schritt nr="1" titel="Gnocchi kochen">Gnocchi nach Packungsanleitung in Salzwasser garen (sie sind fertig, wenn sie oben schwimmen), abgießen.
+      <zutat menge="500" einheit="g">Gnocchi</zutat>
+    </schritt>
+    <schritt nr="2" titel="Mehlschwitze machen">Butter in einer Pfanne schmelzen, Knoblauch kurz anschwitzen. Mehl einrühren und 1 Minute anschwitzen (helle Mehlschwitze).
+      <zutat menge="1" einheit="EL">Butter</zutat>
+      <zutat menge="1" einheit="Zehe">Knoblauch, gepresst</zutat>
+      <zutat menge="1" einheit="EL">Mehl</zutat>
+    </schritt>
+    <schritt nr="3" titel="Sauce binden">Nach und nach die Milch unter ständigem Rühren angießen, bis eine glatte, leicht angedickte Sauce entsteht.
+      <zutat menge="200" einheit="ml">Milch</zutat>
+    </schritt>
+    <schritt nr="4" titel="Cheddar schmelzen">Hitze reduzieren, Cheddar einrühren, bis er geschmolzen ist. Mit Senf, Paprikapulver, Salz, Pfeffer &amp; Muskat abschmecken.
+      <zutat menge="120" einheit="g">Cheddar, gerieben</zutat>
+      <zutat menge="1" einheit="TL">Senf (Dijon oder mittelscharf)</zutat>
+      <zutat menge="1" einheit="TL">Paprikapulver (edelsüß oder geraucht)</zutat>
+      <zutat menge="1" einheit="Prise">Salz, Pfeffer &amp; Muskatnuss</zutat>
+    </schritt>
     <schritt nr="5" titel="Gnocchi unterheben">Gnocchi in die Cheddar-Sauce geben und vorsichtig schwenken, bis alles überzogen ist. Sofort servieren.</schritt>
   </zubereitung>
   <notizen>Für mehr Protein: 300g Hähnchenstreifen oder gewürfelten Kochschinken mitbraten, oder 150g TK-Erbsen/Brokkoli unterrühren. Der Senf hebt den Käsegeschmack, ohne dass man ihn herausschmeckt. Wer mag, streut zum Schluss noch etwas Cheddar drüber und gratiniert alles 3 Min unter dem Grill.</notizen>

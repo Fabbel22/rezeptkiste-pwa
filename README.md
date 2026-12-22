@@ -56,7 +56,9 @@ Erkannt wird u.a. dieses Format (Mengen als Attribute, Schritte mit Titel):
     <zutat menge="500" einheit="g">Gnocchi</zutat>
   </zutaten>
   <zubereitung>
-    <schritt nr="1" titel="Gnocchi kochen">Gnocchi garen …</schritt>
+    <schritt nr="1" titel="Gnocchi kochen">Gnocchi garen …
+      <zutat menge="500" einheit="g">Gnocchi</zutat> <!-- optional: Zutaten dieses Schritts -->
+    </schritt>
   </zubereitung>
   <notizen>Optionaler Tipp …</notizen>
   <!-- optional: -->
@@ -74,6 +76,13 @@ Erkannt wird u.a. dieses Format (Mengen als Attribute, Schritte mit Titel):
   <bild typ="image/jpeg">/9j/4AAQSkZJRgABAQ…</bild>
 </rezept>
 ```
+
+**Zutaten pro Schritt** (für den Kochmodus): `<zutat>` innerhalb eines `<schritt>` sagt, was dieser
+Schritt braucht. Der Name steht am besten genau wie in `<zutaten>`, die Menge ist nur der Anteil für
+diesen Schritt (ohne Menge gilt die aus der Zutatenliste). Die Angaben zählen nicht zusätzlich zur
+Zutatenliste. Was keinem
+Schritt zugeordnet ist, erkennt die App im Text des Schritts, auch bei vorhandenen
+Rezepten. Kommt eine Zutat dabei in mehreren Schritten vor, steht „Menge fürs ganze Rezept“ dabei.
 
 Das **Titelbild** (`<bild>`, auch `<titelbild>`/`<foto>`) ist Base64 – entweder als
 komplette Data-URL (`data:image/jpeg;base64,…`) oder als reines Base64 mit `typ`
