@@ -195,6 +195,13 @@ schreibt der Worker bei jeder Änderung gut, eigene Listen schickt die App als S
 (`GET`/`POST /api/statistik`). Beim Löschen des Kontos wird sie mit gelöscht. Backups enthalten sie nicht.
 Ausrollen: Migration 0006, dann Worker, dann App.
 
+**Kochstatistik und Level:** Ein Gericht zählt, wenn der Kochmodus zu Ende geklickt oder im Rezept
+„Heute gekocht“ getippt wird, jedes Rezept einmal am Tag. Gekochtes und angelegte Rezepte stehen als
+einzelne Einträge in `server/aktivitaet.mjs` auf dem Gerät und, wenn der Rezept-Abgleich an ist, in der
+Tabelle `aktivitaet` (Migration 0007, `GET`/`POST /api/aktivitaet`). Punkte, Ränge und Gesamtlevel
+werden nie gespeichert, sondern in `src/level.mjs` daraus und aus der Einkaufsstatistik berechnet.
+Backups enthalten die Einträge. Ausrollen: Migration 0007, dann Worker, dann App.
+
 ### Sync-Server bei Cloudflare
 
 Der Worker in `worker/` bietet dieselbe API wie der Node-Server. Jede gemeinsame Liste ist ein

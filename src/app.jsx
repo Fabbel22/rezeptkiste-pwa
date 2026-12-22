@@ -22,6 +22,12 @@ import {
   zuletztAktivText, mitgliedAktionen,
 } from "./konto.mjs";
 import { statistikAuswerten, zeilenBeimTeilen, zeilenZusammenfassen } from "../server/statistik.mjs";
+import {
+  ausBackup, gesendet, istGekocht, kochenMerken, kochstatistik, leereAktivitaet, normalisiereAktivitaet, rezepteErgaenzen,
+  nurUngesendetes, tagVon, vomKonto, vomKontoLoesen,
+} from "../server/aktivitaet.mjs";
+import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
+import { Emblem } from "./emblem.jsx";
 import { CHANGELOG } from "./changelog.mjs";
 import { rezeptLink, liesRezeptLink, rezeptFuerLink, ausLink, schonVorhanden, teilenAnfrage } from "./teilen.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken, streuwert } from "./abgleich.mjs";
@@ -442,6 +448,37 @@ button.menuezeile,label.menuezeile{cursor:pointer;}
 .stat-balken i{display:block;height:8px;min-width:3px;border-radius:0 4px 4px 0;background:var(--gruen);}
 .stat-balken.ab i{background:var(--honig);}
 .stat-wer{margin:7px 0 0;line-height:1.45;overflow-wrap:anywhere;}
+.stat-zahlen{display:flex;gap:8px;margin:14px 0 0;}
+.stat-zahlen div{flex:1;min-width:0;background:var(--bg);border-radius:12px;padding:10px 12px;}
+.stat-zahlen dt{font-size:13px;color:var(--ton);}
+.stat-zahlen dd{margin:0;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;}
+/* Level und Ränge */
+.emblem{flex:none;display:block;}
+.levelring{flex:none;display:block;}
+.levelring text{fill:var(--tinte);font-weight:700;font-family:var(--schrift-titel);text-anchor:middle;}
+.levelring .spur{fill:none;stroke:var(--knopf);stroke-width:9;}
+.levelring .stand{fill:none;stroke:var(--honig);stroke-width:9;stroke-linecap:round;}
+.levelkopf{display:flex;align-items:center;gap:18px;}
+.rangzeile{gap:14px;padding:13px 14px;}
+.rangzeile .rangkopf{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:700;font-size:17px;}
+.rangzeile .rangkopf span{font-size:14px;}
+.rangzeile .fortschritt{display:block;height:7px;margin:7px 0 5px;}
+.rangleiter{list-style:none;margin:8px 0 0;padding:0;}
+.rangleiter li{display:flex;align-items:center;gap:12px;padding:3px 10px;border-radius:12px;}
+.rangleiter li.hier{background:var(--tag-bg);}
+.rangleiter li.offen .emblem{opacity:.5;}
+.rangleiter b{flex:1;min-width:0;}
+.rangleiter b small{display:block;font-size:13.5px;font-weight:500;color:var(--ton);}
+.gekochtbox{display:flex;align-items:center;gap:12px;padding:12px 14px;}
+.gekochtbox .gekochttext{flex:1;min-width:0;border:none;background:none;padding:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;}
+.abschluss{text-align:center;padding-top:24px;}
+.abschluss > .emblem{margin:18px auto 6px;}
+.abschluss ul{list-style:none;margin:24px 0 0;padding:0;text-align:left;}
+.abschluss li{display:flex;align-items:center;gap:14px;margin-top:10px;padding:13px 14px;border-radius:14px;background:rgba(255,255,255,.08);}
+.abschluss li > span{flex:1;min-width:0;}
+.abschluss li b{display:flex;justify-content:space-between;gap:8px;}
+.abschluss small{display:block;margin-top:3px;font-size:14px;opacity:.8;}
+.abschluss .plus,.abschluss .neu{color:#F2CE79;}
 /* Verlauf einer geteilten Liste */
 .verlauf-tag{margin:16px 0 4px;font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ton);}
 .verlauf-liste{list-style:none;margin:0;padding:0;}
@@ -923,6 +960,109 @@ async function meineStatistik(url, einkauf, setEinkauf) {
   }
 }
 
+/* ---------- Kochstatistik und Level ----------
+   Gekochtes und angelegte Rezepte merkt sich das Gerät (server/aktivitaet.mjs) und gleicht sie mit
+   dem Konto ab, wenn auch die Rezepte abgeglichen werden. Punkte berechnet level.mjs daraus. */
+function ladeLevelAktiv() { try { return localStorage.getItem(P + "level") !== "aus"; } catch (e) { return true; } }
+function sichereLevelAktiv(an) { try { localStorage.setItem(P + "level", an ? "an" : "aus"); } catch (e) {} }
+const ladeAktivitaet = () => {
+  try { return normalisiereAktivitaet(JSON.parse(localStorage.getItem(P + "aktivitaet"))); } catch (e) { return leereAktivitaet(); }
+};
+/** Zuletzt vom Konto geladene Einkaufszahlen je Monat, damit das Level auch offline stimmt. */
+const ladeEinkaufMonate = () => {
+  try { return JSON.parse(localStorage.getItem(P + "einkauf-monate")) || {}; } catch (e) { return {}; }
+};
+const AKTIVITAET_PAKET = 200; // wie MAX_EINTRAEGE in worker/aktivitaet.mjs
+const AKTIVITAET_ALLE_MS = 60 * 1000;
+
+function useAktivitaet({ geladen, rezepte, einkauf, setEinkauf, sitzung, mitKonto, server, online, seite, pruefeAbmeldung }) {
+  const [akt, setAkt] = useState(ladeAktivitaet);
+  const [kontoMonate, setKontoMonate] = useState(ladeEinkaufMonate);
+  const ungesichert = useRef(null);
+  const laeuft = useRef(false);
+  const zuletzt = useRef(0);
+  const aktuell = useRef({});
+  aktuell.current = { rezepte, einkauf, sitzung };
+
+  // Frisch lesen: ein zweiter Tab kann inzwischen geschrieben haben
+  const lesen = () => ungesichert.current || ladeAktivitaet();
+  const aendern = (fn) => {
+    const alt = lesen(), neu = fn(alt);
+    if (neu === alt) return alt;
+    try { localStorage.setItem(P + "aktivitaet", JSON.stringify(neu)); ungesichert.current = null; }
+    catch (e) { ungesichert.current = neu; }
+    setAkt(neu);
+    return neu;
+  };
+
+  const eintraegeAbgleichen = async () => {
+    const anfrage = (body) => syncAnfrage(server, "/api/aktivitaet", body ? { method: "POST", body: JSON.stringify(body) } : {});
+    try {
+      for (let paket; (paket = lesen()).offen.length;) {
+        const zeilen = paket.offen.slice(0, AKTIVITAET_PAKET).map(k => paket.eintraege[k]);
+        const { konto } = await anfrage({ konto: paket.konto, eintraege: zeilen });
+        aendern(a => gesendet(a, konto, zeilen));
+      }
+      const { konto, eintraege } = await anfrage();
+      if (lesen().konto && lesen().konto !== konto) throw Object.assign(new Error("anderes Konto"), { status: 409 });
+      aendern(a => vomKonto(a, konto, eintraege));
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      // Die Einträge gehören zu einem anderen Konto, hier beginnt eine neue Zählung (nächster Abgleich)
+      aendern(a => rezepteErgaenzen(nurUngesendetes(a), aktuell.current.rezepte));
+      zuletzt.current = 0;
+    }
+  };
+  const abgleichen = async () => {
+    if (laeuft.current) return;
+    laeuft.current = true;
+    zuletzt.current = Date.now();
+    const token = sitzung;
+    try {
+      const zeilen = await meineStatistik(server, aktuell.current.einkauf, setEinkauf);
+      if (aktuell.current.sitzung === token) {
+        const monate = einkaufJeMonat(zeilen);
+        try { localStorage.setItem(P + "einkauf-monate", JSON.stringify(monate)); } catch (e) {}
+        setKontoMonate(monate);
+        if (mitKonto) await eintraegeAbgleichen();
+      }
+    } catch (e) { pruefeAbmeldung(e); }
+    laeuft.current = false;
+  };
+
+  useEffect(() => { if (geladen) aendern(a => rezepteErgaenzen(a, rezepte)); }, [geladen, rezepte]);
+  useEffect(() => {
+    if (!geladen || !sitzung || !online) return;
+    if (!(mitKonto && akt.offen.length) && Date.now() - zuletzt.current < AKTIVITAET_ALLE_MS) return;
+    const t = setTimeout(abgleichen, 1500);
+    return () => clearTimeout(t);
+  }, [geladen, sitzung, online, mitKonto, server, akt.offen.length, seite]);
+  useEffect(() => {
+    const andererTab = (e) => { if (e.key === P + "aktivitaet") setAkt(ladeAktivitaet()); };
+    window.addEventListener("storage", andererTab);
+    return () => window.removeEventListener("storage", andererTab);
+  }, []);
+
+  const monate = useMemo(() => groessereMonate(kontoMonate, einkaufJeMonat(geraeteZeilen(einkauf))), [kontoMonate, einkauf]);
+  const level = useMemo(() => levelStand(akt, monate), [akt, monate]);
+  return {
+    akt, level, aendern,
+    /** Merkt „heute gekocht“. null, wenn das Rezept heute schon gezählt ist. */
+    gekocht: (rezept) => {
+      const alt = lesen();
+      if (istGekocht(alt, rezept.id, tagVon())) return null;
+      const neu = aendern(a => kochenMerken(a, rezept));
+      const gericht = kochstatistik(neu).gerichte.find(g => g.id === rezept.id);
+      return { anzahl: gericht.anzahl, ...fortschrittZwischen(levelStand(alt, monate), levelStand(neu, monate)) };
+    },
+    nichtGekocht: (rezept) => { aendern(a => kochenMerken(a, rezept, Date.now(), false)); },
+  };
+}
+const aufstiegText = (f) => [
+  ...f.kategorien.filter(k => k.aufstieg).map(k => k.name + ": " + RAENGE[k.rang].name + " erreicht"),
+  ...(f.level ? ["Level " + f.level + " erreicht"] : []),
+].join(" · ");
+
 /* ---------- Titelbild verkleinern ----------
    Foto (oft mehrere MB) -> JPEG mit höchstens BILD_MAX_KANTE px an der längsten Kante.
    Reicht das nicht für BILD_MAX_ZEICHEN, wird stärker komprimiert und weiter verkleinert. */
@@ -1072,7 +1212,34 @@ function Icon({ name }) {
 /* ---------- Startseite ---------- */
 const TAGESNAME = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" });
 
-function StartView({ kiAktiv, rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurListe, neu, importieren, zumEinkauf }) {
+/* Fortschritt zum nächsten Gesamtlevel */
+function LevelRing({ stand, gross }) {
+  return (
+    <svg className="levelring" viewBox="0 0 100 100" width={gross ? 104 : 52} height={gross ? 104 : 52} aria-hidden="true">
+      <circle className="spur" cx="50" cy="50" r="43" />
+      {stand.anteil > 0 && <circle className="stand" cx="50" cy="50" r="43" pathLength="100" transform="rotate(-90 50 50)"
+        strokeDasharray={stand.anteil * 100 + " 200"} />}
+      <text x="50" y="63" fontSize="36">{stand.level}</text>
+    </svg>
+  );
+}
+const punkteBisLevel = (l) => "Noch " + l.fehlt.toLocaleString("de-DE") + (l.fehlt === 1 ? " Punkt" : " Punkte") + " bis Level " + (l.level + 1);
+
+function LevelKarte({ level, onClick }) {
+  const beste = level.kategorien.reduce((a, b) => (b.rang > a.rang ? b : a));
+  return (
+    <button className="schnell" onClick={onClick}>
+      <LevelRing stand={level} />
+      <span className="text">
+        <span className="titel" style={{ display: "block" }}>Level {level.level}</span>
+        <span className="unter" style={{ display: "block" }}>{punkteBisLevel(level)}</span>
+      </span>
+      <Emblem rang={beste.rang} kategorie={beste.id} groesse={42} />
+    </button>
+  );
+}
+
+function StartView({ kiAktiv, rezepte, start, setStart, einkauf, zuletzt, oeffnen, zurListe, neu, importieren, zumEinkauf, level, zumLevel }) {
   const jetzt = new Date();
   const { gruss, frage } = begruessung(jetzt.getHours());
   const tags = useMemo(() => haeufigeTags(rezepte, 10), [rezepte]);
@@ -1150,6 +1317,7 @@ function StartView({ kiAktiv, rezepte, start, setStart, einkauf, zuletzt, oeffne
   return (
     <div>
       {kopf}
+      {level && <LevelKarte level={level} onClick={zumLevel} />}
 
       <section className="wuerfelbox" aria-labelledby="wuerfel-titel">
         <div className="wuerfelkopf">
@@ -1777,7 +1945,131 @@ function formLabel(bf) {
 
 const hellerKnopf = { background: "var(--feld)", color: "var(--tinte)", border: "1px solid var(--linie)" };
 
-function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen }) {
+/* Wie oft gekocht, und „Heute gekocht“ für alle, die ohne Kochmodus kochen */
+function GekochtBox({ rezept, rezepte, akt, gekocht, nichtGekocht }) {
+  const [offen, setOffen] = useState(false);
+  const heute = tagVon();
+  const g = kochstatistik(akt).gerichte.find(x => x.id === rezept.id);
+  const schon = istGekocht(akt, rezept.id, heute);
+  return (
+    <div className="panel gekochtbox">
+      <button type="button" className="gekochttext" onClick={() => setOffen(true)} aria-label="Kochstatistik öffnen">
+        <b>{g ? g.anzahl + "× gekocht" : "Noch nicht gekocht"}</b>
+        <span className="klein ton" style={{ display: "block" }}>
+          {g ? "Zuletzt " + (g.zuletzt === heute ? "heute" : "am " + tagText(g.zuletzt)) : "Zählt auch, wenn du im Kochmodus bis zum Ende kochst"}</span>
+      </button>
+      {schon ? <button className="btn leise" onClick={nichtGekocht}>Rückgängig</button>
+        : <button className="btn leise" onClick={gekocht}>✓ Heute gekocht</button>}
+      {offen && <KochstatistikSheet akt={akt} rezepte={rezepte} schliessen={() => setOffen(false)} />}
+    </div>
+  );
+}
+function tagText(tag) {
+  const [j, m, t] = tag.split("-").map(Number);
+  return new Date(j, m - 1, t).toLocaleDateString("de-DE", {
+    day: "numeric", month: "long", ...(j === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+function KochstatistikSheet({ akt, rezepte, schliessen }) {
+  const [nurMonat, setNurMonat] = useState(false);
+  const [alle, setAlle] = useState(false);
+  const monat = tagVon().slice(0, 7);
+  const { gesamt, gerichte } = kochstatistik(akt, rezepte, nurMonat ? { monat } : {});
+  const imMonat = nurMonat ? gesamt : kochstatistik(akt, rezepte, { monat }).gesamt;
+  const zahlen = [["gekocht", gesamt], [gerichte.length === 1 ? "Gericht" : "verschiedene", gerichte.length],
+    ...(nurMonat ? [] : [["im " + new Date().toLocaleDateString("de-DE", { month: "long" }), imMonat]])];
+  return (
+    <Blatt titel="Kochstatistik" schliessen={schliessen}>
+      <div className="schalter" role="group" aria-label="Zeitraum">
+        <button className={!nurMonat ? "on" : ""} aria-pressed={!nurMonat} onClick={() => setNurMonat(false)}>Gesamt</button>
+        <button className={nurMonat ? "on" : ""} aria-pressed={nurMonat} onClick={() => setNurMonat(true)}>Dieser Monat</button>
+      </div>
+      {!gesamt ? (
+        <p className="klein ton">Noch nichts gezählt. Koch ein Rezept im Kochmodus zu Ende oder tipp im Rezept auf „Heute gekocht“.</p>
+      ) : <>
+        <dl className="stat-zahlen">
+          {zahlen.map(([label, n]) => <div key={label}><dd>{n}</dd><dt>{label}</dt></div>)}
+        </dl>
+        <h3 className="stat-titel">Am häufigsten gekocht</h3>
+        <ul className="stat-liste">
+          {(alle ? gerichte : gerichte.slice(0, STATISTIK_KURZ)).map(g => (
+            <li key={g.id}>
+              <span className="stat-name">{g.name}</span>
+              <span className="stat-balken"><i style={{ width: g.anzahl / gerichte[0].anzahl * 100 + "%" }} /><span>{g.anzahl}× gekocht</span></span>
+            </li>
+          ))}
+        </ul>
+        {gerichte.length > STATISTIK_KURZ && (
+          <button className="btn leise" style={{ width: "100%", marginTop: 8 }} onClick={() => setAlle(!alle)}>
+            {alle ? "Weniger anzeigen" : "Alle " + gerichte.length + " anzeigen"}</button>
+        )}
+      </>}
+      <p className="klein ton" style={{ marginTop: 12 }}>Jedes Rezept zählt einmal am Tag. Nur du siehst diese Übersicht.</p>
+    </Blatt>
+  );
+}
+
+/* Alle Ränge einer Kategorie und wofür es Punkte gibt */
+function RangSheet({ kategorie: k, schliessen }) {
+  return (
+    <Blatt titel={k.name} schliessen={schliessen}>
+      <p className="klein ton" style={{ margin: "4px 0 0" }}>{k.regel}</p>
+      <ol className="rangleiter">
+        {RAENGE.map((r, i) => (
+          <li key={r.name} className={i === k.rang ? "hier" : i > k.rang ? "offen" : ""} aria-current={i === k.rang ? "true" : undefined}>
+            <Emblem rang={i} kategorie={k.id} groesse={50} />
+            <b>{r.name}{i === k.rang && <small>Du bist hier: {stueckText(k, k.anzahl).replace(/ neues? /, " ")}</small>}</b>
+            <span className="klein ton">{r.ab ? stueckText(k, Math.ceil(r.ab / k.je)).replace(/ neues? /, " ") : "Start"}</span>
+          </li>
+        ))}
+      </ol>
+    </Blatt>
+  );
+}
+
+function LevelView({ level, akt, rezepte }) {
+  const [offen, setOffen] = useState(null); // Kategorie-ID oder "statistik"
+  const { gesamt, gerichte } = kochstatistik(akt);
+  const zu = () => setOffen(null);
+  return (
+    <div style={{ marginTop: 18 }}>
+      <h1>Mein Level</h1>
+      <div className="panel levelkopf">
+        <LevelRing stand={level} gross />
+        <div>
+          <h2>Level {level.level}</h2>
+          <p className="klein ton" style={{ margin: "5px 0 0" }}>{level.punkte.toLocaleString("de-DE")} {level.punkte === 1 ? "Punkt" : "Punkte"}<br />{punkteBisLevel(level)}</p>
+        </div>
+      </div>
+      <h2 style={{ margin: "22px 0 0" }}>Deine Ränge</h2>
+      <div className="rezeptzeilen" style={{ marginTop: 10 }}>
+        {level.kategorien.map(k => (
+          <button key={k.id} className="rezeptzeile rangzeile" onClick={() => setOffen(k.id)}>
+            <Emblem rang={k.rang} kategorie={k.id} groesse={64} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="rangkopf">{k.name}<span>{RAENGE[k.rang].name}</span></span>
+              <span className="fortschritt"><i style={{ width: k.anteil * 100 + "%" }} /></span>
+              <span className="klein ton">{fehltText(k)}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <button className="schnell" onClick={() => setOffen("statistik")}>
+        <span className="symbol"><Icon name="balken" /></span>
+        <span className="text">
+          <span className="titel" style={{ display: "block" }}>Kochstatistik</span>
+          <span className="unter" style={{ display: "block" }}>{gesamt ? gesamt + "× gekocht, " + (gerichte.length === 1 ? "1 Gericht" : gerichte.length + " verschiedene Gerichte") : "Noch nichts gekocht"}</span>
+        </span>
+      </button>
+      <p className="klein ton" style={{ marginTop: 14 }}>Nur du siehst dein Level. Ausschalten kannst du es in den Einstellungen.</p>
+      {offen === "statistik" ? <KochstatistikSheet akt={akt} rezepte={rezepte} schliessen={zu} />
+        : offen && <RangSheet kategorie={level.kategorien.find(k => k.id === offen)} schliessen={zu} />}
+    </div>
+  );
+}
+
+function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen, gekochtBox }) {
   const [neuerTag, setNeuerTag] = useState("");
   const [tagArt, setTagArt] = useState("zutatenTags");
   const [loeschenSicher, setLoeschenSicher] = useState(false);
@@ -1851,6 +2143,8 @@ function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, k
           </>
         )}
       </div>
+
+      {gekochtBox}
 
       <div className={"detailraster" + (kiAktiv || nw ? "" : " ohne-nw")}>
       <div className="panel p-zut">
@@ -1991,7 +2285,31 @@ function StepTimer({ minuten }) {
   );
 }
 
-function KochModus({ rezept, schliessen }) {
+/* Letzte Seite im Kochmodus: was das Gericht gebracht hat */
+function KochAbschluss({ rezept, ergebnis }) {
+  const aufstieg = ergebnis.kategorien.find(k => k.aufstieg);
+  return (
+    <div className="abschluss" role="status">
+      <h2 style={{ fontSize: 28 }}>Guten Appetit!</h2>
+      <p style={{ opacity: .75, margin: "6px 0 0" }}>
+        {rezept.titel} gekocht, {ergebnis.anzahl === 1 ? "zum ersten Mal" : "schon " + ergebnis.anzahl + "-mal"}.</p>
+      {aufstieg && <Emblem rang={aufstieg.rang} kategorie={aufstieg.id} groesse={170} />}
+      {ergebnis.kategorien.filter(k => k.aufstieg).map(k => <h2 key={k.id} className="neu">{k.name}: {RAENGE[k.rang].name} erreicht</h2>)}
+      {ergebnis.level && <h2 className="neu" style={{ marginTop: 6 }}>Level {ergebnis.level} erreicht</h2>}
+      <ul>
+        {ergebnis.kategorien.map(k => (
+          <li key={k.id}>
+            <Emblem rang={k.rang} kategorie={k.id} groesse={58} />
+            <span><b>{k.name}<span className="plus">+{k.plus}</span></b><small>{fehltText(k)}</small></span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function KochModus({ rezept, schliessen, fertig }) {
+  const [ergebnis, setErgebnis] = useState(null);
   const [idx, setIdx] = useState(0); // 0 = Zutatenübersicht, danach Schritte
   const [portionen, setPortionen] = useState(rezept.portionen || 1);
   const gesamt = rezept.schritte.length;
@@ -2025,17 +2343,17 @@ function KochModus({ rezept, schliessen }) {
       <div className="balken"><i style={{ width: fortschritt + "%" }} /></div>
       <div className="kopf">
         <strong style={{ fontFamily: "var(--schrift-titel)", fontSize: 17, marginRight: "auto", paddingRight: 8 }}>{rezept.titel}</strong>
-        <span className="portion">
+        {!ergebnis && <span className="portion">
           <button onClick={() => setPortionen(p => Math.max(1, p - 1))} aria-label="Weniger Portionen">−</button>
           <span>{portionen} Port.</span>
           <button onClick={() => setPortionen(p => p + 1)} aria-label="Mehr Portionen">+</button>
-        </span>
+        </span>}
         <button className="beenden" onClick={schliessen}>✕ Beenden</button>
       </div>
 
       <div className="inhalt">
-        <div className="num">{idx === 0 ? "☰" : idx}</div>
-        {idx === 0 ? (
+        {!ergebnis && <div className="num">{idx === 0 ? "☰" : idx}</div>}
+        {ergebnis ? <KochAbschluss rezept={rezept} ergebnis={ergebnis} /> : idx === 0 ? (
           <>
             <h2 style={{ color: "#F2CE79" }}>Alles bereitlegen</h2>
             <p className="klein" style={{ opacity: .75 }}>
@@ -2073,13 +2391,15 @@ function KochModus({ rezept, schliessen }) {
       </div>
 
       <div className="fuss">
-        <button style={{ background: "rgba(255,255,255,.14)", color: "#F4F6EC" }}
-          disabled={idx === 0} onClick={() => setIdx(i => Math.max(0, i - 1))}>← Zurück</button>
-        {idx < gesamt ? (
+        {!ergebnis && <button style={{ background: "rgba(255,255,255,.14)", color: "#F4F6EC" }}
+          disabled={idx === 0} onClick={() => setIdx(i => Math.max(0, i - 1))}>← Zurück</button>}
+        {ergebnis ? (
+          <button style={{ background: "var(--honig)", color: "#2B2005" }} onClick={schliessen}>Fertig</button>
+        ) : idx < gesamt ? (
           <button style={{ background: "var(--honig)", color: "#2B2005" }}
             onClick={() => setIdx(i => i + 1)}>{idx === 0 ? "Los geht's →" : "Weiter →"}</button>
         ) : (
-          <button style={{ background: "var(--honig)", color: "#2B2005" }} onClick={schliessen}>Guten Appetit! ✓</button>
+          <button style={{ background: "var(--honig)", color: "#2B2005" }} onClick={() => { const e = fertig(); if (e) setErgebnis(e); else schliessen(); }}>Guten Appetit! ✓</button>
         )}
       </div>
     </div>
@@ -3356,7 +3676,7 @@ function MeineStatistikSheet({ einkauf, setEinkauf, syncUrl, sync, schliessen })
 /* ---------- Konto ----------
    Anlegen per Einladungslink, Anmelden mit Benutzername und Passwort, Kontoseite.
    Ohne Konto funktioniert die App wie bisher; alle Daten bleiben lokal auf dem Gerät. */
-function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, anzahlRezepte }) {
+function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, aktivitaetLoesen, anzahlRezepte }) {
   const server = (einladung && einladung.server) || (ruecksetzen && ruecksetzen.server) || syncUrl;
   const anfrage = async (pfad, opts = {}) => {
     const r = await kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: opts.ohneToken ? undefined : sitzung, ...opts });
@@ -3368,7 +3688,7 @@ function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemel
   if (!sitzung || modus === "anmelden") return <KontoAnmelden anfrage={anfrage} server={server} setSitzung={setSitzung} online={online} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
   if (modus === "mitglieder") return <MitgliederVerwalten anfrage={anfrage} server={server} online={online} melde={melde} zurueck={() => setModus("uebersicht")} />;
   return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck}
-    rezeptSync={rezeptSync} anzahlRezepte={anzahlRezepte}
+    rezeptSync={rezeptSync} aktivitaetLoesen={aktivitaetLoesen} anzahlRezepte={anzahlRezepte}
     mitglieder={() => { setModus("mitglieder"); scrolleZu(0); }} />;
 }
 
@@ -3849,7 +4169,7 @@ function PasswortPanel({ nutzer, anfrage, online, melde, geaendert }) {
   );
 }
 
-function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck, mitglieder, rezeptSync, anzahlRezepte }) {
+function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck, mitglieder, rezeptSync, aktivitaetLoesen, anzahlRezepte }) {
   const [konto, setKonto] = useState(null);
   const [fehler, setFehler] = useState("");
   const [sicher, setSicher] = useState(null);
@@ -3904,7 +4224,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
     await anfrage("/abmelden", { methode: "POST" });
     setSitzung("");
     if (datenLoeschen) {
-      try { for (const k of ["rezepte", "kategorien", "einkauf", "zuletzt", "abgleich"]) localStorage.removeItem(P + k); } catch (e) {}
+      try { for (const k of ["rezepte", "kategorien", "einkauf", "zuletzt", "abgleich", "aktivitaet", "einkauf-monate"]) localStorage.removeItem(P + k); } catch (e) {}
       location.reload();
       return;
     }
@@ -3920,6 +4240,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
     setSitzung("");
     sichereKontoServer("");
     rezeptSync.vergessen();
+    aktivitaetLoesen();
     melde("Dein Konto wurde gelöscht. Deine Daten auf diesem Gerät sind noch da.");
     zurueck();
   };
@@ -3984,7 +4305,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
         </> : <>
           <p className="klein ton" style={{ maxWidth: 560 }}>
             Aus. Beim Einschalten werden {anzahlRezepte === 1 ? "dein Rezept" : "deine " + anzahlRezepte + " Rezepte"} und
-            die Kategorien mit dem Konto verbunden. Einkaufslisten teilst du weiterhin in der jeweiligen Liste.
+            die Kategorien samt Kochstatistik mit dem Konto verbunden. Einkaufslisten teilst du weiterhin in der jeweiligen Liste.
           </p>
           <button className="btn primaer" style={{ marginTop: 10 }} onClick={rezeptSync.einschalten}>Rezepte abgleichen</button>
         </>}
@@ -4096,7 +4417,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
       <div className="panel">
         <h3>Konto löschen</h3>
         <p className="klein ton" style={{ maxWidth: 560 }}>
-          Löscht dein Konto mit allen Anmeldungen, Passkeys, abgeglichenen Rezepten und deiner Einkaufsstatistik auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
+          Löscht dein Konto mit allen Anmeldungen, Passkeys, abgeglichenen Rezepten, deiner Einkaufs- und Kochstatistik auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
           Rezepte und Listen auf diesem Gerät bleiben erhalten.
         </p>
         <button className="btn gefahr" disabled={beschaeftigt || !online} onClick={bestaetigt("loeschen", kontoLoeschen)}>
@@ -4514,7 +4835,7 @@ function FarbWahl({ theme, farbwahl, setFarbwahl }) {
   );
 }
 
-function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
+function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto, levelAktiv, setLevelAktiv }) {
   const backupRef = useRef(null);
   const [wert, setWert] = useState(apiKey);
   const [oaWert, setOaWert] = useState(openAiKey);
@@ -4556,6 +4877,22 @@ function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKe
             ))}
           </div>
           <FarbWahl theme={theme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} />
+        </div>
+      </section>
+      <section className="gruppe">
+        <h2>Level</h2>
+        <div className="panel">
+          <h3>Level und Ränge</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Punkte fürs Kochen, für Rezepte und Einkäufe. Ausgeschaltet verschwinden Level und Ränge aus der App;
+            deine Punkte bleiben erhalten.
+          </p>
+          <div className="schalter" role="radiogroup" aria-label="Level und Ränge">
+            {[[true, "An"], [false, "Aus"]].map(([an, label]) => (
+              <button key={label} role="radio" aria-checked={levelAktiv === an} className={levelAktiv === an ? "on" : ""}
+                onClick={() => setLevelAktiv(an)}>{label}</button>
+            ))}
+          </div>
         </div>
       </section>
       <section className="gruppe">
@@ -4660,6 +4997,7 @@ export default function App() {
   const [openAiKey, setOpenAiKey] = useState(ladeOpenAiKey());
   const [anbieter, setAnbieterState] = useState(ladeAnbieter());
   const [kiAktiv, setKiAktivState] = useState(ladeKiAktiv);
+  const [levelAktiv, setLevelAktivState] = useState(ladeLevelAktiv);
   const [theme, setThemeState] = useState(ladeTheme);
   const [farbwahl, setFarbwahlState] = useState(ladeFarbwahl);
   const [rezeptAnsicht, setRezeptAnsichtState] = useState(ladeRezeptAnsicht);
@@ -4786,6 +5124,7 @@ export default function App() {
   const setAnbieter = (a) => { setAnbieterState(a); sichereAnbieter(a); };
   // KI_AKTIV sofort setzen, damit frageKI nie mit dem alten Stand arbeitet
   const setKiAktiv = (an) => { KI_AKTIV = an; setKiAktivState(an); sichereKiAktiv(an); };
+  const setLevelAktiv = (an) => { setLevelAktivState(an); sichereLevelAktiv(an); };
   const setTheme = (t) => { setThemeState(t); sichereTheme(t); };
   const setFarbwahl = (w) => { const n = normalisiereFarbwahl(w); setFarbwahlState(n); sichereFarbwahl(n); };
 
@@ -4915,7 +5254,7 @@ export default function App() {
       titel: "Rezeptkiste-Backup",
       text: "Rezeptkiste-Backup vom " + new Date().toLocaleDateString("de-DE"),
       dateiName: "rezeptkiste-backup.json",
-      daten: { app: "rezeptkiste", typ: "backup", version: SCHEMA_VERSION, rezepte, kategorien, einkauf },
+      daten: { app: "rezeptkiste", typ: "backup", version: SCHEMA_VERSION, rezepte, kategorien, einkauf, aktivitaet: { eintraege: aktivitaet.akt.eintraege } },
     });
     if (m) zeigeToast(m);
   };
@@ -4930,6 +5269,7 @@ export default function App() {
       const gesichert = speichereRezepte(() => neu.rezepte);
       if (neu.kategorien !== kategorien) speichereKategorien(neu.kategorien);
       if (neu.einkauf !== einkauf) setEinkauf(neu.einkauf);
+      aktivitaet.aendern(a => ausBackup(a, backup.aktivitaet));
       if (gesichert) zeigeToast(neu.anzahl + " Rezepte übernommen (mit vorhandenen zusammengeführt).");
     } catch (e) {
       zeigeToast("Backup-Import fehlgeschlagen: " + (e.message || "ungültige Datei"));
@@ -4971,6 +5311,21 @@ export default function App() {
     sitzungUngueltig: () => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Änderungen bleiben auf diesem Gerät."); },
     melde: zeigeToast,
   });
+  const aktivitaet = useAktivitaet({
+    geladen, rezepte, einkauf, setEinkauf, sitzung, mitKonto: rezeptSync.aktiv, server: syncUrl, online,
+    seite: view.name, pruefeAbmeldung: einkaufSync.pruefeAbmeldung,
+  });
+  const heuteGekocht = (rezept) => {
+    const f = aktivitaet.gekocht(rezept);
+    if (!f) return;
+    const punkte = f.kategorien.reduce((s, k) => s + k.plus, 0);
+    zeigeToast(levelAktiv ? ["+" + punkte + " Punkte", aufstiegText(f)].filter(Boolean).join(" · ") : "Als gekocht gezählt.");
+  };
+  // Letzter Schritt im Kochmodus. Mit Level folgt die Seite mit den Punkten, sonst schließt er sich.
+  const zuEndeGekocht = (rezept) => {
+    const f = aktivitaet.gekocht(rezept);
+    return levelAktiv ? f : null;
+  };
   // Ein Gerät ohne Rezepte braucht keine Rückfrage
   useEffect(() => {
     if (geladen && sitzung && !rezeptSync.entschieden && !rezepte.length) rezeptSync.einschalten();
@@ -4999,7 +5354,7 @@ export default function App() {
   );
   const nav = () => (
     <nav className="tabs" aria-label="Hauptnavigation">
-      {navKnopf("start", view.name === "start", "Start", "haus")}
+      {navKnopf("start", view.name === "start" || view.name === "level", "Start", "haus")}
       {navKnopf("liste", view.name === "liste" || view.name === "detail", "Rezepte", "buch")}
       {navKnopf("einkauf", imEinkauf, "Einkauf", "korb", { zahl: offenAnzahl })}
       {navKnopf("einstellungen", view.name === "einstellungen" || view.name === "konto", <><span className="kurz">Mehr</span><span className="seite">Einstellungen</span></>, "zahnrad", { cls: "nurIcon", aria: "Einstellungen" })}
@@ -5007,8 +5362,8 @@ export default function App() {
   );
 
   // Unterseiten bekommen oben links einen Zurück-Knopf
-  const ersatzSeite = view.name === "konto" ? { name: "einstellungen" } : { name: "liste" };
-  const zeigtZurueck = ["detail", "neu", "bearbeiten", "importVorschau", "sammelImport", "konto", "geteilt"].includes(view.name);
+  const ersatzSeite = view.name === "konto" ? { name: "einstellungen" } : view.name === "level" ? { name: "start" } : { name: "liste" };
+  const zeigtZurueck = ["detail", "neu", "bearbeiten", "importVorschau", "sammelImport", "konto", "geteilt", "level"].includes(view.name);
   const zurueckName = { start: "Start", liste: "Rezepte", detail: "Rezept", einkauf: "Einkauf", einkaufListe: "Einkauf",
     einstellungen: "Einstellungen", konto: "Konto" }[(davor || ersatzSeite).name] || "Zurück";
   const zurueckKnopf = (cls) => (
@@ -5062,7 +5417,10 @@ export default function App() {
             zurListe={() => gehe({ name: "liste" })}
             neu={() => gehe({ name: "neu" })}
             importieren={() => setHinzuAuf(true)}
-            zumEinkauf={(listeId) => gehe(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" })} /></>
+            zumEinkauf={(listeId) => gehe(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" })}
+            level={levelAktiv ? aktivitaet.level : null} zumLevel={() => gehe({ name: "level" })} /></>
+        ) : view.name === "level" ? (
+          <LevelView level={aktivitaet.level} akt={aktivitaet.akt} rezepte={rezepte} />
         ) : view.name === "liste" ? (
           <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
           <ListeView filter={rezeptFilter} setFilter={setRezeptFilter} kiAktiv={kiAktiv} rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
@@ -5105,7 +5463,9 @@ export default function App() {
             tagsAendern={aktualisiereRezept}
             tagsNeu={() => tagsNeuGenerieren(aktuelles)}
             naehrwerteBerechnen={() => naehrwerteBerechnen(aktuelles)}
-            teilen={() => setTeilenAuf(true)} />
+            teilen={() => setTeilenAuf(true)}
+            gekochtBox={<GekochtBox rezept={aktuelles} rezepte={rezepte} akt={aktivitaet.akt}
+              gekocht={() => heuteGekocht(aktuelles)} nichtGekocht={() => aktivitaet.nichtGekocht(aktuelles)} />} />
         ) : view.name === "einkauf" ? (
           <EinkaufView key={view.vorauswahl || view.beitretenCode || "einkauf"} rezepte={rezepte}
             einkauf={einkauf} setEinkauf={setEinkauf} umbenennen={listeUmbenennen} loeschen={listeLoeschen}
@@ -5128,12 +5488,12 @@ export default function App() {
             abbrechen={() => zurueck({ name: "liste" })} />
         ) : view.name === "einstellungen" ? (
           <EinstellungenView kiAktiv={kiAktiv} setKiAktiv={setKiAktiv} apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport}
-            theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung}
+            theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung} levelAktiv={levelAktiv} setLevelAktiv={setLevelAktiv}
             zumKonto={(modus) => gehe({ name: "konto", modus })} />
         ) : view.name === "konto" ? (
           <KontoView key={view.modus} modus={view.modus} einladung={view.einladung} ruecksetzen={view.ruecksetzen} sitzung={sitzung} setSitzung={setSitzung}
             abgemeldet={() => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Daten auf diesem Gerät sind noch da."); ersetzen({ name: "konto", modus: "anmelden" }); }}
-            syncUrl={syncUrl} online={online} melde={zeigeToast} rezeptSync={rezeptSync} anzahlRezepte={rezepte.length}
+            syncUrl={syncUrl} online={online} melde={zeigeToast} rezeptSync={rezeptSync} aktivitaetLoesen={() => aktivitaet.aendern(vomKontoLoesen)} anzahlRezepte={rezepte.length}
             setModus={(modus) => modus === "mitglieder" ? gehe({ name: "konto", modus })
               : view.modus === "mitglieder" ? zurueckZu({ name: "konto", modus }) : ersetzen({ name: "konto", modus })}
             zurueck={() => zurueckZu({ name: "einstellungen" })} />
@@ -5145,7 +5505,7 @@ export default function App() {
       </div>
 
       {view.name === "kochen" && aktuelles && (
-        <KochModus rezept={aktuelles} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
+        <KochModus rezept={aktuelles} fertig={() => zuEndeGekocht(aktuelles)} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
       )}
 
       {teilenAuf && view.name === "detail" && aktuelles && (
