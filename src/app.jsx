@@ -160,6 +160,11 @@ h1{font-size:clamp(26px,4vw,32px);letter-spacing:-.03em;} h2{font-size:20px;} h3
 .zeitfeld{display:flex;flex-direction:column;gap:3px;}
 .zeitfeld span:first-child{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .zeithinweis{font-size:12px;min-height:16px;}
+.fortschritt{display:flex;gap:4px;margin:14px 0 6px;}
+.fortschritt span{flex:1;height:5px;border-radius:999px;background:var(--knopf);}
+.fortschritt span.an{background:var(--gruen);}
+.assistent ul,.assistent ol{margin:0;padding-left:20px;overflow-wrap:anywhere;}
+.assistentfuss{justify-content:space-between;margin-top:18px;padding-top:14px;border-top:1px solid var(--linie);}
 .panel{background:var(--karte);border:none;box-shadow:var(--flaeche);border-radius:14px;padding:18px;margin-top:16px;}
 .tag{display:inline-flex;align-items:center;gap:6px;background:var(--tag-bg);border:1px solid transparent;color:var(--tag-text);
   border-radius:7px;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.5;}
@@ -571,6 +576,9 @@ function sichereAnbieter(a) { try { localStorage.setItem(P + "kiprovider", a ===
 // KI-Funktionen an/aus (Standard: an). Die Keys bleiben auch beim Ausschalten gespeichert.
 function ladeKiAktiv() { try { return localStorage.getItem(P + "ki") !== "aus"; } catch (e) { return true; } }
 function sichereKiAktiv(an) { try { localStorage.setItem(P + "ki", an ? "an" : "aus"); } catch (e) {} }
+// „Alles auf einer Seite“ bleibt gemerkt, sonst wird geführt angelegt
+function ladeGefuehrt() { try { return localStorage.getItem(P + "anlegen") !== "seite"; } catch (e) { return true; } }
+function sichereGefuehrt(an) { try { localStorage.setItem(P + "anlegen", an ? "gefuehrt" : "seite"); } catch (e) {} }
 function ladeSyncUrl() { try { return localStorage.getItem(P + "syncurl") || ""; } catch (e) { return ""; } }
 function sichereSyncUrl(u) { try { localStorage.setItem(P + "syncurl", u); } catch (e) {} }
 /* Gerätename (früher für den Verlauf, jetzt nur noch Vorschlag für den Namen der Sitzung) */
@@ -1391,7 +1399,10 @@ function ListeView({ kiAktiv, rezepte, oeffnen, neu, importieren, ansicht, setAn
 }
 
 /* ---------- Rezept anlegen / bearbeiten / Import-Vorschau ---------- */
-function FormView({ start, modus, kategorien, aufKategorien, speichern, abbrechen, entwurf, merkeEntwurf, entwurfVerwerfen }) {
+// Geführtes Anlegen eines neuen Rezepts: ein Thema pro Schritt
+const ASSISTENT = ["Name und Bild", "Portionen und Zeit", "Zutaten", "Zubereitung", "Prüfen"];
+
+function FormView({ start, modus, kategorien, aufKategorien, speichern, abbrechen, entwurf, merkeEntwurf, entwurfVerwerfen, assistent }) {
   const [wiederhergestellt] = useState(!!entwurf);
   const [r, setR] = useState(() => {
     if (entwurf) return entwurf;
@@ -1451,18 +1462,12 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
   };
 
   const titelFehlt = !r.titel.trim();
+  const zutatenDa = r.zutaten.filter(z => z.name.trim());
+  const schritteDa = r.schritte.filter(s => s.trim());
+  const bildLaedt = bildStatus === "Bild wird verkleinert …";
+  const speichernText = "Speichern" + (modus !== "bearbeiten" && !(r.zutatenTags || []).length && !(r.kategorieTags || []).length ? " & Tags generieren" : "");
 
-  return (
-    <div className="panel formular" style={{ marginBottom: 20 }}>
-      <h1>{modus === "bearbeiten" ? "Rezept bearbeiten" : modus === "import" ? "Import prüfen" : "Neues Rezept"}</h1>
-      {wiederhergestellt && (
-        <p className="klein ton entwurf">Deine nicht gespeicherten Eingaben sind noch da.{" "}
-          <button type="button" className="btn leise klein" onClick={entwurfVerwerfen}>Verwerfen</button></p>
-      )}
-      {modus === "import" && (
-        <p className="klein ton">Prüfe die erkannten Daten und korrigiere sie bei Bedarf, bevor du speicherst.</p>
-      )}
-
+  const teilGrundlagen = <>
       <label className="feld">Titel</label>
       <input value={r.titel} onChange={e => set({ titel: e.target.value })} placeholder="z.B. Gefüllte Paprika" />
 
@@ -1487,7 +1492,8 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
         onChange={e => { bildGewaehlt(e.target.files[0]); e.target.value = ""; }} />
       <input ref={dateiRef} type="file" accept="image/*" style={{ display: "none" }}
         onChange={e => { bildGewaehlt(e.target.files[0]); e.target.value = ""; }} />
-
+  </>;
+  const teilMengen = <>
       <label className="feld">Portionen</label>
       <input type="number" min="1" value={r.portionen} style={{ maxWidth: 120 }}
         onChange={e => set({ portionen: e.target.value })} />
@@ -1531,7 +1537,8 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
           </span>
         )}
       </div>
-
+  </>;
+  const teilZutaten = <>
       <label className="feld">Zutaten (Menge · Einheit · Zutat)</label>
       {r.zutaten.map(z => (
         <div className="zutzeile" key={z.id}>
@@ -1545,7 +1552,8 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
         </div>
       ))}
       <button className="btn leise" onClick={() => set({ zutaten: [...r.zutaten, leereZutat()] })}>+ Zutat</button>
-
+  </>;
+  const teilZubereitung = <>
       <label className="feld">Zubereitungsschritte</label>
       {r.schritte.map((s, i) => (
         <div className="schrittzeile" key={i}>
@@ -1564,7 +1572,8 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
         </div>
       ))}
       <button className="btn leise" onClick={() => set({ schritte: [...r.schritte, ""] })}>+ Schritt</button>
-
+  </>;
+  const teilKategorien = <>
       <label className="feld">Eigene Kategorien</label>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
         {kategorien.length === 0 && <span className="klein ton">Noch keine Kategorien – leg unten eine an (z.B. „Feierabend“, „Meal Prep“).</span>}
@@ -1577,10 +1586,88 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
           onKeyDown={e => { if (e.key === "Enter") katAnlegen(); }} />
         <button className="btn leise" onClick={katAnlegen} style={{ whiteSpace: "nowrap" }}>Anlegen</button>
       </div>
+  </>;
+
+  const kopf = (
+    <>
+      <h1>{modus === "bearbeiten" ? "Rezept bearbeiten" : modus === "import" ? "Import prüfen" : "Neues Rezept"}</h1>
+      {wiederhergestellt && (
+        <p className="klein ton entwurf">Deine nicht gespeicherten Eingaben sind noch da.{" "}
+          <button type="button" className="btn leise klein" onClick={entwurfVerwerfen}>Verwerfen</button></p>
+      )}
+    </>
+  );
+  const ansichtKnopf = assistent && (
+    <button type="button" className="btn leise klein ansichtwahl" onClick={assistent.umschalten}>
+      {assistent.gefuehrt ? "Alles auf einer Seite" : "Schritt für Schritt"}
+    </button>
+  );
+
+  if (assistent && assistent.gefuehrt) {
+    const nr = Math.min(Math.max(assistent.schritt || 1, 1), ASSISTENT.length);
+    // Was fehlt, bevor es weitergeht
+    const fehlt = [titelFehlt && "Gib dem Rezept noch einen Titel.", null,
+      !zutatenDa.length && "Trag mindestens eine Zutat ein.", !schritteDa.length && "Beschreibe mindestens einen Schritt.",
+      titelFehlt && "Gib dem Rezept noch einen Titel."][nr - 1];
+    const letzter = nr === ASSISTENT.length;
+    const zeiten = normalisiereZeiten(r.zeiten);
+    return (
+      <div className="panel formular assistent" style={{ marginBottom: 20 }}>
+        {kopf}
+        <div className="fortschritt" aria-hidden="true">
+          {ASSISTENT.map((t, i) => <span key={t} className={i < nr ? "an" : ""} />)}
+        </div>
+        <p className="klein ton">Schritt {nr} von {ASSISTENT.length}</p>
+        <h2>{ASSISTENT[nr - 1]}</h2>
+        {nr === 1 && teilGrundlagen}
+        {nr === 2 && teilMengen}
+        {nr === 3 && teilZutaten}
+        {nr === 4 && teilZubereitung}
+        {letzter && (
+          <>
+            {r.bild && <img className="bildvorschau" src={r.bild} alt="Titelbild" style={{ marginTop: 12 }} />}
+            <h3 style={{ marginTop: 12 }}>{r.titel.trim()}</h3>
+            {r.beschreibung.trim() && <p className="ton">{r.beschreibung}</p>}
+            <p className="klein ton">{[(parseNum(r.portionen) || 1) + " Portionen", ...zeitTeile({ zeiten })].join(" · ")}</p>
+            <label className="feld">{zutatenDa.length === 1 ? "1 Zutat" : zutatenDa.length + " Zutaten"}</label>
+            <ul>{zutatenDa.map(z => <li key={z.id}>{[z.menge, z.einheit, z.name].map(x => String(x).trim()).filter(Boolean).join(" ")}</li>)}</ul>
+            <label className="feld">{schritteDa.length === 1 ? "1 Schritt" : schritteDa.length + " Schritte"}</label>
+            <ol>{schritteDa.map((s, i) => <li key={i}>{s}</li>)}</ol>
+            {teilKategorien}
+          </>
+        )}
+        <div className="zeile" style={{ marginTop: 24, flexWrap: "wrap" }}>
+          {nr > 1 && <button type="button" className="btn leise" onClick={assistent.zurueck}>Zurück</button>}
+          {letzter
+            ? <button type="button" className="btn primaer" disabled={!!fehlt || bildLaedt} onClick={() => speichern(r)}>{speichernText}</button>
+            : <button type="button" className="btn primaer" disabled={!!fehlt || bildLaedt} onClick={() => assistent.weiter(nr + 1)}>Weiter</button>}
+          {fehlt && <span className="klein ton">{fehlt}</span>}
+        </div>
+        <div className="zeile assistentfuss">
+          {ansichtKnopf}
+          <button type="button" className="btn leise klein" onClick={abbrechen}>Abbrechen</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="panel formular" style={{ marginBottom: 20 }}>
+      {kopf}
+      {ansichtKnopf}
+      {modus === "import" && (
+        <p className="klein ton">Prüfe die erkannten Daten und korrigiere sie bei Bedarf, bevor du speicherst.</p>
+      )}
+
+      {teilGrundlagen}
+      {teilMengen}
+      {teilZutaten}
+      {teilZubereitung}
+      {teilKategorien}
 
       <div className="zeile" style={{ marginTop: 24, flexWrap: "wrap" }}>
-        <button className="btn primaer" disabled={titelFehlt || bildStatus === "Bild wird verkleinert …"} onClick={() => speichern(r)}>
-          Speichern{modus !== "bearbeiten" && !(r.zutatenTags || []).length && !(r.kategorieTags || []).length ? " & Tags generieren" : ""}
+        <button className="btn primaer" disabled={titelFehlt || bildLaedt} onClick={() => speichern(r)}>
+          {speichernText}
         </button>
         <button className="btn leise" onClick={abbrechen}>Abbrechen</button>
         {titelFehlt && <span className="klein ton">Gib dem Rezept noch einen Titel.</span>}
@@ -4276,13 +4363,14 @@ export default function App() {
   const [rezepte, setRezepte] = useState([]);
   const [kategorien, setKategorien] = useState([]);
   const [einkauf, setEinkaufState] = useState({ listen: [] });
-  const { view, davor, gehe, ersetzen, zurueck, zurueckZu } = useVerlauf({ name: "start" });
+  const { view, davor, gehe, ersetzen, zurueck, zurueckZu, zumErsten } = useVerlauf({ name: "start" });
   const viewRef = useRef(view);
   viewRef.current = view;
   const [hinzuAuf, setHinzuAuf] = useState(false);
   const [rezeptFilter, setRezeptFilter] = useState({ suche: "", filterAuf: false, aktiveTags: [] });
   const entwuerfe = useRef(new Map());
   const [formStand, setFormStand] = useState(0);
+  const [gefuehrt, setGefuehrt] = useState(ladeGefuehrt);
   useEffect(() => { setHinzuAuf(false); }, [view]);
   const [start, setStart] = useState({ ids: [], tags: [], anzahl: 1, wurf: 0 });
   const [zuletzt, setZuletzt] = useState(ladeZuletzt);
@@ -4487,7 +4575,7 @@ export default function App() {
     if (viewRef.current === seite) {
       if (rest.length) zurueckZu({ ...sammelSeite, gefunden: rest });
       else if (modus === "bearbeiten") zurueckZu({ name: "detail", id: rezept.id });
-      else ersetzen({ name: "detail", id: rezept.id });
+      else zumErsten(() => ersetzen({ name: "detail", id: rezept.id }));
     }
     if (gesichert) zeigeToast(hinweis);
   };
@@ -4693,7 +4781,16 @@ export default function App() {
           <FormView {...formEigenschaften()} start={leeresRezept()} modus="neu" kategorien={kategorien}
             aufKategorien={speichereKategorien}
             speichern={(f) => speichernAusForm(f, "neu")}
-            abbrechen={formAbbrechen({ name: "liste" })} />
+            entwurfVerwerfen={() => zumErsten(() => {
+              entwuerfe.current.delete("neu"); ersetzen({ name: "neu" }); setFormStand(n => n + 1);
+            })}
+            assistent={{
+              gefuehrt, schritt: view.schritt,
+              weiter: (schritt) => gehe({ name: "neu", schritt }),
+              zurueck: () => zurueck({ name: "neu" }),
+              umschalten: () => { sichereGefuehrt(!gefuehrt); setGefuehrt(!gefuehrt); scrolleZu(0); },
+            }}
+            abbrechen={() => zumErsten(formAbbrechen({ name: "liste" }))} />
         ) : view.name === "bearbeiten" && aktuelles ? (
           <FormView {...formEigenschaften()}
             start={{ ...aktuelles, zutaten: aktuelles.zutaten.map(z => ({ ...z, menge: z.menge !== null && z.menge !== undefined ? fmtMenge(z.menge) : "" })) }}
