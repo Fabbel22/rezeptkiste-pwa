@@ -20,6 +20,7 @@ import {
   passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
   zuletztAktivText, mitgliedAktionen,
 } from "./konto.mjs";
+import { CHANGELOG } from "./changelog.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken } from "./abgleich.mjs";
 
 /* ============================================================
@@ -332,6 +333,10 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .einstellungen .gruppe > .panel + .panel{margin-top:12px;}
 .einstellungen .gruppe > .panel:first-of-type{margin-top:0;}
 .einstellungen .status{margin:18px 4px 0;}
+.changelogtag + .changelogtag{margin-top:14px;}
+.changelogtag h4{margin:0 0 4px;}
+.changelogtag ul{margin:0;padding-left:18px;}
+.changelogtag li{margin-top:4px;}
 .kidetails{margin-top:16px;padding-top:14px;border-top:1px solid var(--linie);}
 .schalter{display:inline-flex;background:var(--knopf);border-radius:12px;padding:3px;margin-top:8px;}
 .schalter button{border:none;background:transparent;font:inherit;font-weight:600;font-size:15px;color:var(--ton);
@@ -468,7 +473,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
   .detailraster .p-zub li{line-height:1.6;}
   .detailraster.ohne-nw{grid-template-rows:auto 1fr;grid-template-areas:"zut zub" "tags zub";}
   .einstellungen{columns:2;column-gap:16px;}
-  .einstellungen > h1,.einstellungen > .status{column-span:all;}
+  .einstellungen > h1,.einstellungen > .status,.einstellungen > .changelog{column-span:all;}
   .einstellungen > .gruppe{break-inside:avoid;}
   .formular{max-width:920px;}
 }
@@ -3842,6 +3847,40 @@ function SammelImportView({ gefunden, fehlgeschlagen, rezepte, speichern, einzel
 }
 
 /* ---------- Einstellungen ---------- */
+/* ---------- Changelog: die neuesten Einträge offen, der Rest eingeklappt ---------- */
+const CHANGELOG_OFFEN = 5;
+function ChangelogListe({ eintraege }) {
+  const tage = [];
+  for (const e of eintraege) {
+    if (!tage.length || tage[tage.length - 1].datum !== e.datum) tage.push({ datum: e.datum, texte: [] });
+    tage[tage.length - 1].texte.push(e.text);
+  }
+  return tage.map(t => (
+    <div key={t.datum} className="changelogtag">
+      <h4>{t.datum.split("-").reverse().join(".")}</h4>
+      <ul>{t.texte.map(text => <li key={text}>{text}</li>)}</ul>
+    </div>
+  ));
+}
+
+function Changelog() {
+  const aeltere = CHANGELOG.slice(CHANGELOG_OFFEN);
+  return (
+    <section className="gruppe changelog">
+      <h2>Was ist neu</h2>
+      <div className="panel">
+        <ChangelogListe eintraege={CHANGELOG.slice(0, CHANGELOG_OFFEN)} />
+        {aeltere.length > 0 && (
+          <details className="farbdetails">
+            <summary>Ältere Änderungen ({aeltere.length})</summary>
+            <ChangelogListe eintraege={aeltere} />
+          </details>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /* ---------- Farbwahl: eine Hauptfarbe für alles, einzelne Farben nach Wunsch ---------- */
 function FarbWahl({ theme, farbwahl, setFarbwahl }) {
   const [modus, setModus] = useState(() => istDunkel(theme) ? "dunkel" : "hell");
@@ -4038,6 +4077,7 @@ function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKe
         Offline kannst du Rezepte anlegen, bearbeiten, kochen und die Einkaufsliste nutzen.
         {kiAktiv ? " KI-Funktionen und die Nährwerttabellen sind nur online verfügbar." : ""}
       </p>
+      <Changelog />
     </div>
   );
 }
