@@ -29,7 +29,7 @@ import {
 import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
 import { Emblem } from "./emblem.jsx";
 import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeugeKlingel } from "./timer.mjs";
-import { pushLage, holeAbo, weckerAnfrage, weckerAbgleich } from "./wecker.mjs";
+import { pushLage, holeAbo, weckerAnfrage, weckerAbgleich, liesTimerLink, holeTimerZiel } from "./wecker.mjs";
 import { CHANGELOG } from "./changelog.mjs";
 import { rezeptLink, liesRezeptLink, rezeptFuerLink, ausLink, schonVorhanden, teilenAnfrage } from "./teilen.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken, streuwert } from "./abgleich.mjs";
@@ -2303,6 +2303,42 @@ function useTimerBetrieb() {
   }, []);
 }
 
+/* Mitteilung angetippt: oeffnen({ rezeptId, schritt }), sobald die Rezepte da sind */
+function useTimerZiel(geladen, oeffnen) {
+  const [ziel, setZiel] = useState(null);
+  useEffect(() => {
+    const ausAdresse = () => {
+      const z = liesTimerLink(window.location.hash);
+      if (!z) return;
+      try { history.replaceState(history.state, "", window.location.pathname + window.location.search); } catch (e) {}
+      setZiel(z);
+    };
+    const ausAblage = async () => {
+      const z = await holeTimerZiel(window.caches);
+      if (z) setZiel(z);
+    };
+    // Beim Aufwecken kann die App schneller sein als der Service Worker, deshalb kurz darauf noch einmal
+    const sichtbar = () => { if (!document.hidden) [0, 500, 2000].forEach(ms => setTimeout(ausAblage, ms)); };
+    const nachricht = (e) => { if (e.data && e.data.type === "TIMER_ZIEL") ausAblage(); };
+    const sw = navigator.serviceWorker;
+    ausAdresse();
+    sichtbar();
+    window.addEventListener("hashchange", ausAdresse);
+    document.addEventListener("visibilitychange", sichtbar);
+    if (sw) { sw.addEventListener("message", nachricht); sw.startMessages(); }
+    return () => {
+      window.removeEventListener("hashchange", ausAdresse);
+      document.removeEventListener("visibilitychange", sichtbar);
+      if (sw) sw.removeEventListener("message", nachricht);
+    };
+  }, []);
+  useEffect(() => {
+    if (!geladen || !ziel) return;
+    setZiel(null);
+    oeffnen(ziel);
+  }, [geladen, ziel]);
+}
+
 /* Mitteilung bei gesperrtem Handy: hält Server und Mitteilungen auf dem Stand der Timer.
    wahl: "an", "aus" oder "" (noch nie gefragt). */
 function useTimerPush({ sitzung, server, melde }) {
@@ -2434,12 +2470,16 @@ function KochAbschluss({ rezept, ergebnis }) {
   );
 }
 
-function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer, push }) {
+function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer, push, sprung }) {
   const [ergebnis, setErgebnis] = useState(null);
   const [idx, setIdx] = useState(Math.min(startSchritt, rezept.schritte.length)); // 0 = Zutatenübersicht, danach Schritte
   const [portionen, setPortionen] = useState(rezept.portionen || 1);
   const gesamt = rezept.schritte.length;
   const faktor = portionen / (rezept.portionen || 1);
+
+  const zumSchritt = (schritt) => { setErgebnis(null); setIdx(Math.min(schritt, gesamt)); };
+  // Mitteilung zu diesem Rezept angetippt, während der Kochmodus offen ist
+  useEffect(() => { if (sprung) zumSchritt(sprung.schritt); }, [sprung]);
 
   // Bildschirm anlassen. Beim Sperren oder App-Wechsel verfällt das, deshalb danach neu anfordern.
   useEffect(() => {
@@ -2527,8 +2567,7 @@ function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer, push
       <TimerLeiste rezeptId={rezept.id} ausser={!ergebnis && timerMin ? idx : null}
         zumSchritt={(t) => {
           if (t.rezeptId !== rezept.id) return zuTimer(t);
-          setErgebnis(null);
-          setIdx(Math.min(t.schritt, gesamt));
+          zumSchritt(t.schritt);
         }} />
       <div className="fuss">
         {!ergebnis && <button style={{ background: "rgba(255,255,255,.14)", color: "#F4F6EC" }}
@@ -5514,6 +5553,13 @@ export default function App() {
     if (rezepte.some(r => r.id === t.rezeptId)) wechseln({ name: "kochen", id: t.rezeptId, schritt: t.schritt });
     else zeigeToast("Dieses Rezept gibt es nicht mehr.");
   };
+  const [sprung, setSprung] = useState(null);
+  useTimerZiel(geladen, (z) => {
+    setHinzuAuf(false);
+    setTeilenAuf(false);
+    if (view.name === "kochen" && view.id === z.rezeptId) setSprung(z); // Portionen bleiben eingestellt
+    else { setSprung(null); zumTimer(z, view.name === "kochen" ? ersetzen : gehe); }
+  });
   const offenAnzahl = offeneArtikel(einkauf);
   const navKnopf = (name, aktiv, label, icon, extra = {}) => (
     <button key={name} className={"navbtn" + (aktiv ? " on" : "") + (extra.cls ? " " + extra.cls : "")}
@@ -5679,7 +5725,7 @@ export default function App() {
 
       {view.name === "kochen" && aktuelles && (
         <KochModus key={aktuelles.id + ":" + (view.schritt || 0)} rezept={aktuelles} startSchritt={view.schritt}
-          push={timerPush} zuTimer={(t) => zumTimer(t, ersetzen)} fertig={() => zuEndeGekocht(aktuelles)} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
+          push={timerPush} sprung={sprung && sprung.rezeptId === aktuelles.id ? sprung : null} zuTimer={(t) => zumTimer(t, ersetzen)} fertig={() => zuEndeGekocht(aktuelles)} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
       )}
 
       {teilenAuf && view.name === "detail" && aktuelles && (

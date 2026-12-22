@@ -11,6 +11,29 @@ export function pushLage(fenster = window) {
   return nav.standalone === false ? "installieren" : "unmoeglich";
 }
 
+/* Adresse in der Mitteilung: führt zum Schritt, dessen Timer abgelaufen ist (#timer=REZEPT:SCHRITT) */
+export const timerLink = (seite, t) => seite + "#timer=" + encodeURIComponent(t.rezeptId) + ":" + t.schritt;
+export function liesTimerLink(adresse) {
+  const m = String(adresse || "").match(/#timer=([^:&]+):(\d{1,4})$/);
+  if (!m) return null;
+  try { return { rezeptId: decodeURIComponent(m[1]), schritt: Number(m[2]) }; } catch (e) { return null; }
+}
+
+/* Ablage, in der der Service Worker (src/sw.js) die angetippte Mitteilung hinterlässt. Eine Nachricht allein
+   reicht nicht: Sie geht verloren, wenn das Handy die App gerade erst aufweckt. Nur einmal und nur frisch gültig. */
+const ZIEL = "timer-ziel";
+const ZIEL_GILT_MS = 60_000;
+export async function holeTimerZiel(ablage, jetzt = Date.now()) {
+  try {
+    if (!ablage || !await ablage.has(ZIEL)) return null;
+    const cache = await ablage.open(ZIEL);
+    const treffer = await cache.match("./timer-ziel");
+    if (!treffer || !await cache.delete("./timer-ziel")) return null; // ein anderer Aufruf war schneller
+    const { url, zeit } = await treffer.json();
+    return jetzt - zeit < ZIEL_GILT_MS ? liesTimerLink(url) : null;
+  } catch (e) { return null; }
+}
+
 const alsBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
 const gleicherSchluessel = (puffer, bytes) => {
   const a = puffer && new Uint8Array(puffer);
@@ -60,7 +83,7 @@ export function weckerAbgleich({ lesen, schreiben, anfrage, abo, seite, jetzt = 
         if (gemeldet[t.id] || t.ende <= jetzt()) continue;
         await anfrage("", {
           methode: "POST",
-          body: { id: t.id, ende: t.ende, titel: "⏰ Timer fertig", text: t.titel + ", Schritt " + t.schritt, url: seite, abo: await abo() },
+          body: { id: t.id, ende: t.ende, titel: "⏰ Timer fertig", text: t.titel + ", Schritt " + t.schritt, url: timerLink(seite, t), abo: await abo() },
         });
         gemeldet[t.id] = t.ende;
         schreiben(gemeldet);
