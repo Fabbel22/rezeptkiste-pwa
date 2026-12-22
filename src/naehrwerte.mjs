@@ -232,3 +232,7 @@ export const rechnungVeraltet = (alt, neu) => {
   const kern = (r) => JSON.stringify([r.portionen, r.zutaten.map((z) => [z.id, z.name, mengenText(z)])]);
   return kern(alt) !== kern(neu);
 };
+
+/** Berechnet minus vorhanden, gerundet wie angezeigt; null, wenn einer der Werte fehlt. */
+export const nwAbstand = (vorhanden, berechnet, feld) =>
+  (typeof vorhanden === "number" && typeof berechnet === "number" ? runde(berechnet - vorhanden, feld === "kcal" ? 0 : 1) || 0 : null);

@@ -26,7 +26,7 @@ import {
   ausBackup, gesendet, istGekocht, kochenMerken, kochstatistik, leereAktivitaet, normalisiereAktivitaet, rezepteErgaenzen,
   nurUngesendetes, tagVon, vomKonto, vomKontoLoesen,
 } from "../server/aktivitaet.mjs";
-import { ladeDatenbank, rechneNaehrwerte, rechnungVeraltet, sucheLebensmittel, wasFehlt } from "./naehrwerte.mjs";
+import { ladeDatenbank, nwAbstand, rechneNaehrwerte, rechnungVeraltet, sucheLebensmittel, wasFehlt } from "./naehrwerte.mjs";
 import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
 import { Emblem } from "./emblem.jsx";
 import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeugeKlingel } from "./timer.mjs";
@@ -316,6 +316,8 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .punkt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:baseline;}
 .tabelle.nwt td:first-child{font-weight:500;white-space:normal;width:auto;}
 .tabelle.nwt td+td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;width:110px;}
+.tabelle.nwt.vergleich td+td{width:auto;padding-left:4px;padding-right:4px;font-size:14px;}
+.tabelle.nwt.vergleich td:last-child{color:var(--ton);}
 .rechenweg{margin-top:12px;}
 .rechenweg button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:10px 4px;text-align:left;background:none;
   border:0;border-bottom:1px solid var(--linie);color:var(--tinte);font:inherit;cursor:pointer;}
@@ -2180,6 +2182,55 @@ function RechenwegBlatt({ rezept, aendern, schliessen }) {
   );
 }
 
+/* Vorhandene Nährwerte neben der Berechnung aus der Datenbank. Ändert nichts am Rezept:
+   Zuordnungen im Rechenweg gelten nur, solange der Vergleich offen ist. */
+function VergleichBlatt({ rezept, schliessen }) {
+  const [berechnet, setBerechnet] = useState(null);
+  const [fehler, setFehler] = useState(false);
+  const [rechenweg, setRechenweg] = useState(false);
+  const rechne = (bisher) => holeLebensmittel().then(db => setBerechnet(rechneNaehrwerte(rezept, db, bisher)));
+  useEffect(() => { rechne([]).catch(() => setFehler(true)); }, []);
+  if (berechnet && rechenweg) return (
+    <RechenwegBlatt rezept={{ ...rezept, naehrwerte: berechnet }} schliessen={() => setRechenweg(false)}
+      aendern={(id, felder) => rechne(berechnet.rechnung.map(z => (z.id === id ? { ...z, ...felder } : z))).catch(() => {})} />
+  );
+  const alt = rezept.naehrwerte.proPortion || {};
+  const fehlend = berechnet ? berechnet.rechnung.filter(wasFehlt) : [];
+  return (
+    <Blatt titel="Nährwerte vergleichen" schliessen={schliessen}>
+      <p className="klein ton" style={{ margin: "4px 0 0" }}>Pro Portion. Die Werte im Rezept bleiben, wie sie sind.</p>
+      {fehler ? <p>Die Lebensmittel konnten nicht geladen werden. Prüfe deine Verbindung.</p>
+        : !berechnet ? <div className="spinner" /> : (
+          <>
+            <table className="tabelle nwt vergleich">
+              <thead><tr><th></th><th>{rezept.naehrwerte.quelle === "import" ? "Import" : "KI"}</th><th>Berechnet</th><th>Abstand</th></tr></thead>
+              <tbody>
+                {NW_ZEILEN.map(([k, label, einheit]) => {
+                  const a = parseNum(alt[k]), b = parseNum(berechnet.proPortion[k]);
+                  const abstand = nwAbstand(a, b, k);
+                  return (
+                    <tr key={k}>
+                      <td>{label}</td>
+                      <td>{a === null ? "–" : fmtMenge(a) + " " + einheit}</td>
+                      <td>{b === null ? "–" : fmtMenge(b) + " " + einheit}</td>
+                      <td>{abstand === null ? "–" : (abstand > 0 ? "+" : abstand < 0 ? "−" : "") + fmtMenge(Math.abs(abstand)) + " " + einheit}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {fehlend.length > 0 && (
+              <p className="klein nwfehlt">
+                Nicht mitgerechnet: {fehlend.map(z => z.name).join(", ")}. Deshalb ist die Berechnung eher zu niedrig.
+              </p>
+            )}
+            <button className="btn leise" style={{ marginTop: 12 }} onClick={() => setRechenweg(true)}>ⓘ So wird gerechnet</button>
+          </>
+        )}
+    </Blatt>
+  );
+}
+
 function ZuordnungForm({ zeile, speichern, zurueck }) {
   const [text, setText] = useState("");
   const [db, setDb] = useState(null);
@@ -2261,6 +2312,7 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
   const ausDatenbank = !!nw && nw.quelle === "datenbank" && Array.isArray(nw.rechnung);
   const fehlend = ausDatenbank ? nw.rechnung.filter(wasFehlt) : [];
   const [rechenweg, setRechenweg] = useState(false);
+  const [vergleich, setVergleich] = useState(false);
   const nwWert = (obj, k, einheit) =>
     obj && obj[k] !== undefined && obj[k] !== null ? fmtMenge(obj[k]) + " " + einheit : "–";
 
@@ -2380,6 +2432,9 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
                 ))}
               </tbody>
             </table>
+            {!ausDatenbank && (
+              <button className="btn leise" style={{ marginTop: 12 }} onClick={() => setVergleich(true)}>Mit Berechnung vergleichen</button>
+            )}
             {fehlend.length > 0 && (
               <p className="klein nwfehlt">
                 Nicht mitgerechnet: {fehlend.map(z => z.name).join(", ")}.{" "}
@@ -2397,6 +2452,7 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
         )}
       </div>}
 
+      {vergleich && nw && !ausDatenbank && <VergleichBlatt rezept={rezept} schliessen={() => setVergleich(false)} />}
       {rechenweg && ausDatenbank && <RechenwegBlatt rezept={rezept} aendern={rechnungAendern} schliessen={() => setRechenweg(false)} />}
 
       <div className="panel p-tags">

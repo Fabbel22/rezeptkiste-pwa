@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inGramm, findeLebensmittel, sucheLebensmittel, ladeDatenbank, rechneNaehrwerte, rechnungVeraltet, wasFehlt, NW_FELDER } from "../src/naehrwerte.mjs";
+import { inGramm, findeLebensmittel, sucheLebensmittel, ladeDatenbank, rechneNaehrwerte, rechnungVeraltet, wasFehlt, nwAbstand, NW_FELDER } from "../src/naehrwerte.mjs";
 import { rezeptFuerLink, ausLink, schonVorhanden } from "../src/teilen.mjs";
 import { normalisiereRezept } from "../src/logik.mjs";
 
@@ -105,4 +105,12 @@ test("Der Rechenweg reist beim Teilen mit, und ein geteiltes Rezept bleibt trotz
   assert.deepEqual(rezeptFuerLink(mit).naehrwerte.rechnung, mit.naehrwerte.rechnung);
   const angekommen = ausLink(rezeptFuerLink(r));
   assert.equal(schonVorhanden([mit], angekommen)?.id, mit.id);
+});
+
+test("Abstand zwischen vorhandenen und berechneten Werten", () => {
+  assert.equal(nwAbstand(780, 751, "kcal"), -29);
+  assert.equal(nwAbstand(2.6, 4.5, "salz"), 1.9);
+  assert.ok(Object.is(nwAbstand(4.52, 4.5, "salz"), 0));
+  assert.equal(nwAbstand(null, 4, "salz"), null);
+  assert.equal(nwAbstand(4, null, "salz"), null);
 });
