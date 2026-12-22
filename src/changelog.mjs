@@ -6,6 +6,7 @@
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
   { datum: "2026-12-22", text: "Einkaufslisten aufgeräumt: Alle Aktionen einer Liste stecken jetzt im ⋯-Menü, neue Listen legst du über „Neu“ an." },
+  { datum: "2026-12-22", text: "Rezepte teilst du jetzt per Link: Wer ihn öffnet, sieht das Rezept und fügt es mit einem Tippen hinzu, auch ohne Konto." },
   { datum: "2026-12-22", text: "Neue Rezepte legst du jetzt Schritt für Schritt an; „Alles auf einer Seite“ geht weiterhin." },
   { datum: "2026-12-22", text: "Am Handy läuft die Scrollleiste nicht mehr über die obere und untere Leiste." },
   { datum: "2026-12-22", text: "Neue Navigation: vier Tabs und ein Plus oben rechts für neue Rezepte; Zurück-Wischen funktioniert, deine Eingaben bleiben beim Seitenwechsel erhalten, und beim Scrollen scheint nichts mehr durch die Leisten." },
