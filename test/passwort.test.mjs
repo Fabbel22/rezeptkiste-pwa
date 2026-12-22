@@ -3,7 +3,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { d1, ladeMigration, alteCodes } from "./d1-attrappe.mjs";
+import { d1, ladeMigration, ohnePasswort } from "./d1-attrappe.mjs";
 import {
   bearbeiteKonto, normalisiereBenutzername, DROSSEL_MAX, DROSSEL_MAX_NAME, PASSWORT_LINK_MS,
 } from "../worker/konto.mjs";
@@ -87,15 +87,23 @@ test("Drosselung je Adresse und je Benutzername", async () => {
   assert.equal((await anmelden("Fabian", k("a"), "192.0.2.1")).status, 429);
 });
 
-test("Altes Konto: per Code anmelden, Passwort festlegen, Codes verfallen, Sitzungen bleiben", async () => {
+test("Altes Konto ohne Passwort: selbst festlegen oder per Link vom Admin, alte Codes verschwinden", async () => {
+  const codes = () => sqlite.prepare("SELECT COUNT(*) AS n FROM wiederherstellung").get().n;
   const f = (await registriere("Fabian", "admin")).daten;
-  const codes = await alteCodes(sqlite, f.nutzer.id);
-  const laptop = (await api("POST", "/anmelden/code", { body: { code: codes[0] } })).daten.sitzung;
+  ohnePasswort(sqlite, f.nutzer.id);
   const r = await api("POST", "/passwort", { token: f.sitzung, body: { benutzername: "Fabian", schluessel: k("n") } });
   assert.equal(r.status, 200);
-  assert.equal((await api("POST", "/anmelden/code", { body: { code: codes[1] } })).status, 401);
-  assert.equal((await api("GET", "", { token: laptop })).status, 200);
+  assert.equal(codes(), 0);
   assert.equal((await anmelden("Fabian", k("n"))).status, 200);
+
+  const ben = (await registriere("Ben")).daten;
+  ohnePasswort(sqlite, ben.nutzer.id);
+  const link = await api("POST", `/admin/nutzer/${ben.nutzer.id}/passwortlink`, { token: f.sitzung });
+  assert.equal(link.status, 200);
+  const neu = await api("POST", "/passwort/link", { body: { token: link.daten.link, benutzername: "Ben", schluessel: k("b") } });
+  assert.equal(neu.status, 200);
+  assert.equal(codes(), 0);
+  assert.equal((await anmelden("Ben", k("b"))).status, 200);
 });
 
 test("Passwort ändern: nur mit dem alten, andere Geräte werden abgemeldet", async () => {

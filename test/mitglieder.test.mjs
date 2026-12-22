@@ -3,7 +3,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { d1, ladeMigration, ladeMigrationsDatei, alteCodes, testSchluessel } from "./d1-attrappe.mjs";
+import { d1, ladeMigration, ladeMigrationsDatei, testSchluessel } from "./d1-attrappe.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { bearbeiteKonto, EINLADUNG_MS } from "../worker/konto.mjs";
 
@@ -47,9 +47,9 @@ async function registriere(anzeigename, rolle = "nutzer") {
   const e = await api("POST", "/einladungen", { token: ADMIN_TOKEN, body: { rolle } });
   const r = await api("POST", "/registrieren", { body: { einladung: e.daten.einladung, benutzername: anzeigename, email: "a@example.org", schluessel: testSchluessel(), geraet: "Handy" } });
   assert.equal(r.status, 200, JSON.stringify(r.daten));
-  // Die Code-Tests brauchen ein Konto von früher (ohne Passwort)
-  return { ...r.daten, wiederherstellungscodes: await alteCodes(sqlite, r.daten.nutzer.id) };
+  return r.daten;
 }
+const anmelden = (benutzername) => api("POST", "/anmelden/passwort", { body: { benutzername, schluessel: testSchluessel() } });
 const liste = async (token) => {
   const res = await bearbeiteAnfrage(new Request("https://sync.test/api/listen", {
     method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: '{"artikel":[]}',
@@ -84,9 +84,9 @@ test("Kontenliste: Name, Rolle, Geräte, Passkeys, Codes, zuletzt aktiv, du; gel
   await api("DELETE", "", { token: weg.sitzung });
   const r = await api("GET", "/admin/nutzer", { token: admin.sitzung });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.daten.nutzer.map((n) => [n.anzeigename, n.rolle, n.du, n.geraete, n.codesUebrig, n.gesperrt]), [
-    ["Fabian", "admin", true, 1, 10, false],
-    ["Ben", "nutzer", false, 1, 10, false],
+  assert.deepEqual(r.daten.nutzer.map((n) => [n.anzeigename, n.rolle, n.du, n.geraete, n.gesperrt]), [
+    ["Fabian", "admin", true, 1, false],
+    ["Ben", "nutzer", false, 1, false],
   ]);
   const b = r.daten.nutzer[1];
   assert.equal(b.id, ben.nutzer.id);
@@ -132,7 +132,7 @@ test("letzter aktiver Admin ist geschützt: nicht herabstufen, sperren oder entf
   assert.equal(sqlite.prepare("SELECT rolle FROM nutzer WHERE id = ?").get(id).rolle, "nutzer");
 });
 
-test("Sperren beendet alle Sitzungen und blockiert Anmeldung (Code, Passkey) und Listen", async () => {
+test("Sperren beendet alle Sitzungen und blockiert Anmeldung (Passwort, Passkey) und Listen", async () => {
   const admin = await registriere("Fabian", "admin");
   const ben = await registriere("Ben");
   // Ben hat einen Passkey und noch eine zweite Sitzung
@@ -144,7 +144,7 @@ test("Sperren beendet alle Sitzungen und blockiert Anmeldung (Code, Passkey) und
   };
   const o = await api("POST", "/passkeys/optionen", { token: ben.sitzung });
   await api("POST", "/passkeys/registrieren", { token: ben.sitzung, body: { challengeId: o.daten.challengeId, antwort: { id: "ben-key" } } });
-  const zweite = await api("POST", "/anmelden/code", { body: { code: ben.wiederherstellungscodes[0] } });
+  const zweite = await anmelden("Ben");
   assert.equal(await liste(zweite.daten.sitzung), 200);
 
   const r = await api("PATCH", `/admin/nutzer/${ben.nutzer.id}`, { token: admin.sitzung, body: { gesperrt: true } });
@@ -154,11 +154,10 @@ test("Sperren beendet alle Sitzungen und blockiert Anmeldung (Code, Passkey) und
     assert.equal((await api("GET", "", { token: t })).status, 401);
     assert.equal(await liste(t), 401);
   }
-  // Code: 403 „Konto gesperrt“, der Code wird dabei nicht verbraucht
-  const code = await api("POST", "/anmelden/code", { body: { code: ben.wiederherstellungscodes[1] } });
-  assert.equal(code.status, 403);
-  assert.equal(code.daten.fehler, "Konto gesperrt");
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM wiederherstellung WHERE nutzer_id = ? AND benutzt_am IS NULL").get(ben.nutzer.id).n, 9);
+  // Passwort: 403 „Konto gesperrt“
+  const pw = await anmelden("Ben");
+  assert.equal(pw.status, 403);
+  assert.equal(pw.daten.fehler, "Konto gesperrt");
   // Passkey: 403
   const po = await api("POST", "/anmelden/passkey/optionen");
   const pk = await api("POST", "/anmelden/passkey", { body: { challengeId: po.daten.challengeId, antwort: { id: "ben-key" } } });
@@ -167,9 +166,9 @@ test("Sperren beendet alle Sitzungen und blockiert Anmeldung (Code, Passkey) und
   const l = await api("GET", "/admin/nutzer", { token: admin.sitzung });
   assert.equal(l.daten.nutzer.find((n) => n.id === ben.nutzer.id).gesperrt, true);
 
-  // entsperren: Anmeldung geht wieder, mit demselben Code
+  // entsperren: Anmeldung geht wieder
   await api("PATCH", `/admin/nutzer/${ben.nutzer.id}`, { token: admin.sitzung, body: { gesperrt: false } });
-  const wieder = await api("POST", "/anmelden/code", { body: { code: ben.wiederherstellungscodes[1] } });
+  const wieder = await anmelden("Ben");
   assert.equal(wieder.status, 200);
   assert.equal(await liste(wieder.daten.sitzung), 200);
 });

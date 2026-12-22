@@ -1,12 +1,12 @@
 // Nutzerkonten im Cloudflare Worker (Entwurf): Einladungen, Registrierung, Sitzungen,
-// Wiederherstellungscodes, Passkeys, Drosselung und CORS. D1 wird durch node:sqlite ersetzt.
+// Passkeys, Drosselung und CORS. D1 wird durch node:sqlite ersetzt.
 import { test, describe, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { d1, ladeMigration, alteCodes, testCode, testSchluessel } from "./d1-attrappe.mjs";
+import { d1, ladeMigration, testSchluessel } from "./d1-attrappe.mjs";
 import { bearbeiteAnfrage } from "../worker/app.mjs";
 import {
-  bearbeiteKonto, normalisiereCode, CHALLENGE_MS, EINLADUNG_MS, SITZUNG_MS, DROSSEL_MAX,
+  bearbeiteKonto, CHALLENGE_MS, EINLADUNG_MS, SITZUNG_MS, DROSSEL_MAX,
 } from "../worker/konto.mjs";
 
 const MIGRATION = await ladeMigration();
@@ -49,9 +49,10 @@ async function einladung(rolle = "nutzer", token = ADMIN_TOKEN) {
 async function registriere(anzeigename = "Anna", rolle = "nutzer") {
   const r = await api("POST", "/registrieren", { body: { einladung: await einladung(rolle), benutzername: anzeigename, email: "a@example.org", schluessel: testSchluessel(), geraet: "Handy" } });
   assert.equal(r.status, 200, JSON.stringify(r.daten));
-  // Die Code-Tests brauchen ein Konto von früher (ohne Passwort)
-  return { ...r.daten, wiederherstellungscodes: await alteCodes(sqlite, r.daten.nutzer.id) };
+  return r.daten;
 }
+const anmelden = (benutzername, schluessel = testSchluessel(), mehr = {}) =>
+  api("POST", "/anmelden/passwort", { body: { benutzername, schluessel, geraet: "Laptop" }, ...mehr });
 
 /* ---------- Ohne Datenbank, CORS, Weiterleitung ---------- */
 
@@ -135,7 +136,6 @@ test("Registrieren verbraucht die Einladung und liefert eine Sitzung", async () 
   assert.equal(r.daten.nutzer.anzeigename, "Ben");
   assert.equal(r.daten.nutzer.benutzername, "ben");
   assert.equal(r.daten.nutzer.rolle, "nutzer");
-  assert.equal(r.daten.wiederherstellungscodes, undefined);
   assert.equal(r.daten.laeuftAb, uhr + SITZUNG_MS);
 
   const nochmal = await api("POST", "/registrieren", { body: { ...body, benutzername: "Carla" } });
@@ -175,7 +175,6 @@ test("Sitzung: gültig, rollierend verlängert, abgelaufen", async () => {
   assert.equal(r.daten.sitzungen.length, 1);
   assert.equal(r.daten.sitzungen[0].aktuell, true);
   assert.equal(r.daten.sitzungen[0].geraet, "Handy");
-  assert.equal(r.daten.wiederherstellungscodesUebrig, 10);
   assert.equal(r.headers.get("Cache-Control"), "no-store");
 
   // nach 60 Tagen benutzt → wieder 90 Tage ab dann
@@ -199,7 +198,7 @@ test("Sitzung: Abmelden macht das Token ungültig, falsches Token wird abgelehnt
 test("Sitzung eines anderen Geräts beenden; fremde Sitzung nicht löschbar", async () => {
   const anna = await registriere("Anna");
   const ben = await registriere("Ben");
-  const zweite = await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[0], geraet: "Laptop" } });
+  const zweite = await anmelden("Anna");
   const annaKonto = await api("GET", "", { token: anna.sitzung });
   const laptop = annaKonto.daten.sitzungen.find((s) => s.geraet === "Laptop");
   assert.ok(laptop && !laptop.aktuell);
@@ -213,40 +212,23 @@ test("Sitzung eines anderen Geräts beenden; fremde Sitzung nicht löschbar", as
   assert.equal((await api("GET", "", { token: anna.sitzung })).status, 200);
 });
 
-/* ---------- Wiederherstellungscodes ---------- */
+/* ---------- Drosselung ---------- */
 
-test("Code-Format: 125 Bit, Fünfergruppen, tolerant beim Eintippen", () => {
-  const c = testCode();
-  assert.match(c, /^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){4}$/);
-  assert.equal(normalisiereCode(c.toLowerCase().replace(/-/g, " ")), c.replace(/-/g, ""));
-  assert.equal(normalisiereCode("OIL"), "011");
-});
-
-test("Anmelden per Wiederherstellungscode: findet das Konto, Code nur einmal gültig", async () => {
-  await registriere("Ben");
-  const anna = await registriere("Anna");
-  const code = anna.wiederherstellungscodes[3];
-  const r = await api("POST", "/anmelden/code", { body: { code: code.toLowerCase() } });
-  assert.equal(r.status, 200);
-  assert.equal(r.daten.wiederherstellungscodesUebrig, 9);
-  const konto = await api("GET", "", { token: r.daten.sitzung });
-  assert.equal(konto.daten.nutzer.anzeigename, "Anna");
-
-  assert.equal((await api("POST", "/anmelden/code", { body: { code } })).status, 401);
-  assert.equal((await api("POST", "/anmelden/code", { body: { code: "falsch" } })).status, 401);
+test("Anmelden mit Wiederherstellungscode gibt es nicht mehr", async () => {
+  assert.equal((await api("POST", "/anmelden/code", { body: { code: "x" } })).status, 404);
 });
 
 test("Drosselung: nach zu vielen Fehlversuchen 429, andere IP nicht betroffen, Fenster läuft ab", async () => {
-  const anna = await registriere();
+  await registriere();
   for (let i = 0; i < DROSSEL_MAX; i++) {
-    assert.equal((await api("POST", "/anmelden/code", { body: { code: testCode() } })).status, 401);
+    assert.equal((await anmelden("Anna", testSchluessel("x"))).status, 401);
   }
-  // auch ein richtiger Code wird jetzt abgewiesen
-  assert.equal((await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[0] } })).status, 429);
+  // auch das richtige Passwort wird jetzt abgewiesen
+  assert.equal((await anmelden("Anna")).status, 429);
   assert.equal((await api("POST", "/registrieren", { body: { einladung: "x", benutzername: "Xaver", email: "a@example.org", schluessel: testSchluessel() } })).status, 429);
-  assert.equal((await api("POST", "/anmelden/code", { ip: "198.51.100.7", body: { code: anna.wiederherstellungscodes[0] } })).status, 200);
+  assert.equal((await anmelden("Anna", testSchluessel(), { ip: "198.51.100.7" })).status, 200);
   uhr += 16 * 60 * 1000;
-  assert.equal((await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[1] } })).status, 200);
+  assert.equal((await anmelden("Anna")).status, 200);
 });
 
 test("Drosselung schützt auch das Admin-Token", async () => {
@@ -258,12 +240,13 @@ test("Drosselung schützt auch das Admin-Token", async () => {
 
 /* ---------- Konto löschen ---------- */
 
-test("Konto löschen: Sitzungen, Codes und Passkeys weg, Anmeldung nicht mehr möglich", async () => {
+test("Konto löschen: Sitzungen, alte Codes und Passkeys weg, Anmeldung nicht mehr möglich", async () => {
   const anna = await registriere();
+  sqlite.prepare("INSERT INTO wiederherstellung (nutzer_id, code_hash) VALUES (?, 'alt')").run(anna.nutzer.id);
   sqlite.prepare("INSERT INTO passkeys (credential_id, nutzer_id, public_key, erstellt) VALUES ('cred', ?, 'pk', 1)").run(anna.nutzer.id);
   assert.equal((await api("DELETE", "", { token: anna.sitzung })).status, 200);
   assert.equal((await api("GET", "", { token: anna.sitzung })).status, 401);
-  assert.equal((await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[0] } })).status, 401);
+  assert.equal((await anmelden("Anna")).status, 401);
   const zeile = sqlite.prepare("SELECT * FROM nutzer WHERE id = ?").get(anna.nutzer.id);
   assert.equal(zeile.anzeigename, "");
   assert.equal(zeile.geloescht_am, uhr);

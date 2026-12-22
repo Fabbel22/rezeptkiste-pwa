@@ -1,33 +1,15 @@
-// Konto-Oberfläche der App: Code-Eingabe, Einladungslinks, Fehlertexte und das Verhalten bei 401.
+// Konto-Oberfläche der App: Einladungslinks, Fehlertexte und das Verhalten bei 401.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  STANDARD_KONTO_SERVER, normalisiereCode, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink,
+  STANDARD_KONTO_SERVER, liesEinladung, einladungsLink,
   geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
   base64urlZuBuffer, bufferZuBase64url, erstellOptionenAusJson, anmeldeOptionenAusJson,
   erstellAntwortAlsJson, anmeldeAntwortAlsJson, passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
 } from "../src/konto.mjs";
 import { generateRegistrationOptions, generateAuthenticationOptions } from "@simplewebauthn/server";
-import { normalisiereCode as normalisiereCodeServer } from "../worker/konto.mjs";
-import { testCode } from "./d1-attrappe.mjs";
 
 const TOKEN = "AbC_dEf-0123456789abcdefghijklmnopqrstuvwx"; // 43 Zeichen base64url wie vom Server
-
-test("Code-Eingabe: normalisiert wie das Backend und in Fünfergruppen", () => {
-  for (let i = 0; i < 20; i++) {
-    const c = testCode();
-    assert.equal(formatiereCode(c), c);
-    assert.equal(formatiereCode(c.toLowerCase().replace(/-/g, " ")), c);
-    assert.equal(normalisiereCode(c), normalisiereCodeServer(c));
-  }
-  assert.equal(formatiereCode("abcde fghij"), "ABCDE-FGH1J");
-  assert.equal(formatiereCode("oil"), "011");
-  assert.equal(formatiereCode("a!b?c"), "ABC");
-  assert.equal(formatiereCode("1".repeat(40)).replace(/-/g, "").length, 25);
-  assert.equal(formatiereCode(""), "");
-  assert.equal(istVollstaendigerCode("x".repeat(24)), false);
-  assert.equal(istVollstaendigerCode(testCode()), true);
-});
 
 test("Einladungslink lesen: Token, optional Server, sonst null", () => {
   assert.deepEqual(liesEinladung("#einladung=" + TOKEN), { token: TOKEN, server: "" });
@@ -69,9 +51,9 @@ test("Gerätename-Vorschlag aus dem User-Agent", () => {
   assert.equal(geraetVorschlag(""), "Browser");
 });
 
-test("Fehlertexte: falscher Code, gedrosselt, offline, Einladung, nicht eingerichtet", () => {
-  assert.match(kontoFehlerText({ status: 401 }, "code"), /stimmt nicht oder wurde schon benutzt/);
-  assert.match(kontoFehlerText({ status: 429 }, "code"), /15 Minuten/);
+test("Fehlertexte: falsches Passwort, gedrosselt, offline, Einladung, nicht eingerichtet", () => {
+  assert.match(kontoFehlerText({ status: 401 }, "passwort"), /Benutzername oder Passwort stimmt nicht/);
+  assert.match(kontoFehlerText({ status: 429 }, "passwort"), /15 Minuten/);
   assert.match(kontoFehlerText({ offline: true }), /Keine Verbindung/);
   assert.match(kontoFehlerText({ status: 400 }, "registrieren"), /Einladung ist ungültig/);
   assert.match(kontoFehlerText({ status: 503 }), /nicht eingerichtet/);
@@ -105,11 +87,11 @@ test("kontoAnfrage: Token als Bearer, JSON-Body, Standard-Server", async () => {
   assert.equal(ohne.aufrufe[0].init.body, undefined);
 });
 
-test("kontoAnfrage: 401 mit Token heißt abgemeldet, 401 ohne Token (falscher Code) nicht", async () => {
+test("kontoAnfrage: 401 mit Token heißt abgemeldet, 401 ohne Token (falsches Passwort) nicht", async () => {
   const mit = await kontoAnfrage(attrappe(401, { fehler: "Nicht angemeldet" }).fn, "", "", { token: "alt" });
   assert.equal(mit.abgemeldet, true);
   assert.equal(mit.ok, false);
-  const ohne = await kontoAnfrage(attrappe(401, { fehler: "Code ungültig" }).fn, "", "/anmelden/code", { methode: "POST", body: { code: "x" } });
+  const ohne = await kontoAnfrage(attrappe(401, { fehler: "Falsch" }).fn, "", "/anmelden/passwort", { methode: "POST", body: {} });
   assert.equal(ohne.abgemeldet, false);
   const verboten = await kontoAnfrage(attrappe(403, {}).fn, "", "/einladungen", { methode: "POST", body: {}, token: "t" });
   assert.equal(verboten.abgemeldet, false);
@@ -216,15 +198,15 @@ test("Mitglieder: „zuletzt aktiv“-Text, Aktionen je Konto, Fehlertexte gespe
   const clara = { id: "c", rolle: "admin", gesperrt: true, du: false };
   const alle = [ich, ben, clara];
   // ich bin der einzige aktive Admin: nicht entziehen, nicht sperren, nicht entfernen
-  assert.deepEqual(mitgliedAktionen(ich, alle), { adminMachen: false, adminEntziehen: false, sperren: false, entsperren: false, neueCodes: true, entfernen: false });
-  assert.deepEqual(mitgliedAktionen(ben, alle), { adminMachen: true, adminEntziehen: false, sperren: true, entsperren: false, neueCodes: true, entfernen: true });
-  assert.deepEqual(mitgliedAktionen(clara, alle), { adminMachen: false, adminEntziehen: true, sperren: false, entsperren: true, neueCodes: true, entfernen: true });
+  assert.deepEqual(mitgliedAktionen(ich, alle), { adminMachen: false, adminEntziehen: false, sperren: false, entsperren: false, entfernen: false });
+  assert.deepEqual(mitgliedAktionen(ben, alle), { adminMachen: true, adminEntziehen: false, sperren: true, entsperren: false, entfernen: true });
+  assert.deepEqual(mitgliedAktionen(clara, alle), { adminMachen: false, adminEntziehen: true, sperren: false, entsperren: true, entfernen: true });
   // mit einem zweiten aktiven Admin darf ich mir den Admin entziehen (aber mich nie selbst sperren)
   const zwei = [ich, { ...ben, rolle: "admin" }];
   assert.equal(mitgliedAktionen(ich, zwei).adminEntziehen, true);
   assert.equal(mitgliedAktionen(ich, zwei).sperren, false);
 
-  assert.match(kontoFehlerText({ status: 403, daten: { fehler: "Konto gesperrt" } }, "code"), /gesperrt.*Admin/);
+  assert.match(kontoFehlerText({ status: 403, daten: { fehler: "Konto gesperrt" } }, "passwort"), /gesperrt.*Admin/);
   assert.match(kontoFehlerText({ status: 403, daten: { fehler: "Nur für Admins" } }), /Rechte/);
   assert.match(kontoFehlerText({ status: 409, daten: { fehler: "Das ist der letzte Admin – ernenne zuerst jemand anderen zum Admin" } }), /letzte Admin/);
 });
