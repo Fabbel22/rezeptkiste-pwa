@@ -234,6 +234,8 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .portion span{min-width:74px;text-align:center;font-size:14px;font-weight:600;}
 .shopitem{display:flex;align-items:center;gap:12px;padding:8px 4px;min-height:56px;border-bottom:1px solid var(--linie);}
 .shopitem:last-child{border-bottom:none;}
+.sheetfuss{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));background:var(--karte);
+  margin:0 -18px;padding:12px 18px;}
 .haken{appearance:none;-webkit-appearance:none;width:28px;height:28px;min-height:0;padding:0;margin:0;flex:none;cursor:pointer;
   border:2px solid var(--haken-rand);border-radius:8px;background:var(--feld) center/18px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
 .haken:checked{background-color:var(--gruen);border-color:var(--gruen);
@@ -2249,12 +2251,6 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     }
   };
 
-  const toggle = (r) => setAuswahl(a => {
-    const n = { ...a };
-    if (n[r.id]) delete n[r.id]; else n[r.id] = r.portionen || 1;
-    return n;
-  });
-  const portionen = (r, delta) => setAuswahl(a => ({ ...a, [r.id]: Math.max(1, (a[r.id] || 1) + delta) }));
   const anzahlRezepte = Object.keys(auswahl).length;
   // Zutaten aus Rezepten gehen nur in aktive Listen
   const zielListe = aktiv.find(l => l.id === ziel);
@@ -2264,13 +2260,11 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
   };
 
   const ausRezepten = () => {
-    const gewaehlt = Object.entries(auswahl)
-      .map(([id, port]) => ({ rezept: rezepte.find(r => r.id === id), portionen: port }))
-      .filter(x => x.rezept);
+    const gewaehlt = gewaehlteRezepte(rezepte, auswahl);
     const zutaten = fasseZusammen(gewaehlt);
     if (zielListe) {
       sync.mutiere(zielListe.id, zutatenHinzufuegenOps(zielListe.artikel, zutaten));
-      melde(zutaten.length + " Zutaten zu „" + zielListe.name + "“ hinzugefügt.");
+      melde(hinzugefuegtText(zutaten.length, zielListe.name));
       oeffnen(zielListe.id);
     } else {
       const titel = gewaehlt.map(x => x.rezept.titel).filter(Boolean);
@@ -2341,19 +2335,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     <div className="panel">
       <h3>Zutaten aus Rezepten</h3>
       {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an – dann kannst du hier auswählen.</p>}
-      {rezepte.map(r => (
-        <div key={r.id} className="shopitem">
-          <input type="checkbox" className="haken" checked={!!auswahl[r.id]} onChange={() => toggle(r)} id={"ek-" + r.id} />
-          <label htmlFor={"ek-" + r.id} style={{ flex: 1, cursor: "pointer" }}>{r.titel}</label>
-          {!!auswahl[r.id] && (
-            <span className="portion" style={{ background: "var(--tag-bg)" }}>
-              <button style={hellerKnopf} onClick={() => portionen(r, -1)} aria-label="Weniger Portionen">−</button>
-              <span style={{ color: "var(--tinte)" }}>{auswahl[r.id]} Port.</span>
-              <button style={hellerKnopf} onClick={() => portionen(r, 1)} aria-label="Mehr Portionen">+</button>
-            </span>
-          )}
-        </div>
-      ))}
+      <RezeptAuswahl rezepte={rezepte} auswahl={auswahl} setAuswahl={setAuswahl} />
       {rezepte.length > 0 && <>
         <label className="feld" htmlFor="ek-ziel">Wohin?</label>
         <select id="ek-ziel" value={zielListe ? ziel : "neu"} onChange={e => setZiel(e.target.value)}>
@@ -2633,14 +2615,84 @@ function EinladenSheet({ liste, syncUrl, angemeldet, starten, senden, melde, zum
   );
 }
 
+const gewaehlteRezepte = (rezepte, auswahl) => Object.entries(auswahl)
+  .map(([id, portionen]) => ({ rezept: rezepte.find(r => r.id === id), portionen }))
+  .filter(x => x.rezept);
+const hinzugefuegtText = (n, liste) => n + (n === 1 ? " Zutat" : " Zutaten") + " zu „" + liste + "“ hinzugefügt.";
+
+/* Rezepte ankreuzen und die Portionen wählen. `auswahl` ist { rezeptId: Portionen }. */
+function RezeptAuswahl({ rezepte, auswahl, setAuswahl }) {
+  const toggle = (r) => setAuswahl(a => {
+    const n = { ...a };
+    if (n[r.id]) delete n[r.id]; else n[r.id] = r.portionen || 1;
+    return n;
+  });
+  const portionen = (r, delta) => setAuswahl(a => ({ ...a, [r.id]: Math.max(1, (a[r.id] || 1) + delta) }));
+  return rezepte.map(r => (
+    <div key={r.id} className="shopitem">
+      <input type="checkbox" className="haken" checked={!!auswahl[r.id]} onChange={() => toggle(r)} id={"ek-" + r.id} />
+      <label htmlFor={"ek-" + r.id} style={{ flex: 1, cursor: "pointer" }}>{r.titel}</label>
+      {!!auswahl[r.id] && (
+        <span className="portion" style={{ background: "var(--tag-bg)" }}>
+          <button style={hellerKnopf} onClick={() => portionen(r, -1)} aria-label="Weniger Portionen">−</button>
+          <span style={{ color: "var(--tinte)" }}>{auswahl[r.id]} Port.</span>
+          <button style={hellerKnopf} onClick={() => portionen(r, 1)} aria-label="Mehr Portionen">+</button>
+        </span>
+      )}
+    </div>
+  ));
+}
+
+/* Aus einer geöffneten Liste heraus: Zutaten von Rezepten auf genau diese Liste setzen */
+function RezeptSheet({ rezepte, hinzufuegen, schliessen }) {
+  const [auswahl, setAuswahl] = useState({});
+  const [suche, setSuche] = useState("");
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") schliessen(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  const q = suche.trim().toLowerCase();
+  const treffer = rezepte.filter(r => String(r.titel || "").toLowerCase().includes(q));
+  const anzahl = Object.keys(auswahl).length;
+  return (
+    <div className="sheet-hg" onClick={schliessen}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Rezepte hinzufügen" onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2>Rezepte hinzufügen</h2>
+          <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
+        {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an, dann kannst du hier auswählen.</p>}
+        {rezepte.length > 6 && (
+          <input type="search" value={suche} placeholder="Rezept suchen" aria-label="Rezept suchen"
+            style={{ marginTop: 12 }} onChange={e => setSuche(e.target.value)} />
+        )}
+        <div style={{ marginTop: 8 }}>
+          <RezeptAuswahl rezepte={treffer} auswahl={auswahl} setAuswahl={setAuswahl} />
+        </div>
+        {rezepte.length > 0 && !treffer.length && <p className="klein ton">Kein Rezept gefunden.</p>}
+        {rezepte.length > 0 && (
+          <div className="sheetfuss">
+            <button className="btn primaer" style={{ width: "100%" }} disabled={!anzahl}
+              onClick={() => hinzufuegen(gewaehlteRezepte(rezepte, auswahl))}>
+              Hinzufügen ({anzahl} {anzahl === 1 ? "Rezept" : "Rezepte"})
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im Zahnrad-Menü der Liste */
-function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
+function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
   const [bearbeite, setBearbeite] = useState(null);
   const [name, setName] = useState(null);
   const [sicher, setSicher] = useState(null);
   const [menue, setMenue] = useState(false);
   const [verlauf, setVerlauf] = useState(false);
   const [einladen, setEinladen] = useState(false);
+  const [ausRezept, setAusRezept] = useState(false);
   useEffect(() => {
     if (!menue) return;
     const esc = (e) => { if (e.key === "Escape") setMenue(false); };
@@ -2662,6 +2714,12 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
     const notiz = [fmtMenge(p.menge), p.einheit].filter(Boolean).join(" ");
     mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: "", menge: null, notiz, checked: false, quellen: [] } }]);
     return true;
+  };
+  const rezepteHinzufuegen = (gewaehlt) => {
+    const zutaten = fasseZusammen(gewaehlt);
+    mutiere(zutatenHinzufuegenOps(artikel, zutaten));
+    melde(hinzugefuegtText(zutaten.length, liste.name));
+    setAusRezept(false);
   };
   const namenSpeichern = () => {
     if (name !== null && name.trim()) umbenennen(name.trim());
@@ -2748,6 +2806,10 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
         </div>
       )}
       <ArtikelEingabe hinzufuegen={hinzufuegen} />
+      {istAktiv && (
+        <button className="btn leise" style={{ marginTop: 8 }} onClick={() => setAusRezept(true)}>Aus Rezepten hinzufügen</button>
+      )}
+      {ausRezept && <RezeptSheet rezepte={rezepte} hinzufuegen={rezepteHinzufuegen} schliessen={() => setAusRezept(false)} />}
 
       {!artikel.length && (
         <div className="leer" style={{ padding: "36px 16px" }}>
@@ -4531,7 +4593,7 @@ export default function App() {
             oeffnen={(listeId) => { setView({ name: "einkaufListe", listeId }); window.scrollTo(0, 0); }}
             melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} zumAnmelden={zumAnmelden} />
         ) : view.name === "einkaufListe" && offeneListe ? (
-          <EinkaufListeView key={offeneListe.id} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
+          <EinkaufListeView key={offeneListe.id} rezepte={rezepte} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
             zurueck={() => setView({ name: "einkauf" })}
             umbenennen={(name) => setEinkauf(prev => listeAktualisieren(prev, offeneListe.id, l => ({ ...l, name })))}
             loeschen={() => {

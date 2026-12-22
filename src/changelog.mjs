@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "In einer geöffneten Einkaufsliste kannst du jetzt direkt Zutaten aus deinen Rezepten hinzufügen." },
   { datum: "2026-12-22", text: "Beim Anlegen eines Kontos gibst du jetzt deine E-Mail-Adresse an; ändern kannst du sie auf der Kontoseite." },
   { datum: "2026-12-22", text: "Neu: Dieser Changelog zeigt dir, was sich in der App geändert hat." },
   { datum: "2026-12-22", text: "Anmeldung mit Benutzername und Passwort statt Wiederherstellungscodes." },
