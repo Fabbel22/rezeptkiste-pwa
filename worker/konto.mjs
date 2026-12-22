@@ -229,6 +229,13 @@ function mussBenutzername(wert) {
   return name;
 }
 
+/** Nur das Format – bestätigt wird die Adresse nicht, es gibt keinen Mailversand. */
+function mussEmail(wert) {
+  const email = String(wert ?? "").trim();
+  if (email.length > 254 || !/^[^\s@<>]+@[^\s@<>.]+(\.[^\s@<>.]+)+$/.test(email)) throw new Fehler(400, "Bitte eine gültige E-Mail-Adresse angeben");
+  return email;
+}
+
 const passwortHash = (salz, schluessel) => sha256("pw:" + salz + ":" + schluessel);
 
 async function passwortStmt(db, nutzerId, benutzername, schluessel) {
@@ -271,6 +278,7 @@ async function registrieren({ db, request, jetzt }) {
   const daten = await leseBody(request);
   const benutzername = mussBenutzername(daten.benutzername);
   const pw = mussSchluessel(daten.schluessel);
+  const email = mussEmail(daten.email);
   const anzeigename = String(daten.benutzername).normalize("NFKC").trim().replace(/\s+/g, " ");
   if (typeof daten.einladung !== "string" || !daten.einladung) throw new Fehler(400, "Einladung fehlt");
 
@@ -288,8 +296,8 @@ async function registrieren({ db, request, jetzt }) {
   const sitzung = await sitzungAnlegen(db, nutzerId, daten.geraet, jetzt);
   try {
     await db.batch([
-      db.prepare("INSERT INTO nutzer (id, anzeigename, rolle, erstellt) VALUES (?, ?, ?, ?)")
-        .bind(nutzerId, anzeigename, einladung.rolle, jetzt),
+      db.prepare("INSERT INTO nutzer (id, anzeigename, email, rolle, erstellt) VALUES (?, ?, ?, ?, ?)")
+        .bind(nutzerId, anzeigename, email, einladung.rolle, jetzt),
       await passwortStmt(db, nutzerId, benutzername, pw),
       sitzung.stmt,
     ]);
@@ -358,6 +366,14 @@ async function passwortSetzen({ db, request, jetzt }) {
     throw e;
   }
   return [200, { benutzername }];
+}
+
+/** Angemeldet: E-Mail-Adresse nachtragen oder ändern. */
+async function emailSetzen({ db, request, jetzt }) {
+  const { nutzer } = await mussAngemeldetSein(db, request, jetzt);
+  const email = mussEmail((await leseBody(request)).email);
+  await db.prepare("UPDATE nutzer SET email = ? WHERE id = ?").bind(email, nutzer.id).run();
+  return [200, { email }];
 }
 
 /** Prüft den Link eines Admins, ohne ihn zu verbrauchen. */
@@ -520,7 +536,7 @@ async function zielKonto(db, id) {
 async function adminNutzerListe({ db, request, jetzt }) {
   const { nutzer: ich } = await mussAdminSein(db, request, jetzt);
   const r = await db.prepare(
-    `SELECT n.id, n.anzeigename, n.benutzername, n.rolle, n.erstellt, n.gesperrt_am,
+    `SELECT n.id, n.anzeigename, n.benutzername, n.email, n.rolle, n.erstellt, n.gesperrt_am,
             (SELECT MAX(MAX(s.erstellt), MAX(s.laeuft_ab) - ?) FROM sitzungen s WHERE s.nutzer_id = n.id) AS sitzung_aktiv,
             (SELECT MAX(p.zuletzt_genutzt) FROM passkeys p WHERE p.nutzer_id = n.id) AS passkey_aktiv,
             (SELECT COUNT(*) FROM sitzungen s WHERE s.nutzer_id = n.id AND s.laeuft_ab > ?) AS geraete,
@@ -530,7 +546,7 @@ async function adminNutzerListe({ db, request, jetzt }) {
   ).bind(SITZUNG_MS, jetzt).all();
   return [200, {
     nutzer: r.results.map((n) => ({
-      id: n.id, anzeigename: n.anzeigename, benutzername: n.benutzername, rolle: n.rolle, erstellt: n.erstellt,
+      id: n.id, anzeigename: n.anzeigename, benutzername: n.benutzername, email: n.email, rolle: n.rolle, erstellt: n.erstellt,
       gesperrt: !!n.gesperrt_am, gesperrtAm: n.gesperrt_am || null,
       // Sitzungen verlängern sich höchstens einmal am Tag – „zuletzt aktiv“ ist also tagesgenau
       zuletztAktiv: Math.max(n.sitzung_aktiv || 0, n.passkey_aktiv || 0) || null,
@@ -783,6 +799,7 @@ export async function bearbeiteKonto(request, env = {}, optionen = {}) {
     else if (m === "POST" && pfad === "einladungen") ergebnis = await einladungErstellen(ctx);
     else if (m === "POST" && pfad === "registrieren") ergebnis = await registrieren(ctx);
     else if (m === "POST" && pfad === "anmelden/passwort") ergebnis = await anmeldenMitPasswort(ctx);
+    else if (m === "POST" && pfad === "email") ergebnis = await emailSetzen(ctx);
     else if (m === "POST" && pfad === "passwort") ergebnis = await passwortSetzen(ctx);
     else if (m === "POST" && pfad === "passwort/link/pruefen") ergebnis = await passwortLinkPruefen(ctx);
     else if (m === "POST" && pfad === "passwort/link") ergebnis = await passwortLinkEinloesen(ctx);

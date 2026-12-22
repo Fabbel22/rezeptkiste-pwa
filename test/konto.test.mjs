@@ -47,7 +47,7 @@ async function einladung(rolle = "nutzer", token = ADMIN_TOKEN) {
 }
 
 async function registriere(anzeigename = "Anna", rolle = "nutzer") {
-  const r = await api("POST", "/registrieren", { body: { einladung: await einladung(rolle), benutzername: anzeigename, schluessel: testSchluessel(), geraet: "Handy" } });
+  const r = await api("POST", "/registrieren", { body: { einladung: await einladung(rolle), benutzername: anzeigename, email: "a@example.org", schluessel: testSchluessel(), geraet: "Handy" } });
   assert.equal(r.status, 200, JSON.stringify(r.daten));
   // Die Code-Tests brauchen ein Konto von früher (ohne Passwort)
   return { ...r.daten, wiederherstellungscodes: await alteCodes(sqlite, r.daten.nutzer.id) };
@@ -129,7 +129,7 @@ test("Einladung: normale Nutzer dürfen nicht einladen", async () => {
 
 test("Registrieren verbraucht die Einladung und liefert eine Sitzung", async () => {
   const e = await einladung();
-  const body = { einladung: e, benutzername: "  Ben  ", schluessel: testSchluessel() };
+  const body = { einladung: e, benutzername: "  Ben  ", email: "a@example.org", schluessel: testSchluessel() };
   const r = await api("POST", "/registrieren", { body });
   assert.equal(r.status, 200);
   assert.equal(r.daten.nutzer.anzeigename, "Ben");
@@ -149,7 +149,7 @@ test("Registrieren verbraucht die Einladung und liefert eine Sitzung", async () 
 test("Registrieren: abgelaufene, unbekannte Einladung oder fehlende Angaben abgelehnt", async () => {
   const e = await einladung();
   const reg = async (felder) => (await api("POST", "/registrieren",
-    { body: { einladung: e, benutzername: "Xaver", schluessel: testSchluessel(), ...felder } })).status;
+    { body: { einladung: e, benutzername: "Xaver", email: "a@example.org", schluessel: testSchluessel(), ...felder } })).status;
   assert.equal(await reg({ benutzername: " " }), 400);
   assert.equal(await reg({ benutzername: "<b>" }), 400);
   assert.equal(await reg({ schluessel: "kurz" }), 400);
@@ -243,7 +243,7 @@ test("Drosselung: nach zu vielen Fehlversuchen 429, andere IP nicht betroffen, F
   }
   // auch ein richtiger Code wird jetzt abgewiesen
   assert.equal((await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[0] } })).status, 429);
-  assert.equal((await api("POST", "/registrieren", { body: { einladung: "x", benutzername: "Xaver", schluessel: testSchluessel() } })).status, 429);
+  assert.equal((await api("POST", "/registrieren", { body: { einladung: "x", benutzername: "Xaver", email: "a@example.org", schluessel: testSchluessel() } })).status, 429);
   assert.equal((await api("POST", "/anmelden/code", { ip: "198.51.100.7", body: { code: anna.wiederherstellungscodes[0] } })).status, 200);
   uhr += 16 * 60 * 1000;
   assert.equal((await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[1] } })).status, 200);

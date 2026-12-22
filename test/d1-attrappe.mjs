@@ -63,7 +63,7 @@ export async function kontoUmgebung(anzeigename = "Anna") {
   };
   const neuesKonto = async (name) => {
     const { einladung } = await konto("POST", "/einladungen", { token: env.ADMIN_TOKEN, body: {} });
-    return konto("POST", "/registrieren", { body: { einladung, benutzername: name, schluessel: "k".repeat(43) } });
+    return konto("POST", "/registrieren", { body: { einladung, benutzername: name, email: "a@example.org", schluessel: "k".repeat(43) } });
   };
   const erstes = await neuesKonto(anzeigename);
   return { DB: env.DB, ADMIN_TOKEN: env.ADMIN_TOKEN, sqlite, sitzung: erstes.sitzung, nutzer: erstes.nutzer, konto, neuesKonto };

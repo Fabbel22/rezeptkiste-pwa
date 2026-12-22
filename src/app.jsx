@@ -14,7 +14,7 @@ import {
 } from "./logik.mjs";
 import {
   STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink,
-  PASSWORT_MIN, benutzernameFehler, passwortFehler, passwortSchluessel, liesPasswortLink, passwortLink,
+  PASSWORT_MIN, benutzernameFehler, emailFehler, passwortFehler, passwortSchluessel, liesPasswortLink, passwortLink,
   geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
   erstellOptionenAusJson, anmeldeOptionenAusJson, erstellAntwortAlsJson, anmeldeAntwortAlsJson,
   passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
@@ -3082,6 +3082,7 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
                     {zuletztAktivText(n.zuletztAktiv)} · {n.geraete} Gerät{n.geraete === 1 ? "" : "e"}
                     {n.passkeys > 0 && <> · {n.passkeys} Passkey{n.passkeys === 1 ? "" : "s"}</>}
                     {!n.benutzername && " · noch ohne Passwort"}
+                    {n.email && <span style={{ display: "block", overflowWrap: "anywhere" }}>{n.email}</span>}
                   </span>
                 </span>
                 <button className="btn leise klein" aria-expanded={auf} disabled={!online}
@@ -3167,6 +3168,12 @@ function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
   );
 }
 
+const EmailFeld = ({ email, setEmail }) => <>
+  <label className="feldlabel" htmlFor="konto-email"><b>E-Mail-Adresse</b></label>
+  <input id="konto-email" name="email" type="email" value={email} maxLength={254} autoComplete="email" autoCapitalize="none"
+    autoCorrect="off" spellCheck={false} style={{ marginTop: 8, marginBottom: 12 }} onChange={e => setEmail(e.target.value)} />
+</>;
+
 /* Benutzername + Passwort als echtes Formular, damit iPhone, Android und Passwortmanager
    das Passwort speichern und wieder ausfüllen können. */
 function PasswortFelder({ name, setName, nameFest, passwort, setPasswort, neu }) {
@@ -3194,18 +3201,19 @@ const Fehlerzeile = ({ text }) => text
 function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck }) {
   const [name, setName] = useState("");
   const [passwort, setPasswort] = useState("");
+  const [email, setEmail] = useState("");
   const [status, setStatus] = useState(null);
   const [fehler, setFehler] = useState("");
 
   const anlegen = async (ev) => {
     ev.preventDefault();
     if (status) return;
-    const mangel = benutzernameFehler(name) || passwortFehler(passwort);
+    const mangel = benutzernameFehler(name) || emailFehler(email) || passwortFehler(passwort);
     if (mangel) { setFehler(mangel); return; }
     setStatus("laedt"); setFehler("");
     const schluessel = await passwortSchluessel(name, passwort);
     const r = await anfrage("/registrieren", { methode: "POST", ohneToken: true,
-      body: { einladung: einladung.token, benutzername: name, schluessel, geraet: sitzungsGeraet() } });
+      body: { einladung: einladung.token, benutzername: name, email: email.trim(), schluessel, geraet: sitzungsGeraet() } });
     setStatus(null);
     if (!r.ok) { setFehler(kontoFehlerText(r, "registrieren")); return; }
     if (einladung.server) sichereKontoServer(einladung.server);
@@ -3230,11 +3238,12 @@ function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck 
         Du wurdest zur Rezeptkiste eingeladen. Mit Benutzername und Passwort meldest du dich auf jedem Gerät an;
         der Name steht auch im Verlauf geteilter Einkaufslisten.
       </p>
-      <form className="panel" onSubmit={anlegen}>
+      <form className="panel" onSubmit={anlegen} noValidate>
+        <EmailFeld email={email} setEmail={setEmail} />
         <PasswortFelder name={name} setName={setName} passwort={passwort} setPasswort={setPasswort} neu />
         <Fehlerzeile text={fehler} />
         <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
-          <button type="submit" className="btn primaer" disabled={!name.trim() || !passwort || !!status}>
+          <button type="submit" className="btn primaer" disabled={!name.trim() || !email.trim() || !passwort || !!status}>
             {status ? "Wird angelegt …" : "Konto anlegen"}</button>
           <button type="button" className="btn leise" onClick={zurueck}>Abbrechen</button>
         </div>
@@ -3376,6 +3385,33 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
         </p>
       </div>
     </div>
+  );
+}
+
+/* E-Mail-Adresse nachtragen oder ändern */
+function EmailPanel({ nutzer, anfrage, online, melde, geaendert }) {
+  const [email, setEmail] = useState(nutzer.email || "");
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState("");
+  const speichern = async (ev) => {
+    ev.preventDefault();
+    if (laeuft) return;
+    const mangel = emailFehler(email);
+    if (mangel) { setFehler(mangel); return; }
+    setLaeuft(true); setFehler("");
+    const r = await anfrage("/email", { methode: "POST", body: { email: email.trim() } });
+    setLaeuft(false);
+    if (!r.ok) { if (!r.abgemeldet) setFehler(kontoFehlerText(r)); return; }
+    melde("E-Mail-Adresse gespeichert.");
+    geaendert();
+  };
+  return (
+    <form className="panel" onSubmit={speichern} noValidate>
+      <EmailFeld email={email} setEmail={setEmail} />
+      <Fehlerzeile text={fehler} />
+      <button type="submit" className="btn leise" disabled={!email.trim() || email.trim() === nutzer.email || laeuft || !online}>
+        {laeuft ? "Wird gespeichert …" : "E-Mail speichern"}</button>
+    </form>
   );
 }
 
@@ -3547,6 +3583,8 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
         </p>
         {nutzer.benutzername && <p className="klein" style={{ margin: "12px 0 0" }}>Benutzername: <b>{nutzer.benutzername}</b></p>}
       </div>
+
+      <EmailPanel key={"mail:" + (nutzer.email || "")} nutzer={nutzer} anfrage={anfrage} online={online} melde={melde} geaendert={laden} />
 
       <PasswortPanel key={nutzer.benutzername || "neu"} nutzer={nutzer} anfrage={anfrage} online={online} melde={melde} geaendert={laden} />
 

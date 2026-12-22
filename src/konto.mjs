@@ -65,6 +65,10 @@ export function benutzernameFehler(name) {
   return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{1,39}$/u.test(normalisiereBenutzername(name))
     ? "" : "Der Benutzername braucht 2–40 Zeichen: Buchstaben, Ziffern, Leerzeichen, Punkt, _ oder -.";
 }
+export function emailFehler(email) {
+  const e = String(email || "").trim();
+  return e.length <= 254 && /^[^\s@<>]+@[^\s@<>.]+(\.[^\s@<>.]+)+$/.test(e) ? "" : "Bitte gib eine gültige E-Mail-Adresse an.";
+}
 export function passwortFehler(passwort) {
   return String(passwort || "").length >= PASSWORT_MIN ? "" : "Das Passwort braucht mindestens " + PASSWORT_MIN + " Zeichen.";
 }
@@ -128,6 +132,7 @@ export function kontoFehlerText(fehler, wofuer = "") {
     case 429: return "Zu viele Versuche. Bitte warte etwa 15 Minuten und versuch es dann erneut.";
     case 503: return "Konten sind auf diesem Server noch nicht eingerichtet.";
     case 400:
+      if (wofuer === "registrieren" && !/Einladung/.test((f.daten && f.daten.fehler) || "Einladung")) return f.daten.fehler;
       if (wofuer === "registrieren") return "Diese Einladung ist ungültig, abgelaufen oder wurde schon benutzt. Bitte um eine neue.";
       return (f.daten && f.daten.fehler) || "Die Anfrage war ungültig.";
     default: return "Der Server antwortet gerade nicht richtig (" + (f.status || "?") + "). Bitte später erneut versuchen.";

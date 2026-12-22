@@ -238,7 +238,7 @@ Einrichten (einmalig, im Ordner `worker/`):
    Die Antwort enthält `einladung` (einmalig, 7 Tage gültig). Damit registrieren:
    ```bash
    curl -X POST https://rezeptkiste-pwa.<name>.workers.dev/api/konto/registrieren \
-     -H "Content-Type: application/json" -d '{"einladung":"…","benutzername":"Fabian","schluessel":"…"}'
+     -H "Content-Type: application/json" -d '{"einladung":"…","benutzername":"Fabian","email":"…","schluessel":"…"}'
    ```
    Einfacher: in der App den Link `…/#einladung=<einladung>` öffnen, sie berechnet den `schluessel`.
 
@@ -249,8 +249,9 @@ Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (S
 | Endpunkt | Zweck |
 |---|---|
 | `POST /api/konto/einladungen` `{rolle?}` | Einladung erzeugen (angemeldeter Admin oder `ADMIN_TOKEN`) |
-| `POST /api/konto/registrieren` `{einladung, benutzername, schluessel, geraet?}` | Konto anlegen → Sitzung |
+| `POST /api/konto/registrieren` `{einladung, benutzername, email, schluessel, geraet?}` | Konto anlegen → Sitzung |
 | `POST /api/konto/anmelden/passwort` `{benutzername, schluessel, geraet?}` | Anmelden mit Benutzername und Passwort |
+| `POST /api/konto/email` `{email}` | E-Mail-Adresse ändern (angemeldet) |
 | `POST /api/konto/passwort` `{benutzername?, schluessel, alterSchluessel?}` | Passwort festlegen oder ändern (angemeldet) |
 | `POST /api/konto/passwort/link/pruefen` `{token}` | Für wen ist der Passwort-Link? |
 | `POST /api/konto/passwort/link` `{token, benutzername?, schluessel, geraet?}` | Neues Passwort per Link → Sitzung |
@@ -271,7 +272,8 @@ falschen Passwörtern auch für den Benutzernamen.
 
 **In der App:** Mehr → Einstellungen → Konto. Admins erzeugen dort unter „Person einladen“ einen
 Einladungslink (`…/#einladung=<token>`, bei eigenem Server mit `&server=<url>`). Wer ihn öffnet,
-legt mit Benutzername und Passwort (mindestens 10 Zeichen) ein Konto an und meldet sich damit auf jedem
+legt mit E-Mail-Adresse (Pflicht, nur das Format wird geprüft – es gibt keinen Mailversand),
+Benutzername und Passwort (mindestens 10 Zeichen) ein Konto an und meldet sich damit auf jedem
 Gerät an. Konten aus der Zeit der Wiederherstellungscodes legen auf der Kontoseite unter „Passwort“
 eines fest; bis dahin gilt „Noch ohne Passwort? Mit Code anmelden“, danach verfallen die Codes. Die
 Kontoseite zeigt außerdem die angemeldeten Geräte (einzeln abmeldbar), Abmelden (lokale Daten bleiben,
