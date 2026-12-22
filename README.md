@@ -262,6 +262,22 @@ Das Sitzungs-Token liegt in `localStorage` unter `rezeptkiste-sitzung`; antworte
 verwirft die App es und zeigt die Anmeldung. Server der Konten: aus der Einladung, sonst die
 Sync-Server-URL, sonst `https://rezeptkiste-pwa.rezeptkiste.workers.dev`.
 
+**Mitglieder verwalten (Admins):** Kontoseite → „Mitglieder verwalten“. Dort stehen alle Konten mit
+Rolle, „zuletzt aktiv“ (tagesgenau), Geräten und übrigen Codes. Pro Konto: zum Admin machen bzw. Admin
+entziehen, sperren/entsperren (Sperren meldet sofort alle Geräte ab; gesperrte Konten können sich weder
+per Code noch per Passkey anmelden – 403 „Konto gesperrt“ – und nicht synchronisieren), neue
+Wiederherstellungscodes erzeugen (die alten werden ungültig, die neuen sieht der Admin nur einmal) und
+entfernen (wie die Selbstlöschung: anonymisiert, alles abgemeldet). Darunter die offenen Einladungen
+(widerrufbar), die zuletzt angenommenen und „Person einladen“. Der letzte aktive Admin kann nicht
+herabgestuft, gesperrt oder entfernt werden (409); sich selbst sperren geht nie. Endpunkte (nur mit
+Admin-Sitzung, sonst 403): `GET /api/konto/admin/nutzer`, `PATCH /api/konto/admin/nutzer/<id>`
+(`{ rolle?, gesperrt? }`), `DELETE /api/konto/admin/nutzer/<id>`, `POST /api/konto/admin/nutzer/<id>/codes`,
+`GET /api/konto/admin/einladungen`, `DELETE /api/konto/admin/einladungen/<id>`.
+
+Dafür braucht die Datenbank die Migration `0002_mitglieder.sql` (Spalte `gesperrt_am`, öffentliche
+Einladungs-ID). **Reihenfolge beim Ausrollen:** erst
+`npx wrangler d1 migrations apply rezeptkiste-konten --remote`, dann den Worker deployen, dann die App.
+
 ## Daten, Updates & Gerätewechsel
 
 - Alle Daten liegen lokal im Gerätespeicher (localStorage) und **überleben App-Updates** –

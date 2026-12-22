@@ -16,6 +16,7 @@ import {
   geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
   erstellOptionenAusJson, anmeldeOptionenAusJson, erstellAntwortAlsJson, anmeldeAntwortAlsJson,
   passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
+  zuletztAktivText, mitgliedAktionen,
 } from "./konto.mjs";
 
 /* ============================================================
@@ -2643,7 +2644,198 @@ function KontoView({ modus, einladung, sitzung, setSitzung, abgemeldet, syncUrl,
   };
   if (modus === "anlegen") return <KontoAnlegen einladung={einladung} server={server} anfrage={anfrage} setSitzung={setSitzung} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
   if (!sitzung || modus === "anmelden") return <KontoAnmelden anfrage={anfrage} server={server} setSitzung={setSitzung} online={online} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
-  return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck} />;
+  if (modus === "mitglieder") return <MitgliederVerwalten anfrage={anfrage} server={server} online={online} melde={melde} zurueck={() => setModus("uebersicht")} />;
+  return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck}
+    mitglieder={() => { setModus("mitglieder"); window.scrollTo(0, 0); }} />;
+}
+
+/* Mitglieder verwalten (nur Admins): Konten, Rollen, Sperren, neue Codes, Einladungen */
+function MitgliederVerwalten({ anfrage, server, online, melde, zurueck }) {
+  const [nutzer, setNutzer] = useState(null);
+  const [einladungen, setEinladungen] = useState({ offen: [], benutzt: [] });
+  const [fehler, setFehler] = useState("");
+  const [offen, setOffen] = useState(null);     // Konto, dessen Aktionen gerade sichtbar sind
+  const [sicher, setSicher] = useState(null);   // zweistufige Bestätigung
+  const [codes, setCodes] = useState(null);     // frisch erzeugte Codes { anzeigename, liste }
+  const [beschaeftigt, setBeschaeftigt] = useState(false);
+  const [neueEinladung, setNeueEinladung] = useState(null);
+  const [rolle, setRolle] = useState("nutzer");
+
+  const laden = async () => {
+    const [n, e] = await Promise.all([anfrage("/admin/nutzer"), anfrage("/admin/einladungen")]);
+    if (n.ok) { setNutzer(n.daten.nutzer); setFehler(""); } else if (!n.abgemeldet) setFehler(kontoFehlerText(n));
+    if (e.ok) setEinladungen(e.daten);
+  };
+  useEffect(() => { laden(); }, []);
+
+  const aktion = async (pfad, opts, erfolg) => {
+    setBeschaeftigt(true); setSicher(null);
+    const r = await anfrage(pfad, opts);
+    setBeschaeftigt(false);
+    if (!r.ok) { if (!r.abgemeldet) melde(kontoFehlerText(r)); return null; }
+    if (erfolg) melde(erfolg);
+    setOffen(null);
+    await laden();
+    return r;
+  };
+  const bestaetigt = (was, fn) => () => { if (sicher === was) fn(); else setSicher(was); };
+  const aendern = (n, felder, text) => aktion("/admin/nutzer/" + encodeURIComponent(n.id), { methode: "PATCH", body: felder }, text);
+  const neueCodes = async (n) => {
+    const r = await aktion("/admin/nutzer/" + encodeURIComponent(n.id) + "/codes", { methode: "POST", body: {} });
+    if (r) { setCodes({ anzeigename: r.daten.anzeigename, liste: r.daten.wiederherstellungscodes, kopiert: false }); window.scrollTo(0, 0); }
+  };
+  const entfernen = (n) => aktion("/admin/nutzer/" + encodeURIComponent(n.id), { methode: "DELETE" }, "„" + n.anzeigename + "“ wurde entfernt.");
+  const widerrufen = (e) => aktion("/admin/einladungen/" + encodeURIComponent(e.id), { methode: "DELETE" }, "Einladung widerrufen.");
+  const einladen = async () => {
+    const r = await aktion("/einladungen", { methode: "POST", body: { rolle } });
+    if (r) setNeueEinladung({ link: einladungsLink(location.origin + location.pathname, r.daten.einladung, server), laeuftAb: r.daten.laeuftAb });
+  };
+  const einladungTeilen = async () => {
+    const text = "Du bist zur Rezeptkiste eingeladen! Öffne diesen Link, um dein Konto anzulegen (7 Tage gültig, nur einmal nutzbar):\n" + neueEinladung.link;
+    try { if (navigator.share) { await navigator.share({ title: "Einladung zur Rezeptkiste", text }); return; } }
+    catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(neueEinladung.link); melde("Einladungslink kopiert."); }
+    catch (e) { melde("Kopieren ging nicht – bitte den Link markieren und kopieren."); }
+  };
+  const codesKopieren = async () => {
+    try { await navigator.clipboard.writeText(codesAlsText(codes.anzeigename, codes.liste)); setCodes({ ...codes, kopiert: true }); }
+    catch (e) { melde("Kopieren ging nicht – bitte abschreiben."); }
+  };
+
+  if (!nutzer) {
+    return (
+      <div className="konto" style={{ marginTop: 18 }}>
+        <h1>Mitglieder</h1>
+        {fehler ? <>
+          <p className="ton" role="alert">{online ? fehler : "Du bist offline – die Mitglieder gibt es nur online."}</p>
+          <div className="zeile" style={{ flexWrap: "wrap" }}>
+            <button className="btn leise" onClick={laden}>Erneut versuchen</button>
+            <button className="btn leise" onClick={zurueck}>Zurück zum Konto</button>
+          </div>
+        </> : <p style={{ textAlign: "center", marginTop: 30 }}><span className="spinner" style={{ display: "inline-block" }} /></p>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="konto" style={{ marginTop: 18 }}>
+      <h1>Mitglieder</h1>
+      {codes && (
+        <div className="panel" role="status">
+          <h3>Neue Codes für {codes.anzeigename}</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Die alten Codes gelten nicht mehr. Diese Codes siehst du <b>nur jetzt</b> – gib sie {codes.anzeigename} auf
+            sicherem Weg (z. B. persönlich oder im Passwortmanager), jeder Code funktioniert einmal.
+          </p>
+          <ol className="konto-codes">{codes.liste.map(c => <li key={c}><code>{c}</code></li>)}</ol>
+          <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
+            <button className="btn" onClick={codesKopieren}>{codes.kopiert ? "✓ Kopiert" : "Kopieren"}</button>
+            <button className="btn leise" onClick={() => setCodes(null)}>Fertig, ausblenden</button>
+          </div>
+        </div>
+      )}
+
+      <div className="panel">
+        <h3>Konten ({nutzer.length})</h3>
+        <ul className="konto-geraete">
+          {nutzer.map(n => {
+            const a = mitgliedAktionen(n, nutzer);
+            const auf = offen === n.id;
+            return (
+              <li key={n.id} style={{ flexWrap: "wrap" }}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <b>{n.anzeigename}</b>
+                  {n.du && <span className="konto-marke">du</span>}
+                  {n.rolle === "admin" && <span className="konto-marke">Admin</span>}
+                  {n.gesperrt && <span className="konto-marke" style={{ color: "var(--rot)" }}>gesperrt</span>}
+                  <span className="klein ton" style={{ display: "block" }}>
+                    {zuletztAktivText(n.zuletztAktiv)} · {n.geraete} Gerät{n.geraete === 1 ? "" : "e"}
+                    {n.passkeys > 0 && <> · {n.passkeys} Passkey{n.passkeys === 1 ? "" : "s"}</>}
+                    {" · "}{n.codesUebrig} Code{n.codesUebrig === 1 ? "" : "s"} übrig
+                  </span>
+                </span>
+                <button className="btn leise klein" aria-expanded={auf} disabled={!online}
+                  onClick={() => { setOffen(auf ? null : n.id); setSicher(null); }}>{auf ? "Schließen" : "Bearbeiten"}</button>
+                {auf && (
+                  <div className="zeile" style={{ flexBasis: "100%", flexWrap: "wrap", marginTop: 10 }}>
+                    {a.adminMachen && <button className="btn leise klein" disabled={beschaeftigt}
+                      onClick={() => aendern(n, { rolle: "admin" }, n.anzeigename + " ist jetzt Admin.")}>Zum Admin machen</button>}
+                    {a.adminEntziehen && <button className="btn leise klein" disabled={beschaeftigt}
+                      onClick={bestaetigt("rolle:" + n.id, () => aendern(n, { rolle: "nutzer" }, n.anzeigename + " ist jetzt Mitglied."))}>
+                      {sicher === "rolle:" + n.id ? "Wirklich Admin entziehen?" : "Admin entziehen"}</button>}
+                    {a.sperren && <button className={"btn klein " + (sicher === "sperren:" + n.id ? "gefahr" : "leise")} disabled={beschaeftigt}
+                      onClick={bestaetigt("sperren:" + n.id, () => aendern(n, { gesperrt: true }, n.anzeigename + " ist gesperrt und auf allen Geräten abgemeldet."))}>
+                      {sicher === "sperren:" + n.id ? "Wirklich sperren?" : "Sperren"}</button>}
+                    {a.entsperren && <button className="btn leise klein" disabled={beschaeftigt}
+                      onClick={() => aendern(n, { gesperrt: false }, n.anzeigename + " ist entsperrt.")}>Entsperren</button>}
+                    <button className="btn leise klein" disabled={beschaeftigt}
+                      onClick={bestaetigt("codes:" + n.id, () => neueCodes(n))}>
+                      {sicher === "codes:" + n.id ? "Alte Codes ungültig machen?" : "Neue Codes erzeugen"}</button>
+                    {a.entfernen && <button className={"btn klein " + (sicher === "entfernen:" + n.id ? "gefahr" : "leise")} disabled={beschaeftigt}
+                      onClick={bestaetigt("entfernen:" + n.id, () => entfernen(n))}>
+                      {sicher === "entfernen:" + n.id ? "„" + n.anzeigename + "“ wirklich entfernen?" : "Entfernen"}</button>}
+                    {(sicher || "").startsWith("entfernen:") && sicher === "entfernen:" + n.id && (
+                      <p className="klein ton" style={{ flexBasis: "100%", margin: "4px 0 0" }}>
+                        Das Konto wird gelöscht und auf allen Geräten abgemeldet. Im Verlauf geteilter Listen bleibt der Name stehen.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="klein ton" style={{ margin: "10px 0 0" }}>
+          Gesperrte Konten können sich nicht anmelden und nicht synchronisieren. Der letzte Admin lässt sich nicht sperren oder entfernen.
+        </p>
+      </div>
+
+      <div className="panel">
+        <h3>Einladungen</h3>
+        {einladungen.offen.length === 0
+          ? <p className="klein ton">Keine offenen Einladungen.</p>
+          : <ul className="konto-geraete">
+            {einladungen.offen.map(e => (
+              <li key={e.id}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <b>{e.rolle === "admin" ? "Als Admin" : "Als Mitglied"}</b>
+                  <span className="klein ton" style={{ display: "block" }}>
+                    gültig bis {kurzesDatum(e.laeuftAb)} · von {e.erstelltVon || "Admin-Token"}
+                  </span>
+                </span>
+                <button className={"btn klein " + (sicher === "einl:" + e.id ? "gefahr" : "leise")} disabled={beschaeftigt || !online}
+                  onClick={bestaetigt("einl:" + e.id, () => widerrufen(e))}>{sicher === "einl:" + e.id ? "Wirklich widerrufen?" : "Widerrufen"}</button>
+              </li>
+            ))}
+          </ul>}
+        {einladungen.benutzt.length > 0 && <>
+          <p className="klein ton" style={{ margin: "12px 0 4px" }}>Zuletzt angenommen:</p>
+          <p className="klein" style={{ margin: 0 }}>
+            {einladungen.benutzt.map(e => (e.benutztVon || "?") + " (" + kurzesDatum(e.benutztAm) + ")").join(", ")}
+          </p>
+        </>}
+
+        <h3 style={{ marginTop: 18 }}>Person einladen</h3>
+        <div className="zeile" role="radiogroup" aria-label="Rolle" style={{ marginTop: 6, flexWrap: "wrap" }}>
+          {[["nutzer", "Mitglied"], ["admin", "Admin"]].map(([w, l]) => (
+            <button key={w} role="radio" aria-checked={rolle === w} className={"chip" + (rolle === w ? " on" : "")}
+              onClick={() => { setRolle(w); setNeueEinladung(null); }}>{l}</button>
+          ))}
+        </div>
+        {!neueEinladung ? (
+          <button className="btn primaer" style={{ marginTop: 12 }} disabled={beschaeftigt || !online} onClick={einladen}>Einladungslink erzeugen</button>
+        ) : <>
+          <input readOnly value={neueEinladung.link} aria-label="Einladungslink" style={{ marginTop: 12 }} onFocus={e => e.target.select()} />
+          <div className="zeile" style={{ marginTop: 10, flexWrap: "wrap" }}>
+            <button className="btn primaer" onClick={einladungTeilen}>Teilen</button>
+            <button className="btn leise" onClick={() => setNeueEinladung(null)}>Neuen Link</button>
+          </div>
+          <p className="klein ton" style={{ margin: "8px 0 0" }}>Gültig bis {kurzesDatum(neueEinladung.laeuftAb)}, nur einmal nutzbar.</p>
+        </>}
+      </div>
+      <p style={{ marginTop: 16 }}><button className="btn leise" onClick={zurueck}>Zurück zum Konto</button></p>
+    </div>
+  );
 }
 
 function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck }) {
@@ -2809,7 +3001,7 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
   );
 }
 
-function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck }) {
+function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck, mitglieder }) {
   const [konto, setKonto] = useState(null);
   const [fehler, setFehler] = useState("");
   const [sicher, setSicher] = useState(null);
@@ -2927,7 +3119,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
         </p>
         <p className="klein" style={{ margin: "12px 0 0" }}>
           Wiederherstellungscodes übrig: <b>{uebrig}</b> von 10
-          {uebrig <= 3 && <span style={{ color: "var(--rot)" }}> – bald aufgebraucht. Neue Codes gibt es in einer späteren Version.</span>}
+          {uebrig <= 3 && <span style={{ color: "var(--rot)" }}> – bald aufgebraucht. {admin ? "Unter „Mitglieder verwalten“ kannst du dir neue erzeugen." : "Ein Admin kann dir neue Codes erzeugen."}</span>}
         </p>
       </div>
 
@@ -2981,6 +3173,16 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
           <p className="klein ton" style={{ margin: "12px 0 0" }}>
             Passkeys gelten nur für diese Web-Adresse ({location.hostname}). Zieht die App auf eine andere Adresse um, musst du sie dort neu anlegen.
           </p>
+        </div>
+      )}
+
+      {admin && (
+        <div className="panel">
+          <h3>Mitglieder</h3>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Rollen ändern, Konten sperren oder entfernen, neue Codes erzeugen und offene Einladungen widerrufen.
+          </p>
+          <button className="btn primaer" style={{ marginTop: 10 }} onClick={mitglieder}>Mitglieder verwalten</button>
         </div>
       )}
 
