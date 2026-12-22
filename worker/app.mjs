@@ -12,6 +12,7 @@ import {
 } from "../server/kern.mjs";
 import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
 import { bearbeiteRezeptSync } from "./rezepte.mjs";
+import { bearbeiteTeilen } from "./teilen.mjs";
 
 async function leseBody(request) {
   const laenge = Number(request.headers.get("Content-Length") || 0);
@@ -29,6 +30,9 @@ export async function bearbeiteAnfrage(request, env) {
 
   // Rezept-Abgleich über das Konto (siehe rezepte.mjs)
   if (teile[0] === "api" && teile[1] === "sync" && teile.length === 2) return bearbeiteRezeptSync(request, env);
+
+  // Rezepte per Link teilen (siehe teilen.mjs)
+  if (teile[0] === "api" && teile[1] === "teilen") return bearbeiteTeilen(request, env);
 
   // Listen: dieselben CORS-Regeln wie für Konten (nur die App-Adresse und localhost)
   const cors = corsHeader(request, env);
