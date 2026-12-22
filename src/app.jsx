@@ -757,17 +757,28 @@ function syncBasis(url) { return String(url || "").trim().replace(/\/+$/, ""); }
 
 // Gemeinsame Listen gibt es nur angemeldet: jede Anfrage trägt die Sitzung, der Server
 // trägt das Konto als Urheber in den Verlauf ein. 401 heißt: Sitzung ungültig → abmelden.
+// Ohne Zeitlimit kann eine Anfrage bei schlechtem Netz ewig hängen und den Abgleich blockieren.
+const SYNC_ZEITLIMIT_MS = 10000;
 async function syncAnfrage(url, pfad, options) {
   const headers = { "Content-Type": "application/json" };
   const sitzung = ladeSitzung();
   if (sitzung) headers.Authorization = "Bearer " + sitzung;
-  const res = await fetch(syncBasis(url) + pfad, { headers, ...options });
-  if (!res.ok) {
-    const fehler = new Error(res.status === 401 ? "Anmeldung nötig" : "Server antwortet mit Status " + res.status);
-    fehler.status = res.status;
-    throw fehler;
+  const abbruch = new AbortController();
+  const wecker = setTimeout(() => abbruch.abort(), SYNC_ZEITLIMIT_MS);
+  try {
+    const res = await fetch(syncBasis(url) + pfad, { headers, signal: abbruch.signal, ...options });
+    if (!res.ok) {
+      const fehler = new Error(res.status === 401 ? "Anmeldung nötig" : "Server antwortet mit Status " + res.status);
+      fehler.status = res.status;
+      throw fehler;
+    }
+    return await res.json(); // await: das Zeitlimit gilt auch für die Antwort selbst
+  } catch (e) {
+    if (abbruch.signal.aborted) throw new Error("Zeitüberschreitung");
+    throw e;
+  } finally {
+    clearTimeout(wecker);
   }
-  return res.json();
 }
 const mitGeraet = (daten) => JSON.stringify(daten);
 const erstelleListe = (url, artikel) =>
@@ -1854,6 +1865,7 @@ function KochModus({ rezept, schliessen }) {
 }
 
 /* ---------- Einkaufslisten ---------- */
+const OPS_JE_ANFRAGE = 200; // wie in server/kern.mjs (opsAnwenden)
 /* Live-Sync aller geteilten Listen. Läuft, solange eine Einkaufs-Ansicht offen ist.
    Alle Änderungen laufen als Operationen, damit sie live synchronisiert werden können. */
 function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUngueltig) {
@@ -1880,16 +1892,24 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
     if (typeof navigator !== "undefined" && !navigator.onLine) { markiere(id, false); return; }
     laeuft.current[id] = true;
     try {
-      const anzahl = (s.ausstehend || []).length;
+      // Der Server nimmt höchstens OPS_JE_ANFRAGE an, der Rest bleibt ausstehend
+      const ops = (s.ausstehend || []).slice(0, OPS_JE_ANFRAGE);
+      const anzahl = ops.length;
       const res = anzahl
-        ? await sendeOps(syncUrl, s.listeId, s.ausstehend)
+        ? await sendeOps(syncUrl, s.listeId, ops)
         : await holeListe(syncUrl, s.listeId);
       // Nichts gesendet und nichts Neues auf dem Server: Liste weder neu speichern noch neu zeichnen
       if (anzahl || res.version !== s.version)
         setEinkauf(prev => listeAktualisieren(prev, id, x => abgleichUebernehmen(x, s.listeId, anzahl, res)));
       markiere(id, true);
+      // Was während der Anfrage dazukam, gleich nachsenden statt auf den nächsten Takt zu warten
+      if (anzahl) setTimeout(() => nachsenden(id), 60);
     } catch (e) { pruefeAbmeldung(e); markiere(id, false); }
     laeuft.current[id] = false;
+  };
+  const nachsenden = (id) => {
+    const l = ((ekRef.current || {}).listen || []).find(x => x.id === id);
+    if (l && l.sync && (l.sync.ausstehend || []).length) abgleichen(id);
   };
 
   const mutiere = (id, ops) => {
@@ -1909,8 +1929,15 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
     const alle = () => syncIds.split(",").forEach(abgleichen);
     alle();
     const t = setInterval(alle, 4000);
+    // Zurück in der App (Handy entsperrt, App gewechselt): sofort abgleichen
+    const sichtbar = () => { if (document.visibilityState === "visible") alle(); };
     window.addEventListener("online", alle);
-    return () => { clearInterval(t); window.removeEventListener("online", alle); };
+    document.addEventListener("visibilitychange", sichtbar);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", alle);
+      document.removeEventListener("visibilitychange", sichtbar);
+    };
   }, [aktiv, syncIds, syncUrl, sitzung]);
 
   return { verbunden, abgleichen, mutiere, pruefeAbmeldung, angemeldet: !!sitzung };
