@@ -15,7 +15,7 @@ import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { bearbeiteKonto } from "../worker/konto.mjs";
 import { d1, ladeMigration, kontoUmgebung } from "./d1-attrappe.mjs";
 import {
-  verlaufZeile, verlaufNachTagen, verlaufTag, verlaufUhrzeit, bereinigeGeraetename, opsAnwenden as opsClient,
+  verlaufZeile, verlaufNachTagen, verlaufTag, verlaufUhrzeit, verlaufBloecke, verlaufZusammenfassung, bereinigeGeraetename, opsAnwenden as opsClient,
 } from "../src/logik.mjs";
 
 const art = (key, name, checked = false) => ({ key, name, einheit: "", menge: null, notiz: "", kategorie: "", checked, quellen: [] });
@@ -303,4 +303,43 @@ test("verlaufNachTagen: Heute, Gestern, Datum; Uhrzeit zweistellig", () => {
   ]);
   assert.equal(verlaufTag(new Date(2027, 0, 1).getTime(), new Date(2027, 0, 2).getTime()), "Gestern");
   assert.equal(verlaufUhrzeit(new Date(2026, 0, 1, 9, 5).getTime()), "09:05");
+});
+
+const MIN = 60 * 1000;
+const anna = { art: "konto", nutzer_id: "u1", name: "Anna" }, ben = { art: "konto", nutzer_id: "u2", name: "Ben" };
+const eintrag = (nr, min, akteur, typ, name, rest = {}) => ({ nr, zeit: min * MIN, akteur, typ, key: name, name, ...rest });
+const nummern = (alt) => verlaufBloecke([...alt].reverse()).map((b) => b.eintraege.map((e) => e.nr));
+
+test("verlaufBloecke: höchstens zwei Stunden je Block; andere Personen stehen dazwischen und teilen ihn", () => {
+  assert.deepEqual(nummern([
+    eintrag(1, 0, anna, "ergaenzen", "Milch"), eintrag(2, 60, anna, "ergaenzen", "Brot"), eintrag(3, 120, anna, "ergaenzen", "Eier"),
+    eintrag(4, 121, ben, "haken", "Brot", { checked: true }), eintrag(5, 122, anna, "ergaenzen", "Mehl"),
+  ]), [[5], [4], [3, 2, 1]]);
+  assert.deepEqual(nummern([
+    eintrag(1, 0, anna, "ergaenzen", "Milch"), eintrag(2, 60, anna, "ergaenzen", "Brot"), eintrag(3, 121, anna, "ergaenzen", "Eier"),
+  ]), [[3, 2], [1]]);
+  const [b] = verlaufBloecke([eintrag(2, 30, anna, "ergaenzen", "Brot"), eintrag(1, 0, anna, "ergaenzen", "Milch")]);
+  assert.deepEqual([b.von, b.bis], [0, 30 * MIN]);
+  assert.deepEqual(verlaufBloecke(), []);
+});
+
+test("verlaufBloecke: Leeren, Ersetzen und Teilen stehen für sich und trennen; gleichnamige Konten bleiben getrennt", () => {
+  assert.deepEqual(nummern([
+    eintrag(1, 0, anna, "erstellen"), eintrag(2, 1, anna, "ergaenzen", "Milch"), eintrag(3, 2, ben, "leeren"),
+    eintrag(4, 3, anna, "ergaenzen", "Brot"), eintrag(5, 4, { ...ben, name: "Anna" }, "ergaenzen", "Eier"),
+  ]), [[5], [4], [3], [2], [1]]);
+});
+
+test("verlaufZusammenfassung: Artikel einmal je Zeile, letzter Haken zählt, geänderte Felder vereint", () => {
+  assert.deepEqual(verlaufZusammenfassung([
+    eintrag(1, 0, anna, "ergaenzen", "Milch"), eintrag(2, 1, anna, "ergaenzen", "Brot"),
+    eintrag(3, 2, anna, "ergaenzen", "Milch", { vorhanden: true }),
+    eintrag(4, 3, anna, "aendern", "Brot", { felder: ["notiz"] }), eintrag(5, 4, anna, "aendern", "Brot", { felder: ["notiz", "kategorie"] }),
+    eintrag(6, 5, anna, "haken", "Milch", { checked: true }), eintrag(7, 6, anna, "haken", "Brot", { checked: true }),
+    eintrag(8, 7, anna, "haken", "Milch", { checked: false }), eintrag(9, 8, anna, "entfernen", "Eier"),
+  ].reverse()), [
+    { label: "Hinzugefügt", artikel: ["Milch", "Brot"] }, { label: "Ergänzt", artikel: ["Milch"] },
+    { label: "Geändert", artikel: ["Brot (Notiz, Kategorie)"] }, { label: "Abgehakt", artikel: ["Brot"] },
+    { label: "Haken entfernt", artikel: ["Milch"] }, { label: "Entfernt", artikel: ["Eier"] },
+  ]);
 });

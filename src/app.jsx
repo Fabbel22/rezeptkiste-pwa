@@ -6,7 +6,7 @@ import {
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
-  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit,
+  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit, verlaufBloecke, verlaufZusammenfassung,
   istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
@@ -505,6 +505,13 @@ button.menuezeile,label.menuezeile{cursor:pointer;}
 .verlauf-text{flex:1;min-width:0;line-height:1.4;overflow-wrap:anywhere;}
 .verlauf-zeit{flex:none;font-variant-numeric:tabular-nums;}
 .verlauf-geraet{font-weight:600;color:var(--ton);}
+.verlauf-liste li.verlauf-block{display:block;padding:0 0 10px;}
+.verlauf-kopf{display:flex;align-items:baseline;gap:10px;width:100%;min-height:44px;padding:11px 0 4px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;}
+.verlauf-pfeil{flex:none;color:var(--ton);transition:transform .15s;}
+.verlauf-kopf[aria-expanded="true"] .verlauf-pfeil{transform:rotate(90deg);}
+.verlauf-summe{margin:2px 0 0;line-height:1.45;overflow-wrap:anywhere;}
+.verlauf-einzeln{list-style:none;margin:0;padding:0 0 0 12px;border-left:2px solid var(--linie);}
+.verlauf-einzeln li{padding:6px 0;border-bottom:0;}
 .verlauf-marke{display:inline-block;margin-left:5px;padding:1px 6px;border:1px solid var(--linie);border-radius:999px;
   font-size:11px;font-weight:600;color:var(--ton);vertical-align:1px;}
 /* Startseite: Begrüßung, Zufallsrezept, Schnellzugriff */
@@ -1305,7 +1312,7 @@ function StartView({ kiAktiv, rezepte, start, setStart, einkauf, zuletzt, oeffne
           {schritt(2, "Oder importieren", kiAktiv ? "Ein PDF oder eine XML-Datei einlesen, du prüfst nur noch." : "Eine XML-Datei einlesen, du prüfst nur noch.",
             <button className="btn leise" onClick={importieren}>Rezept importieren</button>)}
           {schritt(3, "Einkaufen", "Aus Rezepten eine Einkaufsliste machen und sie mit anderen teilen.",
-            <button className="btn leise" onClick={zumEinkauf}>Zur Einkaufsliste</button>)}
+            <button className="btn leise" onClick={() => zumEinkauf()}>Zur Einkaufsliste</button>)}
         </div>
       </div>
     );
@@ -3642,6 +3649,55 @@ function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenen
   );
 }
 
+/* Wer im Verlauf etwas gemacht hat; Gerätenamen ohne Anmeldung sind gekennzeichnet. */
+function VerlaufWer({ zeile }) {
+  return <>
+    <b className={zeile.geraet ? "verlauf-geraet" : ""}>{zeile.wer}</b>
+    {zeile.geraet && <span className="verlauf-marke" title="Gerätename, keine Anmeldung">Gerät</span>}
+  </>;
+}
+
+/* Was eine Person innerhalb von zwei Stunden gemacht hat. Eine einzelne Änderung steht als Satz da,
+   mehrere sind zusammengefasst und lassen sich mit Uhrzeiten aufklappen. */
+function VerlaufBlock({ block }) {
+  const [offen, setOffen] = useState(false);
+  const { eintraege, von, bis } = block;
+  const z = verlaufZeile(eintraege[0]);
+  const satz = (e) => {
+    const { was, artikel } = verlaufZeile(e);
+    const [vorher, nachher] = was.split("{a}");
+    return <>{vorher}{nachher !== undefined && <><b>{artikel}</b>{nachher}</>}</>;
+  };
+  if (eintraege.length === 1) return (
+    <li>
+      <span className="verlauf-text"><VerlaufWer zeile={z} /> {satz(eintraege[0])}</span>
+      <span className="klein ton verlauf-zeit">{verlaufUhrzeit(bis)}</span>
+    </li>
+  );
+  const start = verlaufUhrzeit(von), ende = verlaufUhrzeit(bis);
+  return (
+    <li className="verlauf-block">
+      <button type="button" className="verlauf-kopf" aria-expanded={offen} onClick={() => setOffen(!offen)}>
+        <span className="verlauf-text"><VerlaufWer zeile={z} /></span>
+        <span className="klein ton verlauf-zeit">{start === ende ? ende : start + "–" + ende}</span>
+        <span className="verlauf-pfeil" aria-hidden="true">›</span>
+      </button>
+      {offen ? (
+        <ul className="verlauf-einzeln">
+          {eintraege.map(e => (
+            <li key={e.nr}>
+              <span className="verlauf-text">{satz(e)}</span>
+              <span className="klein ton verlauf-zeit">{verlaufUhrzeit(e.zeit)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : verlaufZusammenfassung(eintraege).map(t => (
+        <p key={t.label} className="verlauf-summe"><span className="ton">{t.label}:</span> {t.artikel.join(", ")}</p>
+      ))}
+    </li>
+  );
+}
+
 /* Verlauf einer geteilten Liste: wer hat wann was hinzugefügt, geändert oder abgehakt.
    Kommt vom Sync-Server, daher nur online und nur für geteilte Listen. */
 function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
@@ -3695,20 +3751,7 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
             <section key={g.tag} aria-label={g.tag}>
               <h3 className="verlauf-tag">{g.tag}</h3>
               <ul className="verlauf-liste">
-                {g.eintraege.map(e => {
-                  const z = verlaufZeile(e);
-                  const [vorher, nachher] = z.was.split("{a}");
-                  return (
-                    <li key={e.nr}>
-                      <span className="verlauf-text">
-                        <b className={z.geraet ? "verlauf-geraet" : ""}>{z.wer}</b>
-                        {z.geraet && <span className="verlauf-marke" title="Gerätename, keine Anmeldung">Gerät</span>}
-                        {" "}{vorher}{nachher !== undefined && <><b>{z.artikel}</b>{nachher}</>}
-                      </span>
-                      <span className="klein ton verlauf-zeit">{verlaufUhrzeit(e.zeit)}</span>
-                    </li>
-                  );
-                })}
+                {verlaufBloecke(g.eintraege).map(b => <VerlaufBlock key={b.eintraege[0].nr} block={b} />)}
               </ul>
             </section>
           ))}
@@ -3718,6 +3761,7 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
               onClick={() => laden(eintraege[eintraege.length - 1].nr)}>Mehr laden</button>
           )}
           <p className="klein ton" style={{ marginTop: 12 }}>
+            Was eine Person innerhalb von zwei Stunden ändert, ist zusammengefasst. Antippen zeigt es einzeln.
             Der Server hebt die letzten 500 Änderungen der vergangenen 90 Tage auf. Namen kommen aus den Konten;
             mit „Gerät“ markierte Einträge stammen aus der Zeit vor der Anmeldepflicht.
           </p>

@@ -983,6 +983,59 @@ export function verlaufNachTagen(eintraege, jetzt = Date.now()) {
   return gruppen;
 }
 
+/** So viel Zeit umfasst ein Block im Verlauf höchstens. */
+export const VERLAUF_BLOCK_MS = 2 * 60 * 60 * 1000;
+const EINZELN_IM_VERLAUF = new Set(["ergaenzen", "aendern", "haken", "entfernen"]);
+const akteurSchluessel = (a) => !a ? "" : a.art === "konto" ? "k:" + (a.nutzer_id || a.name) : a.art === "geraet" ? "g:" + a.name : "";
+
+/** Einträge eines Tages (neueste zuerst) zu Blöcken zusammenfassen: was eine Person innerhalb von zwei Stunden
+    gemacht hat. Ändert zwischendurch jemand anderes etwas, steht das an seiner Stelle dazwischen und teilt den Block.
+    Was die ganze Liste betrifft (teilen, leeren, ersetzen), steht für sich.
+    Ergebnis: [{ eintraege, von, bis }], neueste zuerst. */
+export function verlaufBloecke(eintraege) {
+  const bloecke = [];
+  let offen = null;
+  for (const e of eintraege || []) {
+    const einzeln = EINZELN_IM_VERLAUF.has(e.typ);
+    const wer = akteurSchluessel(e.akteur);
+    if (einzeln && offen && offen.wer === wer && offen.block.bis - e.zeit <= VERLAUF_BLOCK_MS) {
+      offen.block.eintraege.push(e);
+      offen.block.von = e.zeit;
+      continue;
+    }
+    const block = { eintraege: [e], von: e.zeit, bis: e.zeit };
+    bloecke.push(block);
+    offen = einzeln ? { wer, block } : null;
+  }
+  return bloecke;
+}
+
+/** Ein Block als kurze Zeilen: [{ label, artikel: ["Milch", …] }]. Jeder Artikel steht je Zeile einmal,
+    in der Reihenfolge der Änderungen; bei Haken zählt nur der letzte Stand. */
+export function verlaufZusammenfassung(eintraege) {
+  const zeilen = { neu: new Map(), ergaenzt: new Map(), geaendert: new Map(), ab: new Map(), auf: new Map(), entfernt: new Map() };
+  for (const e of [...(eintraege || [])].reverse()) {
+    const key = e.key || e.name;
+    const name = String(e.name || "");
+    if (e.typ === "ergaenzen") zeilen[e.vorhanden ? "ergaenzt" : "neu"].set(key, name);
+    else if (e.typ === "entfernen") zeilen.entfernt.set(key, name);
+    else if (e.typ === "haken") {
+      zeilen.ab.delete(key);
+      zeilen.auf.delete(key);
+      zeilen[e.checked ? "ab" : "auf"].set(key, name);
+    } else if (e.typ === "aendern") {
+      const felder = new Set([...(zeilen.geaendert.get(key)?.felder || []), ...(Array.isArray(e.felder) ? e.felder : [])]);
+      zeilen.geaendert.set(key, { name, felder });
+    }
+  }
+  const geaendert = [...zeilen.geaendert.values()].map(({ name, felder }) =>
+    name + (felder.size ? " (" + [...felder].map((f) => FELD_LABEL[f] || f).join(", ") + ")" : ""));
+  return [
+    ["Hinzugefügt", [...zeilen.neu.values()]], ["Ergänzt", [...zeilen.ergaenzt.values()]], ["Geändert", geaendert],
+    ["Abgehakt", [...zeilen.ab.values()]], ["Haken entfernt", [...zeilen.auf.values()]], ["Entfernt", [...zeilen.entfernt.values()]],
+  ].filter(([, artikel]) => artikel.length).map(([label, artikel]) => ({ label, artikel }));
+}
+
 /** Gerätename für den Verlauf: wie der Server ihn bereinigt (ohne Steuerzeichen, max. 40 Zeichen). */
 export function bereinigeGeraetename(name) {
   return String(name || "").replace(/\s+/g, " ").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, "")

@@ -5,6 +5,8 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Der Verlauf geteilter Einkaufslisten fasst zusammen, was eine Person innerhalb von zwei Stunden gemacht hat; antippen zeigt jede Änderung mit Uhrzeit." },
+  { datum: "2026-12-22", text: "„Zur Einkaufsliste“ auf der noch leeren Startseite öffnet jetzt wirklich den Einkauf." },
   { datum: "2026-12-22", text: "Tippst du auf die Mitteilung eines Kochtimers, landest du direkt im passenden Schritt." },
   { datum: "2026-12-22", text: "Neu: Kochtimer melden sich per Mitteilung, auch wenn das Handy gesperrt ist; einschalten kannst du das am laufenden Timer oder in den Einstellungen (mit Konto)." },
   { datum: "2026-12-22", text: "Kochtimer klingeln jetzt mit Ton, laufen beim Blättern und außerhalb des Kochmodus weiter, auch mehrere gleichzeitig, und zeigen nach dem Entsperren die richtige Restzeit." },
