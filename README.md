@@ -202,6 +202,22 @@ Tabelle `aktivitaet` (Migration 0007, `GET`/`POST /api/aktivitaet`). Punkte, Rä
 werden nie gespeichert, sondern in `src/level.mjs` daraus und aus der Einkaufsstatistik berechnet.
 Backups enthalten die Einträge. Ausrollen: Migration 0007, dann Worker, dann App.
 
+**Kochtimer und Mitteilungen:** Timer (`src/timer.mjs`) merken sich ihre Endzeit im lokalen Speicher und
+klingeln, solange die App offen ist. Für das gesperrte Handy meldet die App sie bei `/api/wecker` an
+(`src/wecker.mjs`, nur angemeldet und nach Zustimmung). Je Konto stellt ein Durable Object (`Wecker` in
+`worker/wecker.mjs`) einen Alarm und schickt zur Endzeit eine Web-Push-Mitteilung; danach ist der Eintrag weg.
+Am iPhone geht das ab iOS 16.4 und nur mit der App auf dem Home-Bildschirm. Der Worker braucht das Secret
+`VAPID_SCHLUESSEL`, sonst antwortet der Endpunkt mit 503. Es darf sich nicht mehr ändern, sonst werden alle
+Push-Abos ungültig. Einmalig erzeugen und setzen:
+
+```bash
+cd worker
+node -e 'crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"]).then(k=>crypto.subtle.exportKey("jwk",k.privateKey)).then(({x,y,d})=>console.log(JSON.stringify({x,y,d})))' \
+  | npx wrangler secret put VAPID_SCHLUESSEL
+```
+
+Ausrollen: Secret, dann Worker, dann App.
+
 ### Sync-Server bei Cloudflare
 
 Der Worker in `worker/` bietet dieselbe API wie der Node-Server. Jede gemeinsame Liste ist ein

@@ -4,10 +4,10 @@
   "main": "index.mjs",
   "compatibility_date": "2026-06-01",
   "durable_objects": {
-    "bindings": [{ "name": "LISTEN", "class_name": "Liste" }]
+    "bindings": [{ "name": "LISTEN", "class_name": "Liste" }, { "name": "WECKER", "class_name": "Wecker" }]
   },
   // SQLite-basierte Durable Objects gibt es auch im kostenlosen Plan
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Liste"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Liste"] }, { "tag": "v2", "new_sqlite_classes": ["Wecker"] }],
   "observability": { "enabled": true },
 
   // Vorschau-Deployments für Branches (`wrangler preview`, Cloudflare Workers Builds). Jede Vorschau
@@ -15,7 +15,7 @@
   // Vorschauen nie an die echten Nutzerdaten kommen (/api/konto antwortet dort mit 503).
   "previews": {
     "durable_objects": {
-      "bindings": [{ "name": "LISTEN", "class_name": "Liste" }]
+      "bindings": [{ "name": "LISTEN", "class_name": "Liste" }, { "name": "WECKER", "class_name": "Wecker" }]
     }
   },
 

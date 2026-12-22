@@ -5,7 +5,7 @@
 /** Standard-Server für Konten, wenn die Einladung keinen nennt. */
 export const STANDARD_KONTO_SERVER = "https://rezeptkiste-pwa.rezeptkiste.workers.dev";
 
-const basis = (url) => String(url || "").trim().replace(/\/+$/, "");
+export const basis = (url) => String(url || "").trim().replace(/\/+$/, "");
 
 /**
  * Liest einen Einladungslink aus dem Fragment der Adresse:

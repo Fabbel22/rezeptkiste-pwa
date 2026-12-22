@@ -15,6 +15,7 @@ import { bearbeiteRezeptSync } from "./rezepte.mjs";
 import { bearbeiteStatistik, statistikMerken } from "./statistik.mjs";
 import { bearbeiteAktivitaet } from "./aktivitaet.mjs";
 import { bearbeiteTeilen } from "./teilen.mjs";
+import { bearbeiteWecker } from "./wecker.mjs";
 import { geaenderteZeilen } from "../server/statistik.mjs";
 
 async function leseBody(request) {
@@ -36,6 +37,9 @@ export async function bearbeiteAnfrage(request, env, ctx) {
 
   // Rezepte per Link teilen (siehe teilen.mjs)
   if (teile[0] === "api" && teile[1] === "teilen") return bearbeiteTeilen(request, env);
+
+  // Mitteilung, wenn ein Kochtimer abläuft (siehe wecker.mjs)
+  if (teile[0] === "api" && teile[1] === "wecker") return bearbeiteWecker(request, env);
 
   // Einkaufsstatistik des eigenen Kontos (siehe statistik.mjs)
   if (teile[0] === "api" && teile[1] === "statistik" && teile.length === 2) return bearbeiteStatistik(request, env);
