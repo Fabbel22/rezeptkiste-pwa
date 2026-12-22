@@ -17,7 +17,8 @@ const PLATZHALTER = "<!-- APP_SCRIPT -->";
 const SW_PLATZHALTER = "__CACHE_VERSION__";
 
 // Dateien, die neben index.html ausgeliefert werden
-const STATISCH = ["sw.js", "manifest.json", "icon-192.png", "icon-512.png", "beispiel-rezept.xml", "naehrwerte.json"];
+const STATISCH = ["sw.js", "manifest.json", "icon-192.png", "icon-512.png", "beispiel-rezept.xml", "naehrwerte.json",
+  "schrift/inter-latin.woff2", "schrift/inter-latin-ext.woff2", "schrift/LIZENZ.txt"];
 
 const ergebnis = await build({
   entryPoints: [path.join(root, "src/main.jsx")],
@@ -65,6 +66,7 @@ if (process.argv.includes("--dist")) {
   await mkdir(dist);
   await writeFile(path.join(dist, "index.html"), html);
   for (const datei of STATISCH) {
+    await mkdir(path.dirname(path.join(dist, datei)), { recursive: true });
     await copyFile(path.join(root, datei), path.join(dist, datei));
   }
   console.log(`dist/ erstellt (index.html + ${STATISCH.length} Dateien)`);

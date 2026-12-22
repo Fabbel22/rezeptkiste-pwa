@@ -429,6 +429,13 @@ Bei Pull Requests wird nur gebaut und geprüft, nicht veröffentlicht.
 `src/changelog.mjs`; jeder Pull Request mit sichtbaren Änderungen ergänzt dort oben einen (die
 Action prüft das, Ausnahme: `[kein-changelog]` in einer Commit-Nachricht).
 
+**Schrift:** Inter (Lizenz SIL OFL 1.1, `schrift/LIZENZ.txt`) liegt im Ordner `schrift/` und wird mit der App
+ausgeliefert, damit beim Öffnen nichts von Google geladen wird. Quelle: npm-Paket `@fontsource-variable/inter` 5.3.2.
+
+**Datenschutzerklärung:** Der Text steht in `src/datenschutz.mjs`. Er erscheint in den Einstellungen und als
+Checkbox beim Konto-Anlegen, sobald dort Name, Anschrift und E-Mail in `VERANTWORTLICHER` eingetragen sind
+(die Angaben sind dann öffentlich). Ändert sich, was gespeichert oder übertragen wird, den Text mit anpassen.
+
 ## Tests
 
 Die Datenlogik (XML-Import auch mit mehreren Rezepten und Duplikat-Erkennung, Migration beim Start, Abgleich der gemeinsamen Liste,

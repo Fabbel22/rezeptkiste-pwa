@@ -7,7 +7,7 @@
  * "Neue Version verfügbar" an.
  */
 const CACHE = "rezeptkiste-__CACHE_VERSION__";
-const DATEIEN = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./naehrwerte.json"];
+const DATEIEN = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./naehrwerte.json", "./schrift/inter-latin.woff2"];
 
 self.addEventListener("install", (e) => {
   // cache: "reload" umgeht den HTTP-Cache, sonst landet evtl. die alte index.html im neuen Cache

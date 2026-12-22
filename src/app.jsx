@@ -27,6 +27,7 @@ import {
   nurUngesendetes, tagVon, vomKonto, vomKontoLoesen,
 } from "../server/aktivitaet.mjs";
 import { ladeDatenbank, nwAbstand, rechneNaehrwerte, rechnungVeraltet, sucheLebensmittel, wasFehlt } from "./naehrwerte.mjs";
+import { STAND as DATENSCHUTZ_STAND, datenschutzFertig, datenschutzText } from "./datenschutz.mjs";
 import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
 import { Emblem } from "./emblem.jsx";
 import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeugeKlingel } from "./timer.mjs";
@@ -51,7 +52,12 @@ const DUNKEL = `
   --eigene-bg:#1F2C29; --eigene-rand:#34463F; --eigene-text:#A9CBBE; --schatten:rgba(0,0,0,.35);
   --ring:rgba(255,255,255,.06); --flaeche:0 1px 2px rgba(0,0,0,.3),0 0 0 1px var(--ring);`;
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:100 900;
+  src:url(./schrift/inter-latin-ext.woff2) format('woff2');
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:100 900;
+  src:url(./schrift/inter-latin.woff2) format('woff2');
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
 :root{
   color-scheme:light;
   --bg:#F3F5EE; --karte:#FFFFFF; --tinte:#232820; --ton:#6C7463;
@@ -422,6 +428,10 @@ button.menuezeile:disabled{opacity:.55;cursor:default;}
 .schalter button{border:none;background:transparent;font:inherit;font-weight:600;font-size:15px;color:var(--ton);
   min-height:40px;padding:0 18px;border-radius:9px;cursor:pointer;}
 .schalter button.on{background:var(--karte);color:var(--gruen2);box-shadow:0 1px 3px rgba(35,40,32,.15);}
+.rechtstext{overflow-wrap:anywhere;font-size:15px;}
+.rechtstext h3{margin:18px 0 4px;} .rechtstext p{margin:6px 0 0;} .rechtstext ul{margin:6px 0 0;padding-left:20px;} .rechtstext li{margin-top:4px;}
+.rechtstext a,.textknopf{color:var(--gruen2);}
+.textknopf{background:none;border:0;padding:0;min-height:0;font:inherit;text-decoration:underline;cursor:pointer;}
 .umschalter{display:flex;align-items:center;gap:10px;margin-top:12px;cursor:pointer;font-weight:500;}
 .umschalter input{appearance:none;-webkit-appearance:none;width:46px;height:28px;min-height:0;padding:0;border-radius:999px;
   background:var(--stern-aus);border:none;position:relative;cursor:pointer;transition:background-color .15s ease;flex:none;}
@@ -3110,6 +3120,30 @@ function Blatt({ titel, schliessen, children }) {
     </div>
   );
 }
+
+/* ---------- Datenschutzerklärung (Text in datenschutz.mjs) ---------- */
+/** Macht aus [Beschriftung](https://…) im Text Links. */
+const mitLinks = (text) => text.split(/(\[[^\]]+\]\([^)]+\))/).map((teil, i) => {
+  const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(teil);
+  return m ? <a key={i} href={m[2]} target="_blank" rel="noreferrer">{m[1]}</a> : teil;
+});
+function DatenschutzBlatt({ schliessen }) {
+  return (
+    <Blatt titel="Datenschutzerklärung" schliessen={schliessen}>
+      <div className="rechtstext">
+        {datenschutzText().map(a => (
+          <section key={a.titel}>
+            <h3>{a.titel}</h3>
+            {a.absaetze.map((t, i) => Array.isArray(t)
+              ? <ul key={i}>{t.map(punkt => <li key={punkt}>{mitLinks(punkt)}</li>)}</ul>
+              : <p key={i}>{mitLinks(t)}</p>)}
+          </section>
+        ))}
+        <p className="klein ton">Stand: {DATENSCHUTZ_STAND.split("-").reverse().join(".")}</p>
+      </div>
+    </Blatt>
+  );
+}
 function MenueZeile({ icon, text, info, rot, weiter, disabled, onClick }) {
   return (
     <button type="button" disabled={disabled} className={"menuezeile" + (rot ? " rot" : "")} onClick={onClick}>
@@ -4371,12 +4405,16 @@ function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck 
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState(null);
   const [fehler, setFehler] = useState("");
+  const [gelesen, setGelesen] = useState(false);
+  const [datenschutz, setDatenschutz] = useState(false);
+  const mitDatenschutz = datenschutzFertig();
 
   const anlegen = async (ev) => {
     ev.preventDefault();
     if (status) return;
     const mangel = benutzernameFehler(name) || emailFehler(email) || passwortFehler(passwort);
     if (mangel) { setFehler(mangel); return; }
+    if (mitDatenschutz && !gelesen) { setFehler("Bitte bestätige, dass du die Datenschutzerklärung gelesen hast."); return; }
     setStatus("laedt"); setFehler("");
     const schluessel = await passwortSchluessel(name, passwort);
     const r = await anfrage("/registrieren", { methode: "POST", ohneToken: true,
@@ -4408,6 +4446,15 @@ function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck 
       <form className="panel" onSubmit={anlegen} noValidate>
         <EmailFeld email={email} setEmail={setEmail} />
         <PasswortFelder name={name} setName={setName} passwort={passwort} setPasswort={setPasswort} neu />
+        {mitDatenschutz && <>
+          <label className="umschalter">
+            <input type="checkbox" checked={gelesen} onChange={e => setGelesen(e.target.checked)} />
+            <span>Ich habe die Datenschutzerklärung gelesen.</span>
+          </label>
+          <p style={{ margin: "8px 0 0" }}>
+            <button type="button" className="textknopf" onClick={() => setDatenschutz(true)}>Datenschutzerklärung ansehen</button>
+          </p>
+        </>}
         <Fehlerzeile text={fehler} />
         <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
           <button type="submit" className="btn primaer" disabled={!name.trim() || !email.trim() || !passwort || !!status}>
@@ -4416,6 +4463,7 @@ function KontoAnlegen({ einladung, server, anfrage, setSitzung, fertig, zurueck 
         </div>
         <p className="klein ton" style={{ margin: "12px 0 0" }}>Server: {server.replace(/^https?:\/\//, "")}</p>
       </form>
+      {datenschutz && <DatenschutzBlatt schliessen={() => setDatenschutz(false)} />}
     </div>
   );
 }
@@ -5289,6 +5337,7 @@ function FarbWahl({ theme, farbwahl, setFarbwahl }) {
 
 function EinstellungenView({ timerPush, kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto, levelAktiv, setLevelAktiv }) {
   const backupRef = useRef(null);
+  const [datenschutz, setDatenschutz] = useState(false);
   const [wert, setWert] = useState(apiKey);
   const [oaWert, setOaWert] = useState(openAiKey);
   const [zeigen, setZeigen] = useState(false);
@@ -5437,6 +5486,20 @@ function EinstellungenView({ timerPush, kiAktiv, setKiAktiv, apiKey, speichernKe
             onChange={e => { backupImport(e.target.files[0]); e.target.value = ""; }} />
         </div>
       </section>
+      <section className="gruppe">
+        <h2>{datenschutzFertig() ? "Datenschutz & Quellen" : "Quellen"}</h2>
+        <div className="panel">
+          {datenschutzFertig() && <button className="btn leise" style={{ marginBottom: 14 }} onClick={() => setDatenschutz(true)}>Datenschutzerklärung</button>}
+          <h3>Datenquellen</h3>
+          <p className="klein ton rechtstext" style={{ maxWidth: 560 }}>
+            {mitLinks("Kategorien der Einkaufsliste: eigene Wortliste und [Open Food Facts](https://world.openfoodfacts.org), Datenbank unter der [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).")}
+          </p>
+          <p className="klein ton rechtstext" style={{ maxWidth: 560 }}>
+            {mitLinks("Nährwerte: Max Rubner-Institut (2025), [Bundeslebensmittelschlüssel 4.0](https://doi.org/10.25826/Data20251217-134202-0), Lizenz [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de), Auszug, gerundet.")}
+          </p>
+        </div>
+      </section>
+      {datenschutz && <DatenschutzBlatt schliessen={() => setDatenschutz(false)} />}
       <p className="klein ton status">
         Verbindung: {online ? "online" : "offline"}
         {kiAktiv && <> · KI: {openai ? "OpenAI" : "Anthropic"}, API-Key {hatKey ? "hinterlegt" : "noch nicht hinterlegt"}</>}
