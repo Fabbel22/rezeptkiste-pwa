@@ -3,7 +3,7 @@
    (worker/index.mjs) genutzt, damit beide sich exakt gleich verhalten.
    Nutzt nur Web-Standards (crypto.getRandomValues), läuft in Node 20+ und Workers. */
 
-import { startEintraege, statistikAusHistorie, statistikErgaenzen } from "./statistik.mjs";
+import { startEintraege, statistikAusHistorie, statistikErgaenzen, statistikVergessen } from "./statistik.mjs";
 
 export const MAX_ARTIKEL = 500;
 export const MAX_BODY = 300 * 1024;
@@ -176,6 +176,26 @@ export function historieSeite(liste, { vor, limit } = {}) {
   const passend = (liste.historie || []).filter((e) => !(grenze > 0) || e.nr < grenze);
   const eintraege = passend.slice(-anzahl).reverse();
   return { eintraege, mehr: passend.length > anzahl };
+}
+
+/** IDs aller Konten, die mit Namen in Verlauf oder Statistik einer Liste stehen. */
+export function kontenInListe(liste) {
+  const ids = new Set();
+  for (const e of liste.historie || []) if (e.akteur && e.akteur.art === "konto") ids.add(e.akteur.nutzer_id);
+  const { zeilen = [], marken = [] } = liste.statistik || {};
+  for (const z of [...zeilen, ...marken]) if (String(z.nutzer).startsWith("konto:")) ids.add(z.nutzer.slice(6));
+  return [...ids];
+}
+
+/** Entfernt Name und ID eines gelöschten Kontos. Die Einträge selbst und die Aufbewahrungsfrist bleiben. */
+export function kontoVergessen(liste, nutzerId) {
+  return {
+    ...liste,
+    historie: (liste.historie || []).map((e) => (e.akteur && e.akteur.art === "konto" && e.akteur.nutzer_id === nutzerId
+      ? { ...e, akteur: { art: "geloescht" } } : e)),
+    ...(liste.statistik ? { statistik: statistikVergessen(liste.statistik, nutzerId) } : {}),
+    ...(liste.gemeldet ? { gemeldet: liste.gemeldet.filter((id) => id !== nutzerId) } : {}),
+  };
 }
 
 export function istAbgelaufen(liste, jetzt = Date.now()) {

@@ -446,7 +446,33 @@ async function sitzungLoeschen({ db, request, jetzt }, id) {
 }
 
 // Die Zeile bleibt (für spätere Verweise, z. B. Kisten), wird aber anonymisiert.
-const kontoEntfernen = (db, nutzerId, jetzt) => db.batch([
+async function kontoEntfernen({ db, env, jetzt }, nutzerId) {
+  await kontoDatenLoeschen(db, nutzerId, jetzt);
+  // Das Konto ist jetzt gelöscht, auch wenn eine Liste gerade nicht erreichbar ist
+  await ausListenEntfernen(db, env).catch((e) => console.error("Name nicht aus allen Listen entfernt:", e.message));
+}
+
+/**
+ * Entfernt gelöschte Konten aus Verlauf und Statistik gemeinsamer Listen. Nimmt alle offenen
+ * Einträge mit, also auch, was bei einem früheren Löschen fehlgeschlagen ist.
+ */
+async function ausListenEntfernen(db, env) {
+  if (!env.LISTEN) return;
+  const { results } = await db.prepare(
+    `SELECT l.nutzer_id, l.objekt_id FROM listen_konten l JOIN nutzer n ON n.id = l.nutzer_id
+      WHERE n.geloescht_am IS NOT NULL ORDER BY n.geloescht_am DESC LIMIT 300`,
+  ).all();
+  for (let i = 0; i < results.length; i += 5) {
+    await Promise.all(results.slice(i, i + 5).map(async ({ nutzer_id, objekt_id }) => {
+      try {
+        await env.LISTEN.get(env.LISTEN.idFromString(objekt_id)).bearbeite("vergessen", { nutzerId: nutzer_id });
+        await db.prepare("DELETE FROM listen_konten WHERE nutzer_id = ? AND objekt_id = ?").bind(nutzer_id, objekt_id).run();
+      } catch (e) { console.error("Name nicht aus Liste entfernt:", e.message); }
+    }));
+  }
+}
+
+const kontoDatenLoeschen = (db, nutzerId, jetzt) => db.batch([
   db.prepare("DELETE FROM passkeys WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(nutzerId),
@@ -460,12 +486,12 @@ const kontoEntfernen = (db, nutzerId, jetzt) => db.batch([
   db.prepare("UPDATE nutzer SET anzeigename = '', email = NULL, benutzername = NULL, passwort_hash = NULL, passwort_salz = NULL, geloescht_am = ? WHERE id = ?").bind(jetzt, nutzerId),
 ]);
 
-async function kontoLoeschen({ db, request, jetzt }) {
+async function kontoLoeschen({ db, env, request, jetzt }) {
   const { nutzer } = await mussAngemeldetSein(db, request, jetzt);
   if (nutzer.rolle === "admin" && (await aktiveAdmins(db)) <= 1) {
     throw new Fehler(409, "Du bist der letzte Admin – ernenne zuerst jemand anderen zum Admin");
   }
-  await kontoEntfernen(db, nutzer.id, jetzt);
+  await kontoEntfernen({ db, env, jetzt }, nutzer.id);
   return [200, { ok: true }];
 }
 
@@ -538,13 +564,13 @@ async function adminNutzerAendern({ db, request, jetzt }, id) {
   return [200, { id: ziel.id, rolle, gesperrt }];
 }
 
-async function adminNutzerEntfernen({ db, request, jetzt }, id) {
+async function adminNutzerEntfernen({ db, env, request, jetzt }, id) {
   await mussAdminSein(db, request, jetzt);
   const ziel = await zielKonto(db, id);
   if (ziel.rolle === "admin" && !ziel.gesperrt_am && (await aktiveAdmins(db)) <= 1) {
     throw new Fehler(409, "Das ist der letzte Admin – ernenne zuerst jemand anderen zum Admin");
   }
-  await kontoEntfernen(db, ziel.id, jetzt);
+  await kontoEntfernen({ db, env, jetzt }, ziel.id);
   return [200, { ok: true }];
 }
 

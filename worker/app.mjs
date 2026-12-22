@@ -8,7 +8,7 @@
    Nach 90 Tagen ohne Änderung löscht ein Alarm die Liste. */
 import {
   AUFBEWAHRUNG_MS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern,
-  neueListe, neueListeId, parseBody, statistikAntwort, statistikVon,
+  kontenInListe, kontoVergessen, neueListe, neueListeId, parseBody, statistikAntwort, statistikVon,
 } from "../server/kern.mjs";
 import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
 import { bearbeiteRezeptSync } from "./rezepte.mjs";
@@ -102,15 +102,65 @@ export async function bearbeiteAnfrage(request, env, ctx) {
 
 /** Logik des Durable Objects für genau eine Liste. ctx ist der DurableObjectState. */
 export class ListenLogik {
-  constructor(ctx) {
+  constructor(ctx, env = {}) {
     this.ctx = ctx;
+    this.db = env.DB;
   }
 
   async bearbeite(aktion, daten) {
+    if (aktion === "vergessen") return this.vergessen([daten.nutzerId]);
+    const ergebnis = await this.ausfuehren(aktion, daten);
+    // Schlägt das fehl (z. B. Datenbank nicht erreichbar), versucht es die nächste Anfrage erneut
+    if (ergebnis.status === 200) await this.kontenMelden().catch((e) => console.error("Konten der Liste nicht gemeldet:", e.message));
+    return ergebnis;
+  }
+
+  /**
+   * Trägt neue Namen dieser Liste in die Datenbank ein (einmal je Konto), damit der Worker sie beim
+   * Löschen des Kontos wiederfindet. Ist ein Konto schon gelöscht, verschwindet sein Name sofort.
+   */
+  async kontenMelden() {
+    if (!this.db) return;
+    const speicher = this.ctx.storage;
+    const vorher = await speicher.get("liste");
+    if (!vorher) return;
+    const neue = kontenInListe(vorher).filter((id) => !(vorher.gemeldet || []).includes(id));
+    if (!neue.length) return;
+    // In einem Schritt prüfen und eintragen, falls das Konto gerade gelöscht wird
+    const { results } = await this.db.prepare(
+      `INSERT INTO listen_konten (nutzer_id, objekt_id)
+       SELECT n.id, ?1 FROM json_each(?2) j JOIN nutzer n ON n.id = j.value AND n.geloescht_am IS NULL WHERE true
+       ON CONFLICT (nutzer_id, objekt_id) DO UPDATE SET objekt_id = excluded.objekt_id
+       RETURNING nutzer_id`,
+    ).bind(String(this.ctx.id), JSON.stringify(neue)).all();
+    const aktiv = new Set(results.map((z) => z.nutzer_id));
+    await this.vergessen(neue.filter((id) => !aktiv.has(id)), neue.filter((id) => aktiv.has(id)));
+  }
+
+  /** Liest die Liste frisch: Während der Datenbankabfrage kann sie sich geändert haben. */
+  async vergessen(ids, gemeldet = []) {
+    const speicher = this.ctx.storage;
+    let liste = await speicher.get("liste");
+    if (!liste) return { status: 404 };
+    for (const id of ids) liste = kontoVergessen(liste, id);
+    const drin = new Set(kontenInListe(liste));
+    liste = { ...liste, gemeldet: [...new Set([...(liste.gemeldet || []), ...gemeldet])].filter((id) => drin.has(id)) };
+    await speicher.put("liste", liste);
+    return { status: 200 };
+  }
+
+  /** Liste löschen, samt der Einträge in der Datenbank. */
+  async aufraeumen() {
+    await this.ctx.storage.deleteAll();
+    if (this.db) await this.db.prepare("DELETE FROM listen_konten WHERE objekt_id = ?").bind(String(this.ctx.id)).run()
+      .catch((e) => console.error("Konten der Liste nicht ausgetragen:", e.message));
+  }
+
+  async ausfuehren(aktion, daten) {
     const speicher = this.ctx.storage;
     let liste = await speicher.get("liste");
     if (liste && istAbgelaufen(liste)) {
-      await speicher.deleteAll();
+      await this.aufraeumen();
       liste = undefined;
     }
 
@@ -144,7 +194,7 @@ export class ListenLogik {
 
   async alarm() {
     const liste = await this.ctx.storage.get("liste");
-    if (!liste || istAbgelaufen(liste)) await this.ctx.storage.deleteAll();
+    if (!liste || istAbgelaufen(liste)) await this.aufraeumen();
     else await this.ctx.storage.setAlarm(liste.aktualisiert + AUFBEWAHRUNG_MS);
   }
 }

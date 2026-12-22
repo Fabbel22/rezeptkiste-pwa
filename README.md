@@ -240,7 +240,8 @@ Updates: nach Änderungen an `worker/` oder `server/kern.mjs` erneut `npx wrangl
 Lokal ausprobieren mit `npx wrangler dev`; die Sync-Tests laufen mit
 `SYNC_TEST_URL=http://localhost:8787 npm test` auch gegen den Node-Server (der Worker verlangt
 seit der Anmeldepflicht eine Sitzung, dafür gibt es `test/listen-anmeldung.test.mjs`).
-Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
+Fehlermeldungen und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*. Einzelne Anfragen
+werden bewusst nicht protokolliert (`invocation_logs: false`), weil darin IP-Adressen stünden.
 
 Cloudflare baut außerdem für jeden Branch eine Vorschau (`npx wrangler preview`, Einstellungen im
 Block `previews` in `worker/wrangler.jsonc`). Sie hat eigene, leere Listen und keine
@@ -344,6 +345,9 @@ Admin-Sitzung, sonst 403): `GET /api/konto/admin/nutzer`, `PATCH /api/konto/admi
 Dafür braucht die Datenbank die Migration `0002_mitglieder.sql` (Spalte `gesperrt_am`, öffentliche
 Einladungs-ID), die Anmeldung mit Passwort `0004_passwort.sql`. **Reihenfolge beim Ausrollen:** erst
 `npx wrangler d1 migrations apply rezeptkiste-konten --remote`, dann den Worker deployen, dann die App.
+
+**Konto gelöscht:** In gemeinsamen Listen steht danach „Gelöschter Nutzer“ statt des Namens. Dafür merkt sich
+die Tabelle `listen_konten` (Migration `0008_listen_konten.sql`), in welchen Listen ein Name vorkommt.
 
 ## Rezepte auf allen Geräten (Konto)
 
