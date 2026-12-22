@@ -14,7 +14,7 @@ import {
   zutatenJeSchritt, schritteMitZutaten,
 } from "./logik.mjs";
 import {
-  STANDARD_KONTO_SERVER, formatiereCode, istVollstaendigerCode, liesEinladung, einladungsLink,
+  STANDARD_KONTO_SERVER, liesEinladung, einladungsLink,
   PASSWORT_MIN, benutzernameFehler, emailFehler, passwortFehler, passwortSchluessel, liesPasswortLink, passwortLink,
   geraetVorschlag, kontoFehlerText, kontoAnfrage, kurzesDatum,
   erstellOptionenAusJson, anmeldeOptionenAusJson, erstellAntwortAlsJson, anmeldeAntwortAlsJson,
@@ -424,7 +424,6 @@ button.menuezeile,label.menuezeile{cursor:pointer;}
   max-height:92vh;overflow:auto;box-shadow:0 -8px 30px rgba(0,0,0,.2);}
 @media (min-width:720px){ .sheet-hg{align-items:center;} .sheet{border-radius:16px;} }
 /* Konto */
-.konto-codefeld{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;}
 .konto-geraete{list-style:none;margin:6px 0 0;padding:0;}
 .konto-geraete li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--linie);}
 .konto-geraete li:last-child{border-bottom:0;}
@@ -594,17 +593,23 @@ function sichereKiAktiv(an) { try { localStorage.setItem(P + "ki", an ? "an" : "
 // „Alles auf einer Seite“ bleibt gemerkt, sonst wird geführt angelegt
 function ladeGefuehrt() { try { return localStorage.getItem(P + "anlegen") !== "seite"; } catch (e) { return true; } }
 function sichereGefuehrt(an) { try { localStorage.setItem(P + "anlegen", an ? "gefuehrt" : "seite"); } catch (e) {} }
-function ladeSyncUrl() { try { return localStorage.getItem(P + "syncurl") || ""; } catch (e) { return ""; } }
-function sichereSyncUrl(u) { try { localStorage.setItem(P + "syncurl", u); } catch (e) {} }
 /* Gerätename (früher für den Verlauf, jetzt nur noch Vorschlag für den Namen der Sitzung) */
 function ladeGeraetename() { try { return localStorage.getItem(P + "geraetename") || ""; } catch (e) { return ""; } }
 /* Sitzungs-Token eines Kontos – wird gesetzt, sobald es eine Anmeldung gibt (noch keine Oberfläche dafür) */
 function ladeSitzung() { try { return localStorage.getItem(P + "sitzung") || ""; } catch (e) { return ""; } }
 function sichereSitzung(t) { try { if (t) localStorage.setItem(P + "sitzung", t); else localStorage.removeItem(P + "sitzung"); } catch (e) {} }
-/* Server des Kontos: aus der Einladung übernommen, sonst Sync-Server, sonst der Standard-Worker */
+/* Server für Konto und gemeinsame Listen: aus der Einladung übernommen, sonst der Standard-Worker */
 function ladeKontoServer() { try { return localStorage.getItem(P + "kontoserver") || ""; } catch (e) { return ""; } }
 function sichereKontoServer(u) { try { if (u) localStorage.setItem(P + "kontoserver", u); else localStorage.removeItem(P + "kontoserver"); } catch (e) {} }
-const kontoServer = (syncUrl) => ladeKontoServer() || String(syncUrl || "").trim() || STANDARD_KONTO_SERVER;
+const kontoServer = () => ladeKontoServer() || STANDARD_KONTO_SERVER;
+/* Früher stand die Adresse als Sync-Server in den Einstellungen. Wer darüber angemeldet ist, bleibt auf seinem Server. */
+(function syncAdresseUebernehmen() {
+  try {
+    const alt = (localStorage.getItem(P + "syncurl") || "").trim();
+    if (alt && ladeSitzung() && !ladeKontoServer()) sichereKontoServer(alt);
+    localStorage.removeItem(P + "syncurl");
+  } catch (e) {}
+})();
 const sitzungsGeraet = () => ladeGeraetename() || geraetVorschlag(typeof navigator !== "undefined" ? navigator.userAgent : "");
 function ladeZuletzt() {
   try { const j = JSON.parse(localStorage.getItem(P + "zuletzt") || "[]"); return Array.isArray(j) ? j.map(String) : []; }
@@ -900,13 +905,6 @@ function rezeptAlsText(r) {
   const s = r.schritte.map((x, i) => (i + 1) + ". " + x).join("\n");
   return kopf + (r.beschreibung ? "\n" + r.beschreibung : "")
     + "\n\nZutaten:\n" + z + "\n\nZubereitung:\n" + s + "\n\n– geteilt aus der Rezeptkiste";
-}
-
-function listeAlsText(name, artikel) {
-  return name + ":\n" + artikel.map(a =>
-    (a.checked ? "[x] " : "[ ] ") + [fmtMenge(a.menge), a.einheit, a.name].filter(Boolean).join(" ")
-    + (a.notiz ? " (" + a.notiz + ")" : "")
-  ).join("\n") + "\n\n– geteilt aus der Rezeptkiste";
 }
 
 function jsonDatei(obj, name) {
@@ -2050,7 +2048,7 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
   const abgleichen = async (id) => {
     const l = ((ekRef.current || {}).listen || []).find(x => x.id === id);
     const s = l && l.sync;
-    if (!s || !syncUrl || laeuft.current[id]) return;
+    if (!s || laeuft.current[id]) return;
     if (!ladeSitzung()) { markiere(id, false); return; } // pausiert bis zur Anmeldung
     if (typeof navigator !== "undefined" && !navigator.onLine) { markiere(id, false); return; }
     laeuft.current[id] = true;
@@ -2088,7 +2086,7 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
 
   const syncIds = (einkauf.listen || []).filter(l => l.sync).map(l => l.id).join(",");
   useEffect(() => {
-    if (!aktiv || !syncIds || !syncUrl || !sitzung) return;
+    if (!aktiv || !syncIds || !sitzung) return;
     const alle = () => syncIds.split(",").forEach(abgleichen);
     alle();
     const t = setInterval(alle, 4000);
@@ -2278,16 +2276,6 @@ function useOffKategorien(einkauf, aktiv, online) {
 const mengeText = (a) => [fmtMenge(a.menge), a.einheit].filter(Boolean).join(" ");
 // Was unter dem Namen steht: die Notiz. Einträge aus Rezepten haben noch Menge und Einheit, die stehen davor.
 const zusatzText = (a) => [mengeText(a), a.notiz].filter(Boolean).join(", ");
-const artikelAusDatei = (roh) => roh.map(a => ({
-  key: a.key || "imp-" + uid(),
-  name: String(a.name || ""),
-  einheit: String(a.einheit || ""),
-  menge: a.menge === null || a.menge === undefined || a.menge === "" ? null : parseNum(a.menge),
-  notiz: String(a.notiz || ""),
-  checked: !!a.checked,
-  quellen: Array.isArray(a.quellen) ? a.quellen.map(String) : [],
-})).filter(a => a.name);
-
 function syncStatus(l, verbunden, angemeldet = true) {
   if (!l.sync) return null;
   const ok = angemeldet && verbunden[l.id] !== false;
@@ -2345,7 +2333,7 @@ function MenueZeile({ icon, text, info, rot, weiter, onClick }) {
 }
 
 /* Alle Aktionen einer Liste an einem Ort: das ⋯-Menü, gleich in der Übersicht und in der geöffneten Liste */
-function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, teilen, melde, syncUrl, zumAnmelden, schliessen }) {
+function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, melde, syncUrl, zumAnmelden, schliessen }) {
   const [blatt, setBlatt] = useState("menue");
   const [sicher, setSicher] = useState(null);
   const nameRef = useRef(null);
@@ -2367,8 +2355,7 @@ function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, teilen, me
     schliessen();
   };
 
-  if (blatt === "teilen") return <TeilenSheet liste={liste} sync={sync} setEinkauf={setEinkauf} syncUrl={syncUrl}
-    alsDatei={() => teilen(liste)} melde={melde} zumAnmelden={zumAnmelden} schliessen={schliessen} />;
+  if (blatt === "teilen") return <TeilenSheet liste={liste} sync={sync} setEinkauf={setEinkauf} syncUrl={syncUrl} melde={melde} zumAnmelden={zumAnmelden} schliessen={schliessen} />;
   if (blatt === "verlauf") return <VerlaufSheet liste={liste} syncUrl={syncUrl} sync={sync} schliessen={schliessen} />;
   if (blatt === "name") return (
     <Blatt titel="Liste umbenennen" schliessen={schliessen}>
@@ -2417,7 +2404,7 @@ function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, teilen, me
 }
 
 /* Übersicht: nur die Listen. Alles zum Anlegen steckt hinter „Neu“, alles zu einer Liste hinter ihrem ⋯ */
-function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, teilen, sync, oeffnen, vorauswahl, melde, syncUrl, startCode, zumAnmelden }) {
+function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, sync, oeffnen, vorauswahl, melde, syncUrl, startCode, zumAnmelden }) {
   const listen = einkauf.listen || [];
   const aktiv = listen.filter(listeIstAktiv);
   const inaktiv = listen.filter(l => !listeIstAktiv(l));
@@ -2434,7 +2421,6 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, teile
   const [menueId, setMenueId] = useState(null);
   const nameRef = useRef(null);
   const [beitrittCode, setBeitrittCode] = useState(startCode || "");
-  const dateiRef = useRef(null);
 
   const anlegen = (liste) => {
     setEinkauf(prev => ({ ...prev, listen: [...(prev.listen || []), liste] }));
@@ -2457,7 +2443,6 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, teile
       zumAnmelden();
       return;
     }
-    if (!syncUrl) { setBlatt("beitreten"); melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
     try {
       const res = await holeListe(syncUrl, id);
       const l = anlegen(neueEinkaufsliste("Gemeinsame Liste", {
@@ -2477,21 +2462,6 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, teile
     if (sync.angemeldet) beitreten(startCode);
     else try { localStorage.setItem(BEITRITT_OFFEN, String(startCode)); } catch (e) {}
   }, []);
-
-  const geteilteListeLaden = async (file) => {
-    if (!file) return;
-    try {
-      const j = JSON.parse(await file.text());
-      const roh = j && j.typ === "einkaufsliste" && Array.isArray(j.artikel)
-        ? j.artikel : (Array.isArray(j) ? j : null);
-      if (!roh) throw new Error("keine Einkaufsliste erkannt");
-      const l = anlegen(neueEinkaufsliste(String((j && j.name) || "Geteilte Liste"), { artikel: artikelAusDatei(roh) }));
-      melde("Geteilte Liste übernommen.");
-      oeffnen(l.id);
-    } catch (e) {
-      melde("Import fehlgeschlagen: " + (e.message || "ungültige Datei"));
-    }
-  };
 
   const anzahlRezepte = Object.keys(auswahl).length;
   // Zutaten aus Rezepten gehen nur in aktive Listen
@@ -2571,16 +2541,12 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, teile
         </details>
       )}
 
-      <input ref={dateiRef} type="file" accept=".json,application/json" style={{ display: "none" }}
-        onChange={e => { geteilteListeLaden(e.target.files[0]); e.target.value = ""; }} />
-
       {blatt === "neu" && (
         <Blatt titel="Neue Liste" schliessen={zu}>
           <div className="menuegruppe">
             <MenueZeile icon="plus" text="Leere Liste" weiter onClick={() => setBlatt("leer")} />
             <MenueZeile icon="buch" text="Aus Rezepten" info="Rezepte und Zutaten auswählen" weiter onClick={() => setBlatt("rezepte")} />
             <MenueZeile icon="leute" text="Gemeinsamer Liste beitreten" info="Mit Code oder Einladungslink" weiter onClick={() => setBlatt("beitreten")} />
-            <MenueZeile icon="import" text="Aus Datei laden" info="Eine als Datei geteilte Liste" onClick={() => { zu(); dateiRef.current.click(); }} />
           </div>
         </Blatt>
       )}
@@ -2618,19 +2584,18 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, umbenennen, loeschen, teile
           ) : <>
             <p className="klein ton">
               Hat dir jemand einen Code oder Einladungslink geschickt? Die gemeinsame Liste kommt als neue Liste dazu.
-              {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}
             </p>
             <input value={beitrittCode} placeholder="Code oder Einladungslink" aria-label="Code oder Einladungslink"
               onChange={e => setBeitrittCode(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") beitreten(beitrittCode); }} />
-            <button className="btn primaer" disabled={!syncUrl || !beitrittCode.trim()} style={{ marginTop: 12, width: "100%" }}
+            <button className="btn primaer" disabled={!beitrittCode.trim()} style={{ marginTop: 12, width: "100%" }}
               onClick={() => beitreten(beitrittCode)}>Beitreten</button>
           </>}
         </Blatt>
       )}
 
       {menueListe && <ListenMenue key={menueListe.id} liste={menueListe} sync={sync} setEinkauf={setEinkauf}
-        umbenennen={umbenennen} loeschen={loeschen} teilen={teilen} melde={melde} syncUrl={syncUrl}
+        umbenennen={umbenennen} loeschen={loeschen} melde={melde} syncUrl={syncUrl}
         zumAnmelden={zumAnmelden} schliessen={() => setMenueId(null)} />}
     </div>
   );
@@ -2787,9 +2752,9 @@ function ArtikelEingabe({ hinzufuegen, ausRezepten }) {
   );
 }
 
-/* Alles zum Teilen einer Liste: gemeinsame Liste starten, einladen, Status, verlassen, als Datei. Geteilt wird immer per eigenem Knopfdruck, weil iOS den
+/* Alles zum Teilen einer Liste: gemeinsame Liste starten, einladen, Status, verlassen. Geteilt wird immer per eigenem Knopfdruck, weil iOS den
    Teilen-Dialog nur direkt nach einem Tippen öffnet (nicht erst nach einer Server-Antwort). */
-function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnmelden, schliessen }) {
+function TeilenSheet({ liste, sync, setEinkauf, syncUrl, melde, zumAnmelden, schliessen }) {
   const [admin, setAdmin] = useState(null);
   const [neuerLink, setNeuerLink] = useState("");
   const [laeuft, setLaeuft] = useState(false);
@@ -2798,8 +2763,7 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnm
   const s = liste.sync;
   const verbunden = sync.verbunden[liste.id] !== false;
   const ausstehend = s ? (s.ausstehend || []).length : 0;
-  const server = kontoServer(syncUrl);
-  const anfrage = (pfad, opts) => kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: ladeSitzung(), ...opts });
+  const anfrage = (pfad, opts) => kontoAnfrage((u, i) => fetch(u, i), syncUrl, pfad, { token: ladeSitzung(), ...opts });
   useEffect(() => {
     if (!angemeldet) return;
     let da = true;
@@ -2807,7 +2771,6 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnm
     return () => { da = false; };
   }, [angemeldet]);
   const starteGemeinsam = async () => {
-    if (!syncUrl) { melde("Trag zuerst die Sync-Server-URL in den Einstellungen ein."); return; }
     try {
       const res = await erstelleListe(syncUrl, liste.artikel);
       setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({
@@ -2816,7 +2779,7 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnm
       melde("Gemeinsame Liste gestartet – teile die Einladung.");
     } catch (e) {
       if (sync.pruefeAbmeldung(e)) { melde("Bitte erneut anmelden, um die Liste zu teilen."); return; }
-      melde("Sync-Server nicht erreichbar: " + (e.message || "unbekannter Fehler"));
+      melde("Server nicht erreichbar: " + (e.message || "unbekannter Fehler"));
     }
   };
   const verlassen = () => {
@@ -2843,7 +2806,7 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnm
     const r = await anfrage("/einladungen", { methode: "POST", body: { rolle: "nutzer" } });
     setLaeuft(false);
     if (!r.ok) { melde(kontoFehlerText(r)); return; }
-    setNeuerLink(einladungsLink(location.origin + location.pathname, r.daten.einladung, server, s.listeId));
+    setNeuerLink(einladungsLink(location.origin + location.pathname, r.daten.einladung, syncUrl, s.listeId));
   };
   const linkSenden = async () => {
     const text = "Mach bei unserer Einkaufsliste „" + liste.name + "“ mit! Öffne den Link und leg dein Konto an "
@@ -2863,9 +2826,8 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnm
           <AnmeldeHinweis zumAnmelden={zumAnmelden}
             text="Zum Teilen und Synchronisieren bitte anmelden. Diese Liste funktioniert auf diesem Gerät auch ohne Konto." />
         ) : <>
-          <p className="klein ton">Alle Eingeladenen sehen diese Liste und können abhaken, ergänzen und bearbeiten, auch während jemand im Laden steht.
-            {!syncUrl && " Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen."}</p>
-          <button className="btn primaer" disabled={!syncUrl || laeuft} onClick={teilen}>Gemeinsame Liste starten</button>
+          <p className="klein ton">Alle Eingeladenen sehen diese Liste und können abhaken, ergänzen und bearbeiten, auch während jemand im Laden steht.</p>
+          <button className="btn primaer" disabled={laeuft} onClick={teilen}>Gemeinsame Liste starten</button>
         </>}
       </> : <>
         <p className="klein" style={{ margin: "10px 0 0" }}>
@@ -2899,12 +2861,11 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, alsDatei, melde, zumAnm
           )}
         </>}
       </>}
-      {(liste.artikel.length > 0 || s) && (
+      {s && (
         <div className="menuegruppe" style={{ marginTop: 18 }}>
-          {s && angemeldet && <MenueZeile icon="uhr" text="Jetzt aktualisieren" onClick={() => sync.abgleichen(liste.id)} />}
-          {liste.artikel.length > 0 && <MenueZeile icon="import" text="Als Datei teilen" info="Kopie zum Verschicken, ohne Abgleich" onClick={alsDatei} />}
-          {s && <MenueZeile icon="leute" rot text={sicher ? "Wirklich verlassen?" : "Gemeinsame Liste verlassen"}
-            info="Die Liste bleibt als Kopie auf diesem Gerät" onClick={verlassen} />}
+          {angemeldet && <MenueZeile icon="uhr" text="Jetzt aktualisieren" onClick={() => sync.abgleichen(liste.id)} />}
+          <MenueZeile icon="leute" rot text={sicher ? "Wirklich verlassen?" : "Gemeinsame Liste verlassen"}
+            info="Die Liste bleibt als Kopie auf diesem Gerät" onClick={verlassen} />
         </div>
       )}
     </Blatt>
@@ -3015,7 +2976,7 @@ function RezeptSheet({ rezepte, hinzufuegen, schliessen }) {
 }
 
 /* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im ⋯-Menü der Liste */
-function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
+function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenennen, loeschen, setEinkauf, melde, syncUrl, zumAnmelden }) {
   const [bearbeite, setBearbeite] = useState(null);
   const [menue, setMenue] = useState(false);
   const [ausRezept, setAusRezept] = useState(false);
@@ -3104,7 +3065,7 @@ function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenen
       </>}
 
       {menue && <ListenMenue liste={liste} sync={sync} setEinkauf={setEinkauf} umbenennen={umbenennen} loeschen={loeschen}
-        teilen={teilen} melde={melde} syncUrl={syncUrl} zumAnmelden={zumAnmelden} schliessen={() => setMenue(false)} />}
+        melde={melde} syncUrl={syncUrl} zumAnmelden={zumAnmelden} schliessen={() => setMenue(false)} />}
 
       {aktuellBearbeitet && (
         <ArtikelSheet key={aktuellBearbeitet.key} artikel={aktuellBearbeitet} nachschlagen={nachschlagen}
@@ -3122,14 +3083,14 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
   const s = liste.sync;
   const [eintraege, setEintraege] = useState([]);
   const [mehr, setMehr] = useState(false);
-  const [status, setStatus] = useState(s && syncUrl && sync.angemeldet ? "laedt" : "fertig");
+  const [status, setStatus] = useState(s && sync.angemeldet ? "laedt" : "fertig");
   useEffect(() => {
     const esc = (e) => { if (e.key === "Escape") schliessen(); };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, []);
   const laden = async (vor) => {
-    if (!s || !syncUrl || !sync.angemeldet) return;
+    if (!s || !sync.angemeldet) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setStatus("offline"); return; }
     setStatus("laedt");
     try {
@@ -3156,8 +3117,6 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
         {!s ? (
           <p className="klein ton">Den Verlauf gibt es nur bei geteilten Listen. Starte unter „Teilen und einladen“ eine
             gemeinsame Liste – ab dann siehst du hier, wer was hinzugefügt, geändert oder abgehakt hat.</p>
-        ) : !syncUrl ? (
-          <p className="klein ton">Für den Verlauf braucht die App die Sync-Server-URL (Mehr → Einstellungen).</p>
         ) : !sync.angemeldet ? (
           <p className="klein ton">Den Verlauf gibt es nur angemeldet (Mehr → Einstellungen → Konto).</p>
         ) : <>
@@ -3207,7 +3166,7 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
    Anlegen per Einladungslink, Anmelden mit Benutzername und Passwort, Kontoseite.
    Ohne Konto funktioniert die App wie bisher; alle Daten bleiben lokal auf dem Gerät. */
 function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, anzahlRezepte }) {
-  const server = (einladung && einladung.server) || (ruecksetzen && ruecksetzen.server) || kontoServer(syncUrl);
+  const server = (einladung && einladung.server) || (ruecksetzen && ruecksetzen.server) || syncUrl;
   const anfrage = async (pfad, opts = {}) => {
     const r = await kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: opts.ohneToken ? undefined : sitzung, ...opts });
     if (r.abgemeldet) abgemeldet();
@@ -3556,19 +3515,17 @@ function PasswortNeu({ link, anfrage, setSitzung, fertig, zurueck }) {
 function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck }) {
   const [name, setName] = useState("");
   const [passwort, setPasswort] = useState("");
-  const [mitCode, setMitCode] = useState(false); // nur für Konten, die noch kein Passwort haben
-  const [code, setCode] = useState("");
   const [status, setStatus] = useState(null);
   const [fehler, setFehler] = useState("");
   const anmelden = async (ev) => {
     ev.preventDefault();
-    if (status || (mitCode ? !istVollstaendigerCode(code) : !name.trim() || !passwort)) return;
+    if (status || !name.trim() || !passwort) return;
     setStatus("laedt"); setFehler("");
-    const body = mitCode ? { code } : { benutzername: name, schluessel: await passwortSchluessel(name, passwort) };
-    const r = await anfrage(mitCode ? "/anmelden/code" : "/anmelden/passwort",
+    const body = { benutzername: name, schluessel: await passwortSchluessel(name, passwort) };
+    const r = await anfrage("/anmelden/passwort",
       { methode: "POST", ohneToken: true, body: { ...body, geraet: sitzungsGeraet() } });
     setStatus(null);
-    if (!r.ok) { setFehler(kontoFehlerText(r, mitCode ? "code" : "passwort")); return; }
+    if (!r.ok) { setFehler(kontoFehlerText(r, "passwort")); return; }
     setSitzung(r.daten.sitzung);
     fertig();
   };
@@ -3578,14 +3535,14 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
     setStatus("passkey"); setFehler(""); setPkHinweis("");
     try {
       const o = await anfrage("/anmelden/passkey/optionen", { methode: "POST", ohneToken: true, body: {} });
-      if (!o.ok) { setFehler(kontoFehlerText(o, "code")); return; }
+      if (!o.ok) { setFehler(kontoFehlerText(o)); return; }
       let cred;
       try { cred = await navigator.credentials.get({ publicKey: anmeldeOptionenAusJson(o.daten.optionen) }); }
       catch (e) { if (istPasskeyAbbruch(e)) setPkHinweis(passkeyFehlerText(e)); else setFehler(passkeyFehlerText(e)); return; }
       if (!cred) return;
       const r = await anfrage("/anmelden/passkey", { methode: "POST", ohneToken: true,
         body: { challengeId: o.daten.challengeId, antwort: anmeldeAntwortAlsJson(cred), geraet: sitzungsGeraet() } });
-      if (!r.ok) { setFehler(r.status === 429 ? kontoFehlerText(r, "code") : passkeyFehlerText(r, "anmelden")); return; }
+      if (!r.ok) { setFehler(r.status === 429 ? kontoFehlerText(r) : passkeyFehlerText(r, "anmelden")); return; }
       setSitzung(r.daten.sitzung);
       fertig();
     } finally { setStatus(null); }
@@ -3598,26 +3555,18 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
       </p>
       <div className="panel">
         <form onSubmit={anmelden}>
-          {mitCode ? <>
-            <label className="feldlabel" htmlFor="konto-code"><b>Wiederherstellungscode</b></label>
-            <input id="konto-code" value={code} placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" autoComplete="one-time-code"
-              autoCapitalize="characters" spellCheck={false} enterKeyHint="go" inputMode="text"
-              className="konto-codefeld" style={{ marginTop: 8 }}
-              onChange={e => { setCode(formatiereCode(e.target.value)); setFehler(""); }} />
-          </> : <PasswortFelder name={name} setName={v => { setName(v); setFehler(""); }}
-            passwort={passwort} setPasswort={v => { setPasswort(v); setFehler(""); }} />}
+          <PasswortFelder name={name} setName={v => { setName(v); setFehler(""); }}
+            passwort={passwort} setPasswort={v => { setPasswort(v); setFehler(""); }} />
           {!online && <p className="klein ton" style={{ margin: "10px 0 0" }}>Du bist offline – Anmelden geht nur mit Internet.</p>}
           <Fehlerzeile text={fehler} />
           <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
-            <button type="submit" className="btn primaer" disabled={!!status || (mitCode ? !istVollstaendigerCode(code) : !name.trim() || !passwort)}>
+            <button type="submit" className="btn primaer" disabled={!!status || !name.trim() || !passwort}>
               {status === "laedt" ? "Wird geprüft …" : "Anmelden"}</button>
             <button type="button" className="btn leise" onClick={zurueck}>Abbrechen</button>
           </div>
         </form>
         <p className="klein ton" style={{ margin: "14px 0 0" }}>
-          {mitCode ? "" : "Passwort vergessen? Ein Admin schickt dir einen Link für ein neues. "}
-          <button type="button" className="btn leise klein" onClick={() => { setMitCode(!mitCode); setFehler(""); }}>
-            {mitCode ? "Mit Benutzername und Passwort anmelden" : "Noch ohne Passwort? Mit Code anmelden"}</button>
+          Passwort vergessen oder noch keins? Ein Admin schickt dir einen Link für ein neues.
         </p>
         {passkeysMoeglich(window) && <>
           <p className="klein ton" style={{ margin: "16px 0 0" }}>Schon einen Passkey in deinem Profil hinterlegt?</p>
@@ -3690,7 +3639,7 @@ function PasswortPanel({ nutzer, anfrage, online, melde, geaendert }) {
     <div className="panel">
       <h3>Passwort</h3>
       {!hat && <p className="klein ton" style={{ maxWidth: 560 }}>
-        Du hast noch keins. Leg es jetzt fest, dann brauchst du keine Wiederherstellungscodes mehr, sie verfallen dabei.
+        Du hast noch keins. Leg es jetzt fest, damit du dich auch auf anderen Geräten anmelden kannst.
       </p>}
       {!offen ? <button className="btn leise" style={{ marginTop: 6 }} onClick={() => setOffen(true)}>Passwort ändern</button> : (
         <form onSubmit={speichern} style={{ marginTop: 8 }}>
@@ -4125,8 +4074,9 @@ function LinkEinfuegen({ oeffnen, melde }) {
   );
 }
 
-/* ---------- Import ---------- */
-function ImportView({ kiAktiv, linkOeffnen, fertig, sammel, fehler, menue, neu, schliessen }) {
+/* ---------- Import ----------
+   Das Blatt hinter dem Plus: selbst schreiben, Datei auswählen oder Link einfügen */
+function HinzufuegenBlatt({ kiAktiv, linkOeffnen, fertig, sammel, fehler, neu, schliessen }) {
   const pdfRef = useRef(null);
   const xmlRef = useRef(null);
   const jsonRef = useRef(null);
@@ -4176,75 +4126,31 @@ function ImportView({ kiAktiv, linkOeffnen, fertig, sammel, fehler, menue, neu, 
     sammel({ gefunden, fehlgeschlagen });
   };
 
-  const dateiFelder = <>
-      {status && <p style={{ marginTop: 16 }}><span className="spinner" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }} />{status}</p>}
-      <input ref={pdfRef} type="file" accept=".pdf,application/pdf" style={{ display: "none" }}
-        onChange={e => { verarbeite(e.target.files[0], "pdf"); e.target.value = ""; }} />
-      <input ref={xmlRef} type="file" accept=".xml,text/xml,application/xml" multiple style={{ display: "none" }}
-        onChange={e => { const d = [...e.target.files]; e.target.value = ""; verarbeiteXml(d); }} />
-      <input ref={jsonRef} type="file" accept=".json,application/json" style={{ display: "none" }}
-        onChange={e => { verarbeite(e.target.files[0], "json"); e.target.value = ""; }} />
-  </>;
-
-  // Das Blatt hinter dem Plus: hier lässt sich eine Datei direkt auswählen
-  if (menue) {
-    return (
-      <div className="sheet-hg" onClick={() => !status && schliessen()}>
-        <div className="sheet" role="dialog" aria-modal="true" aria-label="Rezept hinzufügen" onClick={e => e.stopPropagation()}>
-          <h2>Rezept hinzufügen</h2>
-          <div className="auswahl">
-            <button type="button" disabled={!!status} onClick={neu}><span aria-hidden="true">✍️</span>Selbst schreiben</button>
-            {kiAktiv && <button type="button" disabled={!!status} onClick={() => pdfRef.current && pdfRef.current.click()}><span aria-hidden="true">📄</span>PDF importieren</button>}
-            <button type="button" disabled={!!status} onClick={() => xmlRef.current && xmlRef.current.click()}><span aria-hidden="true">🗂️</span>XML importieren</button>
-            <button type="button" disabled={!!status} onClick={() => jsonRef.current && jsonRef.current.click()}><span aria-hidden="true">🤝</span>Geteilte Rezept-Datei öffnen</button>
-            <button type="button" disabled={!!status} aria-expanded={linkAuf} onClick={() => setLinkAuf(!linkAuf)}><span aria-hidden="true">🔗</span>Link einfügen</button>
-            {linkAuf && <LinkEinfuegen oeffnen={linkOeffnen} melde={fehler} />}
-          </div>
-          {dateiFelder}
-          <button type="button" className="btn leise" style={{ marginTop: 12 }} disabled={!!status} onClick={schliessen}>Abbrechen</button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div style={{ marginTop: 18 }}>
-      <h1>Rezept importieren</h1>
-      <p className="klein ton" style={{ maxWidth: 560 }}>
-        Wähle eine Datei von deinem Gerät – auch direkt vom Handy.{" "}
-        {kiAktiv && "PDFs liest die KI aus (Titel, Zutaten, Schritte, Backform werden automatisch erkannt) – das braucht Internet und einen API-Key (Einstellungen). "}
-        XML wird lokal eingelesen und funktioniert auch offline.{" "}
-        Vor dem Speichern siehst du eine Vorschau zum Korrigieren.
-      </p>
-      <div className="karten" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))" }}>
-        {kiAktiv && <button className="karte" onClick={() => pdfRef.current && pdfRef.current.click()} disabled={!!status}>
-          <div style={{ fontSize: 34 }}>📄</div>
-          <h3 style={{ margin: "8px 0 4px" }}>PDF importieren</h3>
-          <p className="klein ton" style={{ margin: 0 }}>z.B. abfotografiertes oder gescanntes Rezept als PDF</p>
-        </button>}
-        <button className="karte" onClick={() => xmlRef.current && xmlRef.current.click()} disabled={!!status}>
-          <div style={{ fontSize: 34 }}>🗂️</div>
-          <h3 style={{ margin: "8px 0 4px" }}>XML importieren</h3>
-          <p className="klein ton" style={{ margin: 0 }}>Export aus anderen Rezept-Apps – auch mehrere Dateien oder eine Datei mit vielen Rezepten auf einmal</p>
-        </button>
-        <button className="karte" onClick={() => jsonRef.current && jsonRef.current.click()} disabled={!!status}>
-          <div style={{ fontSize: 34 }}>🤝</div>
-          <h3 style={{ margin: "8px 0 4px" }}>Geteiltes Rezept</h3>
-          <p className="klein ton" style={{ margin: 0 }}>Rezept-Datei (.json), die dir jemand aus seiner Rezeptkiste geschickt hat – geht auch offline</p>
-        </button>
-        <button className="karte" aria-expanded={linkAuf} onClick={() => setLinkAuf(!linkAuf)} disabled={!!status}>
-          <div style={{ fontSize: 34 }}>🔗</div>
-          <h3 style={{ margin: "8px 0 4px" }}>Link einfügen</h3>
-          <p className="klein ton" style={{ margin: 0 }}>Link zu einem Rezept, das jemand mit dir geteilt hat</p>
-        </button>
+    <div className="sheet-hg" onClick={() => !status && schliessen()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Rezept hinzufügen" onClick={e => e.stopPropagation()}>
+        <h2>Rezept hinzufügen</h2>
+        <div className="auswahl">
+          <button type="button" disabled={!!status} onClick={neu}><span aria-hidden="true">✍️</span>Selbst schreiben</button>
+          {kiAktiv && <button type="button" disabled={!!status} onClick={() => pdfRef.current && pdfRef.current.click()}><span aria-hidden="true">📄</span>PDF importieren</button>}
+          <button type="button" disabled={!!status} onClick={() => xmlRef.current && xmlRef.current.click()}><span aria-hidden="true">🗂️</span>XML importieren</button>
+          <button type="button" disabled={!!status} onClick={() => jsonRef.current && jsonRef.current.click()}><span aria-hidden="true">🤝</span>Geteilte Rezept-Datei öffnen</button>
+          <button type="button" disabled={!!status} aria-expanded={linkAuf} onClick={() => setLinkAuf(!linkAuf)}><span aria-hidden="true">🔗</span>Link einfügen</button>
+          {linkAuf && <LinkEinfuegen oeffnen={linkOeffnen} melde={fehler} />}
+        </div>
+        {status && <p style={{ marginTop: 16 }}><span className="spinner" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }} />{status}</p>}
+        <input ref={pdfRef} type="file" accept=".pdf,application/pdf" style={{ display: "none" }}
+          onChange={e => { verarbeite(e.target.files[0], "pdf"); e.target.value = ""; }} />
+        <input ref={xmlRef} type="file" accept=".xml,text/xml,application/xml" multiple style={{ display: "none" }}
+          onChange={e => { const d = [...e.target.files]; e.target.value = ""; verarbeiteXml(d); }} />
+        <input ref={jsonRef} type="file" accept=".json,application/json" style={{ display: "none" }}
+          onChange={e => { verarbeite(e.target.files[0], "json"); e.target.value = ""; }} />
+        <button type="button" className="btn leise" style={{ marginTop: 12 }} disabled={!!status} onClick={schliessen}>Abbrechen</button>
       </div>
-      {linkAuf && <div style={{ maxWidth: 560, marginTop: 14 }}><LinkEinfuegen oeffnen={linkOeffnen} melde={fehler} /></div>}
-      {dateiFelder}
     </div>
   );
 }
 
-/* ---------- Sammel-Import: Übersicht vor dem Speichern ---------- */
 const SAMMEL_STATUS = {
   neu: { text: "Neu", farbe: "var(--gruen)" },
   vorhanden: { text: "Schon in deiner Rezeptkiste", farbe: "var(--honig)" },
@@ -4417,10 +4323,8 @@ function FarbWahl({ theme, farbwahl, setFarbwahl }) {
   );
 }
 
-function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, syncUrl, speichernSyncUrl, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
+function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKey, speichernOpenAiKey, anbieter, setAnbieter, online, backupExport, backupImport, theme, setTheme, farbwahl, setFarbwahl, sitzung, zumKonto }) {
   const backupRef = useRef(null);
-  const [syncWert, setSyncWert] = useState(syncUrl);
-  const [syncGespeichert, setSyncGespeichert] = useState(false);
   const [wert, setWert] = useState(apiKey);
   const [oaWert, setOaWert] = useState(openAiKey);
   const [zeigen, setZeigen] = useState(false);
@@ -4445,22 +4349,6 @@ function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKe
             </p>
             <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("anmelden")}>Anmelden</button>
           </>}
-        </div>
-        <div className="panel">
-          <h3>Sync-Server (gemeinsame Einkaufsliste)</h3>
-          <p className="klein ton" style={{ maxWidth: 560 }}>
-            Für die gemeinsame Live-Einkaufsliste braucht die App einen kleinen Sync-Server – er
-            liegt im App-Paket unter server/ (eine Node.js-Datei ohne Abhängigkeiten, Anleitung im
-            README). Trag hier seine Adresse ein, z.B. https://rezeptkiste-sync.example.com.
-          </p>
-          <div className="zeile" style={{ maxWidth: 560, marginTop: 10 }}>
-            <input value={syncWert} placeholder="https://…" autoComplete="off"
-              onChange={e => { setSyncWert(e.target.value); setSyncGespeichert(false); }} />
-          </div>
-          <div className="zeile" style={{ marginTop: 12 }}>
-            <button className="btn primaer" onClick={() => { speichernSyncUrl(syncWert.trim()); setSyncGespeichert(true); }}>URL speichern</button>
-            {syncGespeichert && <span className="klein" style={{ color: "var(--gruen)", fontWeight: 600 }}>✓ Gespeichert</span>}
-          </div>
         </div>
       </section>
       <section className="gruppe">
@@ -4530,10 +4418,10 @@ function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKe
         <div className="panel">
           <h3>Daten, Backup & Gerätewechsel</h3>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Alle Daten liegen lokal auf diesem Gerät und bleiben auch bei App-Updates erhalten
-            (ältere Datenstände werden beim Start automatisch auf das aktuelle Format migriert).
-            Für einen Gerätewechsel oder als Sicherung: Backup exportieren und auf dem anderen
-            Gerät importieren – vorhandene Rezepte werden dabei zusammengeführt, nichts geht verloren.
+            Deine Daten liegen auf diesem Gerät und bleiben auch bei App-Updates erhalten. Mit einem Konto
+            lassen sich Rezepte und Kategorien zusätzlich auf allen deinen Geräten abgleichen (oben unter „Konto“).
+            Ein Backup sichert alles in einer Datei, auch die Einkaufslisten. Beim Importieren wird es mit den
+            vorhandenen Rezepten zusammengeführt.
           </p>
           <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
             <button className="btn primaer" onClick={backupExport}>Backup exportieren</button>
@@ -4580,7 +4468,6 @@ export default function App() {
   const [apiKey, setApiKey] = useState(ladeApiKey());
   const [openAiKey, setOpenAiKey] = useState(ladeOpenAiKey());
   const [anbieter, setAnbieterState] = useState(ladeAnbieter());
-  const [syncUrl, setSyncUrl] = useState(ladeSyncUrl());
   const [kiAktiv, setKiAktivState] = useState(ladeKiAktiv);
   const [theme, setThemeState] = useState(ladeTheme);
   const [farbwahl, setFarbwahlState] = useState(ladeFarbwahl);
@@ -4708,7 +4595,6 @@ export default function App() {
   const setAnbieter = (a) => { setAnbieterState(a); sichereAnbieter(a); };
   // KI_AKTIV sofort setzen, damit frageKI nie mit dem alten Stand arbeitet
   const setKiAktiv = (an) => { KI_AKTIV = an; setKiAktivState(an); sichereKiAktiv(an); };
-  const speichernSyncUrl = (u) => { setSyncUrl(u); sichereSyncUrl(u); };
   const setTheme = (t) => { setThemeState(t); sichereTheme(t); };
   const setFarbwahl = (w) => { const n = normalisiereFarbwahl(w); setFarbwahlState(n); sichereFarbwahl(n); };
 
@@ -4832,16 +4718,6 @@ export default function App() {
     setEinkauf(prev => ({ ...prev, listen: prev.listen.filter(l => l.id !== liste.id) }));
     zeigeToast("Liste „" + liste.name + "“ gelöscht.");
   };
-  const teilenListe = async (liste) => {
-    const m = await teileInhalt({
-      titel: liste.name,
-      text: listeAlsText(liste.name, liste.artikel),
-      dateiName: (liste.name.replace(/[^\wäöüÄÖÜß-]+/g, "-").toLowerCase() || "einkaufsliste") + ".einkaufsliste.json",
-      daten: { app: "rezeptkiste", typ: "einkaufsliste", version: SCHEMA_VERSION, name: liste.name, artikel: liste.artikel },
-    });
-    if (m) zeigeToast(m);
-  };
-
   const backupExport = async () => {
     const m = await teileInhalt({
       titel: "Rezeptkiste-Backup",
@@ -4878,12 +4754,13 @@ export default function App() {
 
   const aktuelles = view.id ? rezepte.find(r => r.id === view.id) : null;
   const imEinkauf = view.name === "einkauf" || view.name === "einkaufListe";
+  const syncUrl = kontoServer();
   const einkaufSync = useEinkaufSync(einkauf, setEinkauf, syncUrl, imEinkauf, sitzung, () => {
     setSitzung("");
     zeigeToast("Du wurdest abgemeldet. Gemeinsame Listen sind pausiert, deine Änderungen bleiben gespeichert.");
   });
   const rezeptSync = useRezeptSync({
-    sitzung: geladen ? sitzung : "", server: kontoServer(syncUrl), rezepte, kategorien,
+    sitzung: geladen ? sitzung : "", server: syncUrl, rezepte, kategorien,
     // Während bearbeitet wird, ruht der Abgleich: so merkt das Speichern, wenn es woanders eine neuere Fassung gibt
     pausiert: ["neu", "bearbeiten", "importVorschau"].includes(view.name) || !!busy,
     lesen: () => ({ rezepte: rezepteRef.current, kategorien: kategorienRef.current }),
@@ -4900,9 +4777,6 @@ export default function App() {
     if (geladen && sitzung && !rezeptSync.entschieden && !rezepte.length) rezeptSync.einschalten();
   }, [geladen, sitzung, rezeptSync.entschieden, rezepte.length]);
   const zumAnmelden = () => gehe({ name: "konto", modus: "anmelden" });
-  // Angemeldet, aber noch kein Sync-Server eingetragen (z. B. gerade eingeladen): den Server des Kontos
-  // nehmen, sonst scheitert der Beitritt zu einer gemeinsamen Liste
-  useEffect(() => { if (sitzung && !syncUrl) speichernSyncUrl(kontoServer("")); }, [sitzung]);
   // Nach dem Anmelden: einer gemerkten Einladung zu einer gemeinsamen Liste beitreten
   const legtKontoAn = view.name === "konto" && view.modus === "anlegen"; // erst das Konto fertig anlegen
   useEffect(() => {
@@ -4935,7 +4809,7 @@ export default function App() {
 
   // Unterseiten bekommen oben links einen Zurück-Knopf
   const ersatzSeite = view.name === "konto" ? { name: "einstellungen" } : { name: "liste" };
-  const zeigtZurueck = ["detail", "neu", "bearbeiten", "import", "importVorschau", "sammelImport", "konto", "geteilt"].includes(view.name);
+  const zeigtZurueck = ["detail", "neu", "bearbeiten", "importVorschau", "sammelImport", "konto", "geteilt"].includes(view.name);
   const zurueckName = { start: "Start", liste: "Rezepte", detail: "Rezept", einkauf: "Einkauf", einkaufListe: "Einkauf",
     einstellungen: "Einstellungen", konto: "Konto" }[(davor || ersatzSeite).name] || "Zurück";
   const zurueckKnopf = (cls) => (
@@ -4988,14 +4862,14 @@ export default function App() {
             oeffnen={(id) => gehe({ name: "detail", id })}
             zurListe={() => gehe({ name: "liste" })}
             neu={() => gehe({ name: "neu" })}
-            importieren={() => gehe({ name: "import" })}
+            importieren={() => setHinzuAuf(true)}
             zumEinkauf={(listeId) => gehe(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" })} /></>
         ) : view.name === "liste" ? (
           <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
           <ListeView filter={rezeptFilter} setFilter={setRezeptFilter} kiAktiv={kiAktiv} rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
             oeffnen={(id) => gehe({ name: "detail", id })}
             neu={() => gehe({ name: "neu" })}
-            importieren={() => gehe({ name: "import" })} /></>
+            importieren={() => setHinzuAuf(true)} /></>
         ) : view.name === "neu" ? (
           <FormView {...formEigenschaften()} start={leeresRezept()} modus="neu" kategorien={kategorien}
             aufKategorien={speichereKategorien}
@@ -5021,7 +4895,7 @@ export default function App() {
           <FormView {...formEigenschaften()} start={view.rezept} modus="import" kategorien={kategorien}
             aufKategorien={speichereKategorien}
             speichern={(f) => speichernAusForm(f, "import", view.zurueck)}
-            abbrechen={formAbbrechen(view.zurueck || { name: "import" })} />
+            abbrechen={formAbbrechen(view.zurueck || { name: "liste" })} />
         ) : view.name === "detail" && aktuelles ? (
           <DetailView kiAktiv={kiAktiv} key={aktuelles.id} rezept={aktuelles} online={online}
             bewerten={(w) => aktualisiereRezept({ ...aktuelles, bewertung: w })}
@@ -5035,7 +4909,7 @@ export default function App() {
             teilen={() => setTeilenAuf(true)} />
         ) : view.name === "einkauf" ? (
           <EinkaufView key={view.vorauswahl || view.beitretenCode || "einkauf"} rezepte={rezepte}
-            einkauf={einkauf} setEinkauf={setEinkauf} umbenennen={listeUmbenennen} loeschen={listeLoeschen} teilen={teilenListe}
+            einkauf={einkauf} setEinkauf={setEinkauf} umbenennen={listeUmbenennen} loeschen={listeLoeschen}
             sync={einkaufSync} vorauswahl={view.vorauswahl}
             oeffnen={(listeId) => gehe({ name: "einkaufListe", listeId })}
             melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} zumAnmelden={zumAnmelden} />
@@ -5043,12 +4917,8 @@ export default function App() {
           <EinkaufListeView key={offeneListe.id} rezepte={rezepte} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
             zurueck={() => zurueckZu({ name: "einkauf" })}
             umbenennen={listeUmbenennen} loeschen={(l) => { listeLoeschen(l); zurueckZu({ name: "einkauf" }); }}
-            teilen={teilenListe} setEinkauf={setEinkauf}
+            setEinkauf={setEinkauf}
             melde={zeigeToast} syncUrl={syncUrl} zumAnmelden={zumAnmelden} />
-        ) : view.name === "import" ? (
-          <ImportView kiAktiv={kiAktiv} linkOeffnen={linkOeffnen}
-            fertig={importFertig} sammel={importSammel}
-            fehler={zeigeToast} />
         ) : view.name === "geteilt" ? (
           <GeteiltesRezeptView key={view.link.token} link={view.link} server={view.link.server || STANDARD_KONTO_SERVER} rezepte={rezepte}
             hinzufuegen={geteiltesHinzufuegen} oeffnen={(id) => ersetzen({ name: "detail", id })} melde={zeigeToast} />
@@ -5056,9 +4926,9 @@ export default function App() {
           <SammelImportView gefunden={view.gefunden} fehlgeschlagen={view.fehlgeschlagen} rezepte={rezepte}
             speichern={speichernSammel}
             einzeln={(rezept) => gehe({ name: "importVorschau", rezept, zurueck: view })}
-            abbrechen={() => zurueck({ name: "import" })} />
+            abbrechen={() => zurueck({ name: "liste" })} />
         ) : view.name === "einstellungen" ? (
-          <EinstellungenView kiAktiv={kiAktiv} setKiAktiv={setKiAktiv} apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
+          <EinstellungenView kiAktiv={kiAktiv} setKiAktiv={setKiAktiv} apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport}
             theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung}
             zumKonto={(modus) => gehe({ name: "konto", modus })} />
         ) : view.name === "konto" ? (
@@ -5080,12 +4950,12 @@ export default function App() {
       )}
 
       {teilenAuf && view.name === "detail" && aktuelles && (
-        <RezeptTeilenSheet rezept={aktuelles} sitzung={sitzung} server={kontoServer(syncUrl)} melde={zeigeToast}
+        <RezeptTeilenSheet rezept={aktuelles} sitzung={sitzung} server={syncUrl} melde={zeigeToast}
           alsDatei={() => teilenRezept(aktuelles)} zumAnmelden={zumAnmelden} schliessen={() => setTeilenAuf(false)} />
       )}
 
       {hinzuAuf && (
-        <ImportView menue kiAktiv={kiAktiv} linkOeffnen={linkOeffnen} schliessen={() => setHinzuAuf(false)}
+        <HinzufuegenBlatt kiAktiv={kiAktiv} linkOeffnen={linkOeffnen} schliessen={() => setHinzuAuf(false)}
           neu={() => { setHinzuAuf(false); gehe({ name: "neu" }); }}
           fertig={(rezept) => { setHinzuAuf(false); importFertig(rezept); }}
           sammel={(x) => { setHinzuAuf(false); importSammel(x); }}

@@ -5,9 +5,9 @@
    Konten gibt es nur per Einladung. Anmeldung mit Benutzername und Passwort oder per Passkey
    (WebAuthn); danach gilt ein Sitzungs-Token (Bearer). Das Passwort verlässt den Browser nicht:
    er schickt einen daraus abgeleiteten Schlüssel (PBKDF2, siehe src/konto.mjs) – so bleibt der
-   Worker im CPU-Limit des kostenlosen Plans. Wiederherstellungscodes gelten nur noch für
-   ältere Konten ohne Passwort und verfallen, sobald eines festgelegt wird.
-   Tokens, Schlüssel und Codes werden nur als SHA-256-Hash gespeichert und nie geloggt. */
+   Worker im CPU-Limit des kostenlosen Plans. Die Tabelle `wiederherstellung`
+   stammt von früher: Mit ihren Codes geht keine Anmeldung mehr, sie wird nur noch aufgeräumt.
+   Tokens und Schlüssel werden nur als SHA-256-Hash gespeichert und nie geloggt. */
 
 export const SITZUNG_MS = 90 * 24 * 3600 * 1000;
 export const SITZUNG_VERLAENGERN_NACH_MS = 24 * 3600 * 1000; // rollierend, höchstens einmal am Tag schreiben
@@ -41,16 +41,6 @@ export async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
-
-// Crockford-Base32 ohne I, L, O, U – gut abzutippen, Verwechslungen werden beim Normalisieren korrigiert.
-const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
-/** Kleinbuchstaben, Leerzeichen, Bindestriche und O/I/L-Verwechslungen sind egal. */
-export function normalisiereCode(code) {
-  return String(code || "").toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
-}
-
-const codeHash = (code) => sha256("code:" + normalisiereCode(code));
 
 /** Wie in src/konto.mjs: ohne Groß/klein und doppelte Leerzeichen. */
 export function normalisiereBenutzername(name) {
@@ -422,46 +412,13 @@ async function passwortLinkEinloesen({ db, request, jetzt }) {
   return [200, { sitzung: sitzung.token, laeuftAb: sitzung.laeuftAb }];
 }
 
-async function anmeldenMitCode({ db, request, jetzt }) {
-  const schluessel = drosselSchluessel(request);
-  await pruefeDrossel(db, schluessel, jetzt);
-  const daten = await leseBody(request);
-  if (normalisiereCode(daten.code).length !== 25) {
-    await fehlversuchMerken(db, schluessel, jetzt);
-    throw new Fehler(401, "Code ungültig");
-  }
-  // Code atomar als benutzt markieren; der Hash ist global eindeutig und führt zum Konto.
-  const zeile = await db.prepare(
-    `UPDATE wiederherstellung SET benutzt_am = ?
-      WHERE code_hash = ? AND benutzt_am IS NULL
-        AND nutzer_id IN (SELECT id FROM nutzer WHERE geloescht_am IS NULL AND gesperrt_am IS NULL)
-      RETURNING nutzer_id`,
-  ).bind(jetzt, await codeHash(daten.code)).first();
-  if (!zeile) {
-    // Gültiger Code eines gesperrten Kontos: klar sagen, den Code aber nicht verbrauchen
-    const gesperrt = await db.prepare(
-      `SELECT 1 AS x FROM wiederherstellung w JOIN nutzer n ON n.id = w.nutzer_id
-        WHERE w.code_hash = ? AND w.benutzt_am IS NULL AND n.geloescht_am IS NULL AND n.gesperrt_am IS NOT NULL`,
-    ).bind(await codeHash(daten.code)).first();
-    if (gesperrt) throw new Fehler(403, "Konto gesperrt");
-    await fehlversuchMerken(db, schluessel, jetzt);
-    throw new Fehler(401, "Code ungültig oder schon benutzt");
-  }
-  const sitzung = await sitzungAnlegen(db, zeile.nutzer_id, daten.geraet, jetzt);
-  await sitzung.stmt.run();
-  const uebrig = await db.prepare("SELECT COUNT(*) AS n FROM wiederherstellung WHERE nutzer_id = ? AND benutzt_am IS NULL")
-    .bind(zeile.nutzer_id).first();
-  return [200, { sitzung: sitzung.token, laeuftAb: sitzung.laeuftAb, wiederherstellungscodesUebrig: uebrig.n }];
-}
-
 async function kontoHolen({ db, request, jetzt }) {
   const { nutzer, sitzung } = await mussAngemeldetSein(db, request, jetzt);
-  const [passkeys, sitzungen, codes, anmeldung] = await Promise.all([
+  const [passkeys, sitzungen, anmeldung] = await Promise.all([
     db.prepare("SELECT credential_id, name, erstellt, zuletzt_genutzt FROM passkeys WHERE nutzer_id = ? ORDER BY erstellt")
       .bind(nutzer.id).all(),
     db.prepare("SELECT id, geraet, erstellt, laeuft_ab FROM sitzungen WHERE nutzer_id = ? AND laeuft_ab > ? ORDER BY erstellt")
       .bind(nutzer.id, jetzt).all(),
-    db.prepare("SELECT COUNT(*) AS n FROM wiederherstellung WHERE nutzer_id = ? AND benutzt_am IS NULL").bind(nutzer.id).first(),
     db.prepare("SELECT benutzername FROM nutzer WHERE id = ?").bind(nutzer.id).first(),
   ]);
   return [200, {
@@ -472,7 +429,6 @@ async function kontoHolen({ db, request, jetzt }) {
     sitzungen: sitzungen.results.map((s) => ({
       id: s.id, geraet: s.geraet, erstellt: s.erstellt, laeuftAb: s.laeuft_ab, aktuell: s.id === sitzung.id,
     })),
-    wiederherstellungscodesUebrig: codes.n,
   }];
 }
 
@@ -541,8 +497,7 @@ async function adminNutzerListe({ db, request, jetzt }) {
             (SELECT MAX(MAX(s.erstellt), MAX(s.laeuft_ab) - ?) FROM sitzungen s WHERE s.nutzer_id = n.id) AS sitzung_aktiv,
             (SELECT MAX(p.zuletzt_genutzt) FROM passkeys p WHERE p.nutzer_id = n.id) AS passkey_aktiv,
             (SELECT COUNT(*) FROM sitzungen s WHERE s.nutzer_id = n.id AND s.laeuft_ab > ?) AS geraete,
-            (SELECT COUNT(*) FROM passkeys p WHERE p.nutzer_id = n.id) AS passkeys,
-            (SELECT COUNT(*) FROM wiederherstellung w WHERE w.nutzer_id = n.id AND w.benutzt_am IS NULL) AS codes
+            (SELECT COUNT(*) FROM passkeys p WHERE p.nutzer_id = n.id) AS passkeys
        FROM nutzer n WHERE n.geloescht_am IS NULL ORDER BY n.rolle = 'admin' DESC, n.anzeigename COLLATE NOCASE`,
   ).bind(SITZUNG_MS, jetzt).all();
   return [200, {
@@ -551,7 +506,7 @@ async function adminNutzerListe({ db, request, jetzt }) {
       gesperrt: !!n.gesperrt_am, gesperrtAm: n.gesperrt_am || null,
       // Sitzungen verlängern sich höchstens einmal am Tag – „zuletzt aktiv“ ist also tagesgenau
       zuletztAktiv: Math.max(n.sitzung_aktiv || 0, n.passkey_aktiv || 0) || null,
-      geraete: n.geraete, passkeys: n.passkeys, codesUebrig: n.codes, du: n.id === ich.id,
+      geraete: n.geraete, passkeys: n.passkeys, du: n.id === ich.id,
     })),
   }];
 }
@@ -804,7 +759,6 @@ export async function bearbeiteKonto(request, env = {}, optionen = {}) {
     else if (m === "POST" && pfad === "passwort") ergebnis = await passwortSetzen(ctx);
     else if (m === "POST" && pfad === "passwort/link/pruefen") ergebnis = await passwortLinkPruefen(ctx);
     else if (m === "POST" && pfad === "passwort/link") ergebnis = await passwortLinkEinloesen(ctx);
-    else if (m === "POST" && pfad === "anmelden/code") ergebnis = await anmeldenMitCode(ctx);
     else if (m === "POST" && pfad === "anmelden/passkey/optionen") ergebnis = await anmeldenPasskeyOptionen(ctx);
     else if (m === "POST" && pfad === "anmelden/passkey") ergebnis = await anmeldenMitPasskey(ctx);
     else if (m === "POST" && pfad === "abmelden") ergebnis = await abmelden(ctx);

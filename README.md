@@ -136,10 +136,8 @@ Schlagwörter aus der XML werden übernommen, fehlende lassen sich im Rezept per
   vor dem Worker-Deploy ausführen.
 - **Rezept als Datei teilen**: „Teilen → Als Datei teilen" – auf dem Handy öffnet sich der System-Teilen-Dialog
   (WhatsApp, Mail, …) mit dem Rezept als Text **und** als `.rezept.json`-Datei. Der Empfänger
-  importiert die Datei über **Import → Geteiltes Rezept** (funktioniert auch offline).
-- **Einkaufsliste teilen**: in der Einkaufsliste auf „Teilen"; der Empfänger lädt sie über
-  „Geteilte Liste laden". Geteilt wird ein Snapshot. Wer gleichzeitig auf mehreren Geräten
-  abhaken will, nutzt die gemeinsame Liste (siehe unten).
+  öffnet sie über **+ → Geteilte Rezept-Datei öffnen** (funktioniert auch offline).
+- **Einkaufsliste teilen**: als gemeinsame Liste (siehe unten), dafür braucht es ein Konto.
 
 ## Gemeinsame Einkaufsliste (Live-Sync)
 
@@ -160,12 +158,13 @@ dem nächsten Anmelden raus.
      [Sync-Server bei Cloudflare](#sync-server-bei-cloudflare) unten. HTTPS ist automatisch dabei.
    - **Eigener Server (nur lokale Entwicklung):** `node server/rezeptkiste-sync.mjs` (Node 20+,
      keine Abhängigkeiten, speichert in `listen.json`, Port über `PORT`). Er kennt **keine Konten
-     und prüft keine Anmeldung** – also nur im eigenen Netz oder zum Entwickeln nutzen. Die App
-     verlangt trotzdem eine Anmeldung (am Konten-Worker), bevor sie Listen teilt.
+     und prüft keine Anmeldung** – die App kann ihn deshalb nicht direkt nutzen, er dient den Tests
+     und dem Entwickeln.
      **Wichtig:** hinter HTTPS betreiben (Reverse Proxy wie Caddy, oder Cloudflare Tunnel),
      sonst blockt der Browser die Anfragen aus der PWA (Mixed Content). Plattformen ohne
      dauerhaften Speicher (z. B. Render Free) verlieren dort die Listen bei jedem Neustart.
-2. **In der App**: ⚙ Einstellungen → Sync-Server-URL eintragen.
+2. **In der App** ist nichts einzutragen: Sie nutzt den Server aus dem Einladungslink, sonst
+   `STANDARD_KONTO_SERVER` in `src/konto.mjs`. Für einen eigenen Worker diese Adresse dort anpassen.
 3. **Einkauf → ⋯ der Liste → „Teilen und einladen"** → „Gemeinsame Liste starten" → „Einladung senden".
    Die anderen treten per Einladungslink (`…#liste=CODE`) oder über **Einkauf → „Neu"** mit dem Code bei. Admins können dort auch Personen ohne Konto einladen: ein Link
    (`…#einladung=TOKEN&liste=CODE`) legt das Konto an und tritt danach der Liste bei.
@@ -200,7 +199,7 @@ reicht für rund 100 Stunden offene Liste auf einem Gerät pro Tag). Einmalig ei
    ```
    Beim ersten Deploy fragt Wrangler nach einer kostenlosen `workers.dev`-Subdomain.
    Am Ende steht die Adresse, z. B. `https://rezeptkiste-pwa.<name>.workers.dev`.
-3. Diese Adresse in der App unter ⚙ Einstellungen als Sync-Server-URL eintragen.
+3. Diese Adresse als `STANDARD_KONTO_SERVER` in `src/konto.mjs` eintragen und die App neu bauen.
 
 Updates: nach Änderungen an `worker/` oder `server/kern.mjs` erneut `npx wrangler deploy`.
 Lokal ausprobieren mit `npx wrangler dev`; die Sync-Tests laufen mit
@@ -265,7 +264,6 @@ Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (S
 | `POST /api/konto/passwort` `{benutzername?, schluessel, alterSchluessel?}` | Passwort festlegen oder ändern (angemeldet) |
 | `POST /api/konto/passwort/link/pruefen` `{token}` | Für wen ist der Passwort-Link? |
 | `POST /api/konto/passwort/link` `{token, benutzername?, schluessel, geraet?}` | Neues Passwort per Link → Sitzung |
-| `POST /api/konto/anmelden/code` `{code, geraet?}` | Nur ältere Konten ohne Passwort |
 | `POST /api/konto/anmelden/passkey/optionen` | WebAuthn-Optionen zum Anmelden → `{challengeId, optionen}` |
 | `POST /api/konto/anmelden/passkey` `{challengeId, antwort, geraet?}` | Anmelden mit Passkey |
 | `GET /api/konto` | eigene Daten, Passkeys, Sitzungen |
@@ -276,7 +274,7 @@ Optional lassen sich `RP_ID` (Standard `fabbel22.github.io`) und `APP_ORIGIN` (S
 | `DELETE /api/konto/sitzungen/:id` | eine eigene Sitzung (anderes Gerät) beenden |
 | `DELETE /api/konto` | Konto löschen (Passwort, Passkeys, Sitzungen werden entfernt) |
 
-Challenges gelten 5 Minuten und nur einmal. Nach 10 Fehlversuchen (Passwort, Code, Passkey,
+Challenges gelten 5 Minuten und nur einmal. Nach 10 Fehlversuchen (Passwort, Passkey,
 Einladung, Admin-Token) innerhalb von 15 Minuten antwortet der Worker für diese IP mit 429, nach 30
 falschen Passwörtern auch für den Benutzernamen.
 
@@ -284,8 +282,8 @@ falschen Passwörtern auch für den Benutzernamen.
 Einladungslink (`…/#einladung=<token>`, bei eigenem Server mit `&server=<url>`). Wer ihn öffnet,
 legt mit E-Mail-Adresse (Pflicht, nur das Format wird geprüft – es gibt keinen Mailversand),
 Benutzername und Passwort (mindestens 10 Zeichen) ein Konto an und meldet sich damit auf jedem
-Gerät an. Konten aus der Zeit der Wiederherstellungscodes legen auf der Kontoseite unter „Passwort“
-eines fest; bis dahin gilt „Noch ohne Passwort? Mit Code anmelden“, danach verfallen die Codes. Die
+Gerät an. Ältere Konten ohne Passwort legen auf
+der Kontoseite eines fest oder bekommen vom Admin einen Passwort-Link. Die
 Kontoseite zeigt außerdem die angemeldeten Geräte (einzeln abmeldbar), Abmelden (lokale Daten bleiben,
 außer man wählt es ausdrücklich) und Konto löschen. **Passwort vergessen:** Ein Admin erzeugt unter
 „Mitglieder verwalten“ einen Passwort-Link (`…/#passwort=<token>`, 24 Stunden, einmal).
@@ -293,8 +291,8 @@ Passkeys sind freiwillig und werden nachträglich auf der Kontoseite hinzugefüg
 danach bietet die Anmeldung zusätzlich „Mit Passkey anmelden“. Sie gelten nur für die Domain der App
 (`RP_ID`), ein Umzug auf eine andere Adresse heißt: Passkeys neu anlegen. Benutzername und Passwort bleiben der Rückweg.
 Das Sitzungs-Token liegt in `localStorage` unter `rezeptkiste-sitzung`; antwortet der Server mit 401,
-verwirft die App es und zeigt die Anmeldung. Server der Konten: aus der Einladung, sonst die
-Sync-Server-URL, sonst `https://rezeptkiste-pwa.rezeptkiste.workers.dev`.
+verwirft die App es und zeigt die Anmeldung. Server der Konten und Listen: aus der
+Einladung, sonst `https://rezeptkiste-pwa.rezeptkiste.workers.dev`.
 
 **Mitglieder verwalten (Admins):** Kontoseite → „Mitglieder verwalten“. Dort stehen alle Konten mit
 Rolle, „zuletzt aktiv“ (tagesgenau), Geräten. Pro Konto: zum Admin machen bzw. Admin
@@ -339,16 +337,16 @@ Vor dem ersten Deploy: `npx wrangler d1 migrations apply rezeptkiste-konten --re
 | Kochmodus, Bewertungen, Kategorien | ✅ | ✅ |
 | Einkaufsliste erstellen & abhaken | ✅ | ✅ |
 | XML-Import | ✅ (lokaler Parser) | ✅ |
-| Geteilte Rezepte/Listen importieren | ✅ | ✅ |
+| Rezept-Dateien öffnen | ✅ | ✅ |
 | Gemeinsame Liste: ändern/abhaken | ✅ (wird nachgereicht) | ✅ live |
-| Rezepte & Listen teilen, Backup | ✅ | ✅ |
+| Rezept als Datei teilen, Backup | ✅ | ✅ |
+| Rezept per Link teilen, Liste gemeinsam nutzen | ❌ | ✅ (Konto) |
 | KI-Schlagwörter | ❌ | ✅ (API-Key) |
 | Nährwerttabellen anzeigen/berechnen | ❌ | ✅ (API-Key) |
 | PDF-Import | ❌ | ✅ (API-Key) |
 
-Rezepte und Kategorien liegen nur lokal im Browser-Speicher des Geräts; zwischen Geräten
-wandern sie per Backup oder geteilter Rezept-Datei. Live zwischen Geräten abgeglichen wird
-nur die gemeinsame Einkaufsliste (über den eigenen Sync-Server).
+Rezepte und Kategorien liegen im Browser-Speicher des Geräts. Mit einem Konto werden sie auf Wunsch
+zwischen Geräten abgeglichen, sonst wandern sie per Backup oder geteilter Rezept-Datei.
 
 ## Bauen & Veröffentlichen
 

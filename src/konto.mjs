@@ -2,24 +2,8 @@
    `npm test` geprüft werden kann. Die Oberfläche steht in app.jsx (KontoView).
    Gegenstück im Backend: worker/konto.mjs (Endpunkte unter /api/konto). */
 
-/** Standard-Server für Konten, wenn weder die Einladung noch die Einstellungen einen nennen. */
+/** Standard-Server für Konten, wenn die Einladung keinen nennt. */
 export const STANDARD_KONTO_SERVER = "https://rezeptkiste-pwa.rezeptkiste.workers.dev";
-
-export const CODE_LAENGE = 25;
-
-/** Wie im Backend: Groß/klein, Leerzeichen, Bindestriche egal, O→0, I/L→1. */
-export function normalisiereCode(eingabe) {
-  return String(eingabe || "").toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1")
-    .replace(/[^0-9A-Z]/g, "").slice(0, CODE_LAENGE);
-}
-
-/** Für das Eingabefeld: normalisiert und in Fünfergruppen, z. B. „7Q2MX-4K…“. */
-export function formatiereCode(eingabe) {
-  const n = normalisiereCode(eingabe);
-  return (n.match(/.{1,5}/g) || []).join("-");
-}
-
-export const istVollstaendigerCode = (eingabe) => normalisiereCode(eingabe).length === CODE_LAENGE;
 
 const basis = (url) => String(url || "").trim().replace(/\/+$/, "");
 
@@ -121,14 +105,13 @@ export function kontoFehlerText(fehler, wofuer = "") {
   if (f.offline) return "Keine Verbindung zum Server. Bitte prüfe deine Internetverbindung und versuch es erneut.";
   switch (f.status) {
     case 401:
-      if (wofuer === "code") return "Dieser Code stimmt nicht oder wurde schon benutzt.";
       if (wofuer === "passwort") return "Benutzername oder Passwort stimmt nicht.";
       return "Du bist nicht mehr angemeldet.";
     case 403:
       if (f.daten && f.daten.fehler === "Konto gesperrt") return "Dieses Konto ist gesperrt. Bitte wende dich an einen Admin.";
       return "Dafür fehlen deinem Konto die Rechte.";
     case 409: return (f.daten && f.daten.fehler) || "Das geht so nicht.";
-    case 404: return wofuer === "konto" ? "Der Server kennt noch keine Konten – ist die Sync-Server-Adresse richtig?" : "Nicht gefunden.";
+    case 404: return wofuer === "konto" ? "Der Server kennt noch keine Konten." : "Nicht gefunden.";
     case 429: return "Zu viele Versuche. Bitte warte etwa 15 Minuten und versuch es dann erneut.";
     case 503: return "Konten sind auf diesem Server noch nicht eingerichtet.";
     case 400:
@@ -285,7 +268,6 @@ export function mitgliedAktionen(n, alle) {
     adminEntziehen: n.rolle === "admin" && !letzterAdmin,
     sperren: !n.gesperrt && !n.du && !letzterAdmin,
     entsperren: !!n.gesperrt,
-    neueCodes: true,
     entfernen: !letzterAdmin && !n.du,
   };
 }

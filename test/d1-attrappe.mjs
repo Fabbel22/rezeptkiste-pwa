@@ -72,19 +72,8 @@ export async function kontoUmgebung(anzeigename = "Anna") {
 /** Was der Browser aus dem Passwort ableitet – für den Server nur 43 Zeichen base64url. */
 export const testSchluessel = (zeichen = "k") => zeichen.repeat(43);
 
-/** Ein Code wie aus der Zeit vor Benutzername und Passwort, z. B. "7Q2MX-…". */
-export function testCode() {
-  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-  return Array.from(crypto.getRandomValues(new Uint8Array(25)), (b) => alphabet[b & 31]).join("").match(/.{5}/g).join("-");
-}
-
-/** Macht aus einem Konto eines von früher: ohne Passwort, dafür mit 10 Wiederherstellungscodes. */
-export async function alteCodes(sqlite, nutzerId) {
-  const { normalisiereCode, sha256 } = await import("../worker/konto.mjs");
+/** Macht aus einem Konto eines von früher: ohne Passwort, dafür mit einem alten Wiederherstellungscode. */
+export function ohnePasswort(sqlite, nutzerId) {
   sqlite.prepare("UPDATE nutzer SET benutzername = NULL, passwort_hash = NULL, passwort_salz = NULL WHERE id = ?").run(nutzerId);
-  const codes = Array.from({ length: 10 }, testCode);
-  for (const c of codes) {
-    sqlite.prepare("INSERT INTO wiederherstellung (nutzer_id, code_hash) VALUES (?, ?)").run(nutzerId, await sha256("code:" + normalisiereCode(c)));
-  }
-  return codes;
+  sqlite.prepare("INSERT INTO wiederherstellung (nutzer_id, code_hash) VALUES (?, ?)").run(nutzerId, "hash-" + nutzerId);
 }
