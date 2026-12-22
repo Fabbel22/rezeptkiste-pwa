@@ -1,7 +1,14 @@
 // Hilfen für Tests: D1-Ersatz über node:sqlite und die Migration der Konten-Datenbank.
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 
-export const ladeMigration = () => readFile(new URL("../worker/migrations/0001_konten.sql", import.meta.url), "utf8");
+const MIGRATIONEN = new URL("../worker/migrations/", import.meta.url);
+/** Alle Migrationen der Konten-Datenbank in Reihenfolge (wie `wrangler d1 migrations apply`). */
+export const ladeMigration = async () => {
+  const dateien = (await readdir(MIGRATIONEN)).filter((d) => d.endsWith(".sql")).sort();
+  return (await Promise.all(dateien.map((d) => readFile(new URL(d, MIGRATIONEN), "utf8")))).join("\n");
+};
+/** Einzelne Migration, z. B. für den Test „0002 auf bestehender Datenbank“. */
+export const ladeMigrationsDatei = (name) => readFile(new URL(name, MIGRATIONEN), "utf8");
 
 /** Minimaler D1-Ersatz: prepare().bind().first()/all()/run() und batch() (als Transaktion). */
 export function d1(sqlite) {

@@ -199,3 +199,30 @@ test("Passkeys: Fehlertexte, Abbruch ist kein Fehler", () => {
   assert.equal(passkeysMoeglich({ navigator: { credentials: {} } }), false);
   assert.equal(passkeysMoeglich({ PublicKeyCredential: function () {}, navigator: { credentials: {} } }), true);
 });
+
+test("Mitglieder: „zuletzt aktiv“-Text, Aktionen je Konto, Fehlertexte gesperrt/409", async () => {
+  const { zuletztAktivText, mitgliedAktionen } = await import("../src/konto.mjs");
+  const jetzt = new Date(2026, 11, 21, 20, 0).getTime();
+  assert.equal(zuletztAktivText(null, jetzt), "noch nie aktiv");
+  assert.equal(zuletztAktivText(new Date(2026, 11, 21, 0, 5).getTime(), jetzt), "heute aktiv");
+  assert.equal(zuletztAktivText(new Date(2026, 11, 20, 23, 59).getTime(), jetzt), "gestern aktiv");
+  assert.equal(zuletztAktivText(new Date(2026, 11, 17, 12).getTime(), jetzt), "vor 4 Tagen aktiv");
+  assert.equal(zuletztAktivText(new Date(2026, 10, 2, 12).getTime(), jetzt), "zuletzt aktiv am " + kurzesDatum(new Date(2026, 10, 2, 12).getTime()));
+
+  const ich = { id: "a", rolle: "admin", gesperrt: false, du: true };
+  const ben = { id: "b", rolle: "nutzer", gesperrt: false, du: false };
+  const clara = { id: "c", rolle: "admin", gesperrt: true, du: false };
+  const alle = [ich, ben, clara];
+  // ich bin der einzige aktive Admin: nicht entziehen, nicht sperren, nicht entfernen
+  assert.deepEqual(mitgliedAktionen(ich, alle), { adminMachen: false, adminEntziehen: false, sperren: false, entsperren: false, neueCodes: true, entfernen: false });
+  assert.deepEqual(mitgliedAktionen(ben, alle), { adminMachen: true, adminEntziehen: false, sperren: true, entsperren: false, neueCodes: true, entfernen: true });
+  assert.deepEqual(mitgliedAktionen(clara, alle), { adminMachen: false, adminEntziehen: true, sperren: false, entsperren: true, neueCodes: true, entfernen: true });
+  // mit einem zweiten aktiven Admin darf ich mir den Admin entziehen (aber mich nie selbst sperren)
+  const zwei = [ich, { ...ben, rolle: "admin" }];
+  assert.equal(mitgliedAktionen(ich, zwei).adminEntziehen, true);
+  assert.equal(mitgliedAktionen(ich, zwei).sperren, false);
+
+  assert.match(kontoFehlerText({ status: 403, daten: { fehler: "Konto gesperrt" } }, "code"), /gesperrt.*Admin/);
+  assert.match(kontoFehlerText({ status: 403, daten: { fehler: "Nur für Admins" } }), /Rechte/);
+  assert.match(kontoFehlerText({ status: 409, daten: { fehler: "Das ist der letzte Admin – ernenne zuerst jemand anderen zum Admin" } }), /letzte Admin/);
+});
