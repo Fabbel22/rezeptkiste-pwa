@@ -26,7 +26,7 @@ import {
   ausBackup, gesendet, istGekocht, kochenMerken, kochstatistik, leereAktivitaet, normalisiereAktivitaet, rezepteErgaenzen,
   nurUngesendetes, tagVon, vomKonto, vomKontoLoesen,
 } from "../server/aktivitaet.mjs";
-import { ladeDatenbank, nwAbstand, rechneNaehrwerte, rechnungVeraltet, sucheLebensmittel, wasFehlt } from "./naehrwerte.mjs";
+import { ergaenzeNaehrwerte, hatLuecken, ladeDatenbank, mitgegebeneWerte, nwAbstand, rechneNaehrwerte, rechneNeu, rechnungVeraltet, sucheLebensmittel, wasFehlt } from "./naehrwerte.mjs";
 import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
 import { Emblem } from "./emblem.jsx";
 import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeugeKlingel } from "./timer.mjs";
@@ -316,6 +316,7 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .punkt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:baseline;}
 .tabelle.nwt td:first-child{font-weight:500;white-space:normal;width:auto;}
 .tabelle.nwt td+td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;width:110px;}
+.ergaenzt{margin-left:4px;color:var(--ton);font-size:12px;font-weight:500;}
 .tabelle.nwt.vergleich td+td{width:auto;padding-left:4px;padding-right:4px;font-size:14px;}
 .tabelle.nwt.vergleich td:last-child{color:var(--ton);}
 .rechenweg{margin-top:12px;}
@@ -860,14 +861,18 @@ function holeLebensmittel() {
   return lebensmittelDb;
 }
 
-// Neue Rezepte ohne Nährwerte bekommen welche aus der Datenbank, vorhandene Werte bleiben unberührt.
+// Neue Rezepte ohne Nährwerte bekommen welche aus der Datenbank, bei importierten kommen nur fehlende dazu.
+// Vorhandene Werte bleiben unberührt.
 // Gibt false zurück, wenn die Datenbank nicht geladen werden konnte.
 async function naehrwerteErgaenzen(rezepte) {
-  const ohne = rezepte.filter(r => !r.naehrwerte);
+  const ohne = rezepte.filter(r => !r.naehrwerte || hatLuecken(r.naehrwerte));
   if (!ohne.length) return true;
   try {
     const db = await holeLebensmittel();
-    for (const r of ohne) r.naehrwerte = rechneNaehrwerte(r, db);
+    for (const r of ohne) {
+      const berechnet = rechneNaehrwerte(r, db);
+      r.naehrwerte = r.naehrwerte ? ergaenzeNaehrwerte(r.naehrwerte, berechnet) : berechnet;
+    }
     return true;
   } catch (e) { return false; }
 }
@@ -2184,7 +2189,7 @@ function RechenwegBlatt({ rezept, aendern, schliessen }) {
         })}
       </div>
       <p className="rechensumme">
-        {gesamt} kcal ÷ {fmtMenge(rezept.portionen)} {rezept.portionen === 1 ? "Portion" : "Portionen"} = <b>{fmtMenge(nw.proPortion.kcal || 0)} kcal pro Portion</b>
+        {gesamt} kcal ÷ {fmtMenge(rezept.portionen)} {rezept.portionen === 1 ? "Portion" : "Portionen"} = <b>{fmtMenge(nw.quelle === "datenbank" ? nw.proPortion.kcal || 0 : Math.round(gesamt / rezept.portionen))} kcal pro Portion</b>
       </p>
       <p className="klein ton">
         Daten: Max Rubner-Institut (2025), <a href="https://doi.org/10.25826/Data20251217-134202-0" target="_blank" rel="noreferrer">Bundeslebensmittelschlüssel 4.0</a>,
@@ -2206,7 +2211,7 @@ function VergleichBlatt({ rezept, schliessen }) {
     <RechenwegBlatt rezept={{ ...rezept, naehrwerte: berechnet }} schliessen={() => setRechenweg(false)}
       aendern={(id, felder) => rechne(berechnet.rechnung.map(z => (z.id === id ? { ...z, ...felder } : z))).catch(() => {})} />
   );
-  const alt = rezept.naehrwerte.proPortion || {};
+  const alt = mitgegebeneWerte(rezept.naehrwerte);
   const fehlend = berechnet ? berechnet.rechnung.filter(wasFehlt) : [];
   return (
     <Blatt titel="Nährwerte vergleichen" schliessen={schliessen}>
@@ -2218,7 +2223,7 @@ function VergleichBlatt({ rezept, schliessen }) {
               <thead><tr><th></th><th>{rezept.naehrwerte.quelle === "import" ? "Import" : "KI"}</th><th>Berechnet</th><th>Abstand</th></tr></thead>
               <tbody>
                 {NW_ZEILEN.map(([k, label, einheit]) => {
-                  const a = parseNum(alt[k]), b = parseNum(berechnet.proPortion[k]);
+                  const a = alt[k] ?? null, b = berechnet.proPortion[k] ?? null;
                   const abstand = nwAbstand(a, b, k);
                   return (
                     <tr key={k}>
@@ -2288,7 +2293,7 @@ function ZuordnungForm({ zeile, speichern, zurueck }) {
   );
 }
 
-function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen, gekochtBox }) {
+function DetailView({ rechnungAendern, naehrwerteErgaenzen, kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen, gekochtBox }) {
   const [loeschenSicher, setLoeschenSicher] = useState(false);
 
   const basisP = rezept.portionen || 1;
@@ -2311,13 +2316,16 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
 
   const nw = rezept.naehrwerte;
   const ausDatenbank = !!nw && nw.quelle === "datenbank" && Array.isArray(nw.rechnung);
-  const fehlend = ausDatenbank ? nw.rechnung.filter(wasFehlt) : [];
+  const ergaenzt = (nw && Array.isArray(nw.rechnung) && nw.ergaenzt) || []; // Lücken im Import, aus der Datenbank gefüllt
+  const mitRechenweg = ausDatenbank || ergaenzt.length > 0;
+  const fehlend = mitRechenweg ? nw.rechnung.filter(wasFehlt) : [];
   const [rechenweg, setRechenweg] = useState(false);
   const [vergleich, setVergleich] = useState(false);
   const nwAktionen = (nw || kiAktiv) && (
     <div className="kartenzeilen">
-      {ausDatenbank ? <MenueZeile icon="info" text="So wird gerechnet" weiter onClick={() => setRechenweg(true)} />
-        : nw && <MenueZeile icon="balken" text="Mit Berechnung vergleichen" weiter onClick={() => setVergleich(true)} />}
+      {!mitRechenweg && hatLuecken(nw) && <MenueZeile icon="info" text="Fehlende Werte berechnen" onClick={naehrwerteErgaenzen} />}
+      {mitRechenweg && <MenueZeile icon="info" text="So wird gerechnet" weiter onClick={() => setRechenweg(true)} />}
+      {nw && !ausDatenbank && <MenueZeile icon="balken" text="Mit Berechnung vergleichen" weiter onClick={() => setVergleich(true)} />}
       {kiAktiv && !ausDatenbank && (
         <MenueZeile icon="funken" text={nw ? "Per KI neu schätzen" : "Per KI schätzen"} disabled={!online}
           info={online ? null : "Braucht eine Internetverbindung"} onClick={naehrwerteBerechnen} />
@@ -2426,7 +2434,7 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
               <tbody>
                 {NW_ZEILEN.map(([k, label, einheit]) => (
                   <tr key={k}>
-                    <td>{label}</td>
+                    <td>{label}{ergaenzt.includes(k) && <>{" "}<small className="ergaenzt">berechnet</small></>}</td>
                     <td>{nwWert(nw.proPortion, k, einheit)}</td>
                     {nw.pro100g && <td>{nwWert(nw.pro100g, k, einheit)}</td>}
                   </tr>
@@ -2442,7 +2450,7 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
             {nw.hinweis && <p className="klein ton" style={{ marginTop: 8 }}>{nw.hinweis}</p>}
             <p className="klein ton" style={{ marginTop: 8 }}>
               {nw.quelle === "import"
-                ? "Aus dem Import übernommen (pro Portion)"
+                ? (ergaenzt.length ? "Aus dem Import, Fehlendes berechnet mit dem Bundeslebensmittelschlüssel" : "Aus dem Import übernommen (pro Portion)")
                 : nw.quelle === "datenbank" ? "Berechnet aus den Zutaten mit dem Bundeslebensmittelschlüssel"
                 : `KI-Schätzung auf Basis der Zutaten (Portion = 1 von ${basisP} im Originalrezept)`} · Stand: {new Date(nw.stand).toLocaleDateString("de-DE")}
             </p>
@@ -2452,7 +2460,7 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
       </div>}
 
       {vergleich && nw && !ausDatenbank && <VergleichBlatt rezept={rezept} schliessen={() => setVergleich(false)} />}
-      {rechenweg && ausDatenbank && <RechenwegBlatt rezept={rezept} aendern={rechnungAendern} schliessen={() => setRechenweg(false)} />}
+      {rechenweg && mitRechenweg && <RechenwegBlatt rezept={rezept} aendern={rechnungAendern} schliessen={() => setRechenweg(false)} />}
 
       <div className="panel p-tags">
         <h3>Schlagwörter</h3>
@@ -5668,11 +5676,11 @@ export default function App() {
           : "Offline gespeichert. Schlagwörter kannst du online per KI ergänzen.";
       }
       if (!await naehrwerteErgaenzen([rezept])) hinweis += OHNE_NW;
-    } else if (rezept.naehrwerte && rezept.naehrwerte.quelle === "datenbank") {
+    } else if (rezept.naehrwerte && (rezept.naehrwerte.quelle === "datenbank" || rezept.naehrwerte.ergaenzt)) {
       // Aus den Zutaten berechnet: bei geänderten Zutaten neu rechnen, eigene Zuordnungen behalten
       const vorher = rezepte.find(r => r.id === rezept.id);
       if (!vorher || rechnungVeraltet(vorher, rezept)) {
-        try { rezept.naehrwerte = rechneNaehrwerte(rezept, await holeLebensmittel(), rezept.naehrwerte.rechnung || []); }
+        try { rezept.naehrwerte = rechneNeu(rezept, await holeLebensmittel(), rezept.naehrwerte.rechnung || []); }
         catch (e) { hinweis += " Die Nährwerte sind noch auf dem alten Stand."; }
       }
     }
@@ -5720,8 +5728,17 @@ export default function App() {
     try {
       const db = await holeLebensmittel();
       const bisher = rezept.naehrwerte.rechnung.map(z => (z.id === id ? { ...z, ...felder } : z));
-      ergaenzeRezept(rezept.id, { naehrwerte: rechneNaehrwerte(rezept, db, bisher) });
+      ergaenzeRezept(rezept.id, { naehrwerte: rechneNeu(rezept, db, bisher) });
     } catch (e) { zeigeToast("Die Lebensmittel konnten nicht geladen werden. Prüfe deine Verbindung."); }
+  };
+
+  // Schon früher importiertes Rezept: Lücken auf Wunsch füllen
+  const fehlendeNaehrwerte = async (rezept) => {
+    const neu = { ...rezept };
+    if (!await naehrwerteErgaenzen([neu])) { zeigeToast("Die Lebensmittel konnten nicht geladen werden. Prüfe deine Verbindung."); return; }
+    if (!neu.naehrwerte.ergaenzt) { zeigeToast("Aus den Zutaten ließ sich nichts ergänzen."); return; }
+    ergaenzeRezept(rezept.id, { naehrwerte: neu.naehrwerte });
+    zeigeToast("Fehlende Nährwerte ergänzt.");
   };
 
   const geteiltesHinzufuegen = async (geteilt) => {
@@ -5975,6 +5992,7 @@ export default function App() {
             zurEinkaufsliste={() => gehe({ name: "einkauf", vorauswahl: aktuelles.id })}
             tagsAendern={aktualisiereRezept}
             tagsNeu={() => tagsNeuGenerieren(aktuelles)}
+            naehrwerteErgaenzen={() => fehlendeNaehrwerte(aktuelles)}
             rechnungAendern={(id, felder) => rechnungAendern(aktuelles, id, felder)}
             naehrwerteBerechnen={() => naehrwerteBerechnen(aktuelles)}
             teilen={() => setTeilenAuf(true)}
