@@ -287,6 +287,17 @@ Dafür braucht die Datenbank die Migration `0002_mitglieder.sql` (Spalte `gesper
 Einladungs-ID). **Reihenfolge beim Ausrollen:** erst
 `npx wrangler d1 migrations apply rezeptkiste-konten --remote`, dann den Worker deployen, dann die App.
 
+## Rezepte auf allen Geräten (Konto)
+
+Wer angemeldet ist, kann Rezepte und Kategorien mit dem Konto abgleichen (einmalige Frage in der App,
+später unter Einstellungen → Konto). Die App bleibt offline nutzbar und gleicht beim Start, beim
+Zurückkehren, alle 30 s und kurz nach Änderungen ab. Wird dasselbe Rezept auf zwei Geräten geändert,
+bleibt die zuerst hochgeladene Fassung und die andere entsteht als „… (Kopie von <Gerät>)“; bei Löschen
+gegen Ändern gewinnt die Änderung. KI-Schlüssel, Theme und Einkaufslisten gehören nicht dazu.
+
+Endpunkt: `GET/POST /api/sync` (`worker/rezepte.mjs`), Logik in der App: `src/abgleich.mjs`.
+Vor dem ersten Deploy: `npx wrangler d1 migrations apply rezeptkiste-konten --remote` (0003).
+
 ## Daten, Updates & Gerätewechsel
 
 - Alle Daten liegen lokal im Gerätespeicher (localStorage) und **überleben App-Updates** –
