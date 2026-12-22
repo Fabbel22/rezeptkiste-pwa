@@ -3,6 +3,8 @@
    (worker/index.mjs) genutzt, damit beide sich exakt gleich verhalten.
    Nutzt nur Web-Standards (crypto.getRandomValues), läuft in Node 20+ und Workers. */
 
+import { startEintraege, statistikAusHistorie, statistikErgaenzen } from "./statistik.mjs";
+
 export const MAX_ARTIKEL = 500;
 export const MAX_BODY = 300 * 1024;
 export const AUFBEWAHRUNG_MS = 90 * 24 * 3600 * 1000;
@@ -69,7 +71,7 @@ export function opsAnwenden(artikel, ops, protokoll) {
       const alt = neu.find((x) => x.key === a.key);
       if (alt && JSON.stringify(alt) === JSON.stringify(a)) continue;
       neu = alt ? neu.map((x) => (x.key === a.key ? a : x)) : [...neu, a];
-      melde({ typ: "ergaenzen", key: a.key, name: a.name, ...(alt ? { vorhanden: true } : {}) });
+      melde({ typ: "ergaenzen", key: a.key, name: a.name, ...(alt ? { vorhanden: true } : {}), ...(alt && alt.checked && !a.checked ? { wieder: true } : {}) });
     } else if (op.typ === "aendern" && op.felder && typeof op.felder === "object") {
       neu = neu.map((x) => {
         if (x.key !== String(op.key)) return x;
@@ -78,7 +80,7 @@ export function opsAnwenden(artikel, ops, protokoll) {
         const [a] = bereinigeArtikel([{ ...geaendert, key: x.key, checked: x.checked }]);
         if (!a) return x;
         const felder = AENDERBARE_FELDER.filter((f) => JSON.stringify(a[f]) !== JSON.stringify(x[f]));
-        if (felder.length) melde({ typ: "aendern", key: x.key, name: a.name, felder });
+        if (felder.length) melde({ typ: "aendern", key: x.key, name: a.name, felder, ...(a.name !== x.name ? { vorher: x.name } : {}) });
         return a;
       });
     } else if (op.typ === "haken") {
@@ -134,13 +136,28 @@ function historieAnhaengen(liste, eintraege, akteur, jetzt) {
 export function neueListe(artikel, jetzt = Date.now(), akteur = { art: "unbekannt" }) {
   const sauber = bereinigeArtikel(artikel);
   const liste = { version: 1, artikel: sauber, aktualisiert: jetzt };
-  return { ...liste, ...historieAnhaengen(liste, [{ typ: "erstellen", anzahl: sauber.length }], akteur, jetzt) };
+  return {
+    ...liste, ...historieAnhaengen(liste, [{ typ: "erstellen", anzahl: sauber.length }], akteur, jetzt),
+    statistik: statistikErgaenzen(null, startEintraege(sauber), akteur, jetzt),
+  };
 }
 
 export function listeAendern(liste, ops, jetzt = Date.now(), akteur = { art: "unbekannt" }) {
   const eintraege = [];
   const artikel = opsAnwenden(liste.artikel, ops, (e) => eintraege.push(e));
-  return { ...liste, version: liste.version + 1, artikel, aktualisiert: jetzt, ...historieAnhaengen(liste, eintraege, akteur, jetzt) };
+  return {
+    ...liste, version: liste.version + 1, artikel, aktualisiert: jetzt, ...historieAnhaengen(liste, eintraege, akteur, jetzt),
+    statistik: statistikErgaenzen(statistikVon(liste, jetzt), eintraege, akteur, jetzt),
+  };
+}
+
+/** Statistik einer Liste (siehe statistik.mjs); ältere Listen ohne eine zählen ihren Verlauf nach. */
+export const statistikVon = (liste, jetzt) => liste.statistik || statistikAusHistorie(liste.historie, jetzt);
+
+/** Antwort auf GET /api/listen/:id/statistik. */
+export function statistikAntwort(liste, jetzt = Date.now()) {
+  const { seit, zeilen } = statistikVon(liste, jetzt);
+  return { seit, zeilen };
 }
 
 /**

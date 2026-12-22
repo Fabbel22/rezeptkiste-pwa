@@ -39,7 +39,7 @@ function kanonisch(x) {
 }
 
 // 53-Bit-Fingerabdruck (cyrb53), reicht zum Erkennen von Änderungen
-function streuwert(text) {
+export function streuwert(text) {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);

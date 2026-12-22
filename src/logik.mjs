@@ -4,6 +4,9 @@
    Migration, Sync, Backup) mit `npm test` geprüft werden können.
    ============================================================ */
 
+import { opsAnwenden as protokolliere } from "../server/kern.mjs";
+import { startEintraege, statistikErgaenzen } from "../server/statistik.mjs";
+
 /* ---------- Hilfsfunktionen ---------- */
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -156,6 +159,9 @@ export const ALTE_LISTE_ID = "einkauf";
 
 const bereinigeArtikelListe = (a) => (Array.isArray(a) ? a : []).filter((x) => istObjekt(x) && x.name);
 
+const normalisiereStatistik = (s) =>
+  istObjekt(s) && Array.isArray(s.zeilen) && Array.isArray(s.marken) ? s : null;
+
 export function normalisiereListe(l) {
   if (!istObjekt(l)) l = {};
   const { inaktiv, ...rest } = l;
@@ -165,6 +171,7 @@ export function normalisiereListe(l) {
     name: String(l.name || "").trim() || "Einkaufsliste",
     artikel: bereinigeArtikelListe(l.artikel),
     sync: istObjekt(l.sync) && l.sync.listeId ? l.sync : null,
+    statistik: normalisiereStatistik(l.statistik),
     erstellt: Number(l.erstellt) || 0,
     geaendert: Number(l.geaendert) || 0,
     ...(inaktiv === true ? { inaktiv: true } : {}),
@@ -183,9 +190,13 @@ export function listeAktivSetzen(einkauf, id, aktiv) {
   });
 }
 
+// In eigenen Listen zählt die App selbst, auf dem Gerät gibt es nur eine Person
+const ICH = { art: "geraet", name: "Du" };
+
 export const neueEinkaufsliste = (name, extra = {}) => {
   const jetzt = Date.now();
-  return normalisiereListe({ id: uid(), name, artikel: [], sync: null, erstellt: jetzt, geaendert: jetzt, ...extra });
+  const l = normalisiereListe({ id: uid(), name, artikel: [], sync: null, erstellt: jetzt, geaendert: jetzt, ...extra });
+  return l.sync || l.statistik ? l : { ...l, statistik: statistikErgaenzen(null, startEintraege(l.artikel), ICH, jetzt) };
 };
 
 export function normalisiereEinkauf(e) {
@@ -545,6 +556,18 @@ export function opsAnwenden(artikel, ops) {
 }
 
 /**
+ * Ändert eine Liste auf dem Gerät. Geteilte Listen merken sich die Operationen zum Senden und
+ * werden auf dem Server gezählt, eigene Listen zählen ihre Statistik hier.
+ */
+export function listeMitOps(l, ops, jetzt = Date.now()) {
+  const neu = { ...l, artikel: opsAnwenden(l.artikel, ops), geaendert: jetzt };
+  if (l.sync) return { ...neu, sync: { ...l.sync, ausstehend: [...(l.sync.ausstehend || []), ...ops] } };
+  const eintraege = [];
+  protokolliere(l.artikel, ops, (e) => eintraege.push(e));
+  return { ...neu, statistik: statistikErgaenzen(l.statistik, eintraege, ICH, jetzt) };
+}
+
+/**
  * Übernimmt die Server-Antwort eines Abgleichs in den lokalen Einkaufs-Zustand.
  * `gesendet` = wie viele der ausstehenden Operationen mit der Anfrage rausgingen.
  * Operationen, die erst während der Anfrage dazukamen, bleiben ausstehend und
@@ -591,7 +614,9 @@ export function backupZusammenfuehren(bestand, backup) {
   const syncVorhanden = new Set(lokal.filter((l) => l.sync).map((l) => l.sync.listeId));
   const neu = normalisiereEinkauf(backup.einkauf).listen
     .filter((l) => (l.artikel.length || l.sync) && !vorhanden.has(l.id) && !(l.sync && syncVorhanden.has(l.sync.listeId)))
-    .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l));
+    .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l))
+    // Die Statistik hängt am Konto und am Gerät; aus dem Backup würde sie doppelt zählen
+    .map((l) => ({ ...l, statistik: null }));
   if (neu.length) ergebnis.einkauf = { ...ergebnis.einkauf, listen: [...lokal, ...neu] };
   return ergebnis;
 }

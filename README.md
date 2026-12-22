@@ -183,6 +183,18 @@ Gerätenamen und sind im Verlauf als „Gerät“ markiert. Abruf:
 `GET /api/listen/<id>/historie?limit=50&vor=<nr>` (neueste zuerst; zum Nachladen die `nr` des
 letzten Eintrags als `vor` übergeben).
 
+**Statistik:** ⋯ der Liste → „Statistik“ zeigt, was wie oft aufgeschrieben und abgehakt wurde, bei
+geteilten Listen auch von wem. Gezählt wird je Monat, Eintrag (nach Name) und Konto in
+`server/statistik.mjs`: bei geteilten Listen auf dem Server (`GET /api/listen/<id>/statistik`), bei
+eigenen Listen nur auf dem Gerät. Listen von vor der Einführung zählen ihren Verlauf nach. Ein Haken,
+der binnen 10 Minuten zurückgenommen wird, zählt nicht.
+
+**Meine Statistik** (Einkauf, unter den Listen) hängt am Konto statt an der Liste und bleibt, wenn
+Listen gelöscht werden oder ablaufen. Tabelle `einkauf_statistik` (Migration 0006): Geteilte Listen
+schreibt der Worker bei jeder Änderung gut, eigene Listen schickt die App als Summe je Gerät
+(`GET`/`POST /api/statistik`). Beim Löschen des Kontos wird sie mit gelöscht. Backups enthalten sie nicht.
+Ausrollen: Migration 0006, dann Worker, dann App.
+
 ### Sync-Server bei Cloudflare
 
 Der Worker in `worker/` bietet dieselbe API wie der Node-Server. Jede gemeinsame Liste ist ein
