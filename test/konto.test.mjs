@@ -3,10 +3,10 @@
 import { test, describe, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { d1, ladeMigration } from "./d1-attrappe.mjs";
+import { d1, ladeMigration, alteCodes, testCode, testSchluessel } from "./d1-attrappe.mjs";
 import { bearbeiteAnfrage } from "../worker/app.mjs";
 import {
-  bearbeiteKonto, normalisiereCode, neuerCode, CHALLENGE_MS, EINLADUNG_MS, SITZUNG_MS, DROSSEL_MAX,
+  bearbeiteKonto, normalisiereCode, CHALLENGE_MS, EINLADUNG_MS, SITZUNG_MS, DROSSEL_MAX,
 } from "../worker/konto.mjs";
 
 const MIGRATION = await ladeMigration();
@@ -47,9 +47,10 @@ async function einladung(rolle = "nutzer", token = ADMIN_TOKEN) {
 }
 
 async function registriere(anzeigename = "Anna", rolle = "nutzer") {
-  const r = await api("POST", "/registrieren", { body: { einladung: await einladung(rolle), anzeigename, geraet: "Handy" } });
+  const r = await api("POST", "/registrieren", { body: { einladung: await einladung(rolle), benutzername: anzeigename, schluessel: testSchluessel(), geraet: "Handy" } });
   assert.equal(r.status, 200, JSON.stringify(r.daten));
-  return r.daten;
+  // Die Code-Tests brauchen ein Konto von früher (ohne Passwort)
+  return { ...r.daten, wiederherstellungscodes: await alteCodes(sqlite, r.daten.nutzer.id) };
 }
 
 /* ---------- Ohne Datenbank, CORS, Weiterleitung ---------- */
@@ -126,31 +127,35 @@ test("Einladung: normale Nutzer dürfen nicht einladen", async () => {
 
 /* ---------- Registrierung ---------- */
 
-test("Registrieren verbraucht die Einladung und liefert Sitzung und 10 Codes", async () => {
+test("Registrieren verbraucht die Einladung und liefert eine Sitzung", async () => {
   const e = await einladung();
-  const r = await api("POST", "/registrieren", { body: { einladung: e, anzeigename: "  Ben  " } });
+  const body = { einladung: e, benutzername: "  Ben  ", schluessel: testSchluessel() };
+  const r = await api("POST", "/registrieren", { body });
   assert.equal(r.status, 200);
   assert.equal(r.daten.nutzer.anzeigename, "Ben");
+  assert.equal(r.daten.nutzer.benutzername, "ben");
   assert.equal(r.daten.nutzer.rolle, "nutzer");
-  assert.equal(r.daten.wiederherstellungscodes.length, 10);
-  assert.equal(new Set(r.daten.wiederherstellungscodes).size, 10);
+  assert.equal(r.daten.wiederherstellungscodes, undefined);
   assert.equal(r.daten.laeuftAb, uhr + SITZUNG_MS);
 
-  const nochmal = await api("POST", "/registrieren", { body: { einladung: e, anzeigename: "Carla" } });
+  const nochmal = await api("POST", "/registrieren", { body: { ...body, benutzername: "Carla" } });
   assert.equal(nochmal.status, 400);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM nutzer").get().n, 1);
-  // Codes und Sitzung nur als Hash gespeichert
-  const hashes = sqlite.prepare("SELECT code_hash FROM wiederherstellung").all().map((z) => z.code_hash);
-  for (const c of r.daten.wiederherstellungscodes) assert.ok(!hashes.includes(c));
+  // Schlüssel und Sitzung nur als Hash gespeichert
+  assert.notEqual(sqlite.prepare("SELECT passwort_hash FROM nutzer").get().passwort_hash, testSchluessel());
   assert.notEqual(sqlite.prepare("SELECT token_hash FROM sitzungen").get().token_hash, r.daten.sitzung);
 });
 
-test("Registrieren: abgelaufene, unbekannte Einladung oder fehlender Name abgelehnt", async () => {
+test("Registrieren: abgelaufene, unbekannte Einladung oder fehlende Angaben abgelehnt", async () => {
   const e = await einladung();
-  assert.equal((await api("POST", "/registrieren", { body: { einladung: e, anzeigename: " " } })).status, 400);
-  assert.equal((await api("POST", "/registrieren", { body: { einladung: "gibtsnicht", anzeigename: "X" } })).status, 400);
+  const reg = async (felder) => (await api("POST", "/registrieren",
+    { body: { einladung: e, benutzername: "Xaver", schluessel: testSchluessel(), ...felder } })).status;
+  assert.equal(await reg({ benutzername: " " }), 400);
+  assert.equal(await reg({ benutzername: "<b>" }), 400);
+  assert.equal(await reg({ schluessel: "kurz" }), 400);
+  assert.equal(await reg({ einladung: "gibtsnicht" }), 400);
   uhr += EINLADUNG_MS + 1;
-  assert.equal((await api("POST", "/registrieren", { body: { einladung: e, anzeigename: "X" } })).status, 400);
+  assert.equal(await reg({}), 400);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM nutzer").get().n, 0);
 });
 
@@ -211,7 +216,7 @@ test("Sitzung eines anderen Geräts beenden; fremde Sitzung nicht löschbar", as
 /* ---------- Wiederherstellungscodes ---------- */
 
 test("Code-Format: 125 Bit, Fünfergruppen, tolerant beim Eintippen", () => {
-  const c = neuerCode();
+  const c = testCode();
   assert.match(c, /^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){4}$/);
   assert.equal(normalisiereCode(c.toLowerCase().replace(/-/g, " ")), c.replace(/-/g, ""));
   assert.equal(normalisiereCode("OIL"), "011");
@@ -234,11 +239,11 @@ test("Anmelden per Wiederherstellungscode: findet das Konto, Code nur einmal gü
 test("Drosselung: nach zu vielen Fehlversuchen 429, andere IP nicht betroffen, Fenster läuft ab", async () => {
   const anna = await registriere();
   for (let i = 0; i < DROSSEL_MAX; i++) {
-    assert.equal((await api("POST", "/anmelden/code", { body: { code: neuerCode() } })).status, 401);
+    assert.equal((await api("POST", "/anmelden/code", { body: { code: testCode() } })).status, 401);
   }
   // auch ein richtiger Code wird jetzt abgewiesen
   assert.equal((await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[0] } })).status, 429);
-  assert.equal((await api("POST", "/registrieren", { body: { einladung: "x", anzeigename: "X" } })).status, 429);
+  assert.equal((await api("POST", "/registrieren", { body: { einladung: "x", benutzername: "Xaver", schluessel: testSchluessel() } })).status, 429);
   assert.equal((await api("POST", "/anmelden/code", { ip: "198.51.100.7", body: { code: anna.wiederherstellungscodes[0] } })).status, 200);
   uhr += 16 * 60 * 1000;
   assert.equal((await api("POST", "/anmelden/code", { body: { code: anna.wiederherstellungscodes[1] } })).status, 200);

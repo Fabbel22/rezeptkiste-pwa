@@ -2,17 +2,21 @@
    Ohne Cloudflare-Importe: arbeitet mit einem D1-kompatiblen Objekt (env.DB) und ist so
    auch in Node testbar (siehe test/konto.test.mjs).
 
-   Konten gibt es nur per Einladung. Anmeldung per Passkey (WebAuthn) oder per
-   einmaligem Wiederherstellungscode; danach gilt ein Sitzungs-Token (Bearer).
-   Tokens und Codes werden nur als SHA-256-Hash gespeichert und nie geloggt. */
+   Konten gibt es nur per Einladung. Anmeldung mit Benutzername und Passwort oder per Passkey
+   (WebAuthn); danach gilt ein Sitzungs-Token (Bearer). Das Passwort verlässt den Browser nicht:
+   er schickt einen daraus abgeleiteten Schlüssel (PBKDF2, siehe src/konto.mjs) – so bleibt der
+   Worker im CPU-Limit des kostenlosen Plans. Wiederherstellungscodes gelten nur noch für
+   ältere Konten ohne Passwort und verfallen, sobald eines festgelegt wird.
+   Tokens, Schlüssel und Codes werden nur als SHA-256-Hash gespeichert und nie geloggt. */
 
 export const SITZUNG_MS = 90 * 24 * 3600 * 1000;
 export const SITZUNG_VERLAENGERN_NACH_MS = 24 * 3600 * 1000; // rollierend, höchstens einmal am Tag schreiben
 export const EINLADUNG_MS = 7 * 24 * 3600 * 1000;
 export const CHALLENGE_MS = 5 * 60 * 1000;
-export const ANZAHL_CODES = 10;
+export const PASSWORT_LINK_MS = 24 * 3600 * 1000;
 export const DROSSEL_FENSTER_MS = 15 * 60 * 1000;
 export const DROSSEL_MAX = 10;
+export const DROSSEL_MAX_NAME = 30; // je Benutzername, falls die Versuche von vielen Adressen kommen
 const MAX_BODY = 64 * 1024;
 
 const STANDARD_RP_ID = "fabbel22.github.io";
@@ -41,19 +45,19 @@ export async function sha256(text) {
 // Crockford-Base32 ohne I, L, O, U – gut abzutippen, Verwechslungen werden beim Normalisieren korrigiert.
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/** Wiederherstellungscode: 25 Zeichen (125 Bit Zufall) in Fünfergruppen, z. B. "7Q2MX-…". */
-export function neuerCode() {
-  const bytes = zufallsBytes(25);
-  const zeichen = Array.from(bytes, (b) => CODE_ALPHABET[b & 31]).join("");
-  return zeichen.match(/.{5}/g).join("-");
-}
-
 /** Kleinbuchstaben, Leerzeichen, Bindestriche und O/I/L-Verwechslungen sind egal. */
 export function normalisiereCode(code) {
   return String(code || "").toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
 }
 
 const codeHash = (code) => sha256("code:" + normalisiereCode(code));
+
+/** Wie in src/konto.mjs: ohne Groß/klein und doppelte Leerzeichen. */
+export function normalisiereBenutzername(name) {
+  return String(name ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+const BENUTZERNAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{1,39}$/u;
 
 /** Vergleich in konstanter Zeit (über die Hashes, damit die Länge nichts verrät). */
 async function gleich(a, b) {
@@ -114,10 +118,10 @@ const text = (wert, max) => String(wert ?? "").trim().slice(0, max);
 
 const drosselSchluessel = (request) => "ip:" + (request.headers.get("CF-Connecting-IP") || "unbekannt");
 
-async function pruefeDrossel(db, schluessel, jetzt) {
+async function pruefeDrossel(db, schluessel, jetzt, max = DROSSEL_MAX) {
   const zeile = await db.prepare("SELECT COUNT(*) AS n FROM anmeldeversuche WHERE schluessel = ? AND zeit > ?")
     .bind(schluessel, jetzt - DROSSEL_FENSTER_MS).first();
-  if (zeile && zeile.n >= DROSSEL_MAX) throw new Fehler(429, "Zu viele Versuche, bitte später erneut probieren");
+  if (zeile && zeile.n >= max) throw new Fehler(429, "Zu viele Versuche, bitte später erneut probieren");
 }
 
 async function fehlversuchMerken(db, schluessel, jetzt) {
@@ -211,6 +215,31 @@ async function challengeVerbrauchen(db, id, zweck, nutzerId, jetzt) {
   return zeile.challenge;
 }
 
+/* ---------- Passwort ---------- */
+
+/** Der im Browser abgeleitete Schlüssel: 32 Byte als base64url. */
+function mussSchluessel(wert) {
+  if (typeof wert !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(wert)) throw new Fehler(400, "Passwort fehlt");
+  return wert;
+}
+
+function mussBenutzername(wert) {
+  const name = normalisiereBenutzername(wert);
+  if (!BENUTZERNAME.test(name)) throw new Fehler(400, "Benutzername ungültig (2–40 Zeichen: Buchstaben, Ziffern, Leerzeichen . _ -)");
+  return name;
+}
+
+const passwortHash = (salz, schluessel) => sha256("pw:" + salz + ":" + schluessel);
+
+async function passwortStmt(db, nutzerId, benutzername, schluessel) {
+  const salz = neueId();
+  return db.prepare("UPDATE nutzer SET benutzername = ?, passwort_salz = ?, passwort_hash = ? WHERE id = ?")
+    .bind(benutzername, salz, await passwortHash(salz, schluessel), nutzerId);
+}
+
+const vergeben = (e) => /UNIQUE/i.test(String(e && e.message)) && /benutzername/i.test(String(e && e.message));
+const NAME_VERGEBEN = "Dieser Benutzername ist schon vergeben";
+
 /* ---------- Endpunkte ---------- */
 
 async function einladungErstellen({ db, env, request, jetzt }) {
@@ -240,8 +269,9 @@ async function registrieren({ db, request, jetzt }) {
   const schluessel = drosselSchluessel(request);
   await pruefeDrossel(db, schluessel, jetzt);
   const daten = await leseBody(request);
-  const anzeigename = text(daten.anzeigename, 60);
-  if (!anzeigename) throw new Fehler(400, "Anzeigename fehlt");
+  const benutzername = mussBenutzername(daten.benutzername);
+  const pw = mussSchluessel(daten.schluessel);
+  const anzeigename = String(daten.benutzername).normalize("NFKC").trim().replace(/\s+/g, " ");
   if (typeof daten.einladung !== "string" || !daten.einladung) throw new Fehler(400, "Einladung fehlt");
 
   const nutzerId = neueId();
@@ -255,26 +285,125 @@ async function registrieren({ db, request, jetzt }) {
     throw new Fehler(400, "Einladung ungültig, abgelaufen oder schon benutzt");
   }
 
-  const codes = Array.from({ length: ANZAHL_CODES }, neuerCode);
   const sitzung = await sitzungAnlegen(db, nutzerId, daten.geraet, jetzt);
-  const codeStmts = await Promise.all(codes.map(async (c) =>
-    db.prepare("INSERT INTO wiederherstellung (nutzer_id, code_hash) VALUES (?, ?)").bind(nutzerId, await codeHash(c))));
   try {
     await db.batch([
       db.prepare("INSERT INTO nutzer (id, anzeigename, rolle, erstellt) VALUES (?, ?, ?, ?)")
         .bind(nutzerId, anzeigename, einladung.rolle, jetzt),
-      ...codeStmts,
+      await passwortStmt(db, nutzerId, benutzername, pw),
       sitzung.stmt,
     ]);
   } catch (e) {
     // Einladung wieder freigeben, damit sie nicht verloren ist
     await db.prepare("UPDATE einladungen SET benutzt_von = NULL, benutzt_am = NULL WHERE benutzt_von = ?").bind(nutzerId).run();
+    if (vergeben(e)) throw new Fehler(409, NAME_VERGEBEN);
     throw e;
   }
   return [200, {
-    nutzer: { id: nutzerId, anzeigename, rolle: einladung.rolle },
-    sitzung: sitzung.token, laeuftAb: sitzung.laeuftAb, wiederherstellungscodes: codes,
+    nutzer: { id: nutzerId, anzeigename, benutzername, rolle: einladung.rolle },
+    sitzung: sitzung.token, laeuftAb: sitzung.laeuftAb,
   }];
+}
+
+async function anmeldenMitPasswort({ db, request, jetzt }) {
+  const ip = drosselSchluessel(request);
+  await pruefeDrossel(db, ip, jetzt);
+  const daten = await leseBody(request);
+  const name = normalisiereBenutzername(daten.benutzername).slice(0, 40);
+  const pw = mussSchluessel(daten.schluessel);
+  await pruefeDrossel(db, "name:" + name, jetzt, DROSSEL_MAX_NAME);
+  const n = await db.prepare(
+    "SELECT id, passwort_salz, passwort_hash, gesperrt_am FROM nutzer WHERE benutzername = ? AND geloescht_am IS NULL",
+  ).bind(name).first();
+  if (!n || !n.passwort_hash || !(await gleich(await passwortHash(n.passwort_salz, pw), n.passwort_hash))) {
+    await fehlversuchMerken(db, ip, jetzt);
+    await fehlversuchMerken(db, "name:" + name, jetzt);
+    throw new Fehler(401, "Benutzername oder Passwort falsch");
+  }
+  if (n.gesperrt_am) throw new Fehler(403, "Konto gesperrt");
+  const sitzung = await sitzungAnlegen(db, n.id, daten.geraet, jetzt);
+  await sitzung.stmt.run();
+  return [200, { sitzung: sitzung.token, laeuftAb: sitzung.laeuftAb }];
+}
+
+/** Angemeldet: Passwort erstmals festlegen (mit Benutzernamen) oder ändern (mit dem alten). */
+async function passwortSetzen({ db, request, jetzt }) {
+  const { nutzer, sitzung } = await mussAngemeldetSein(db, request, jetzt);
+  const daten = await leseBody(request);
+  const pw = mussSchluessel(daten.schluessel);
+  const n = await db.prepare("SELECT benutzername, passwort_salz, passwort_hash FROM nutzer WHERE id = ?").bind(nutzer.id).first();
+  let benutzername = n.benutzername;
+  if (n.passwort_hash) {
+    const schluessel = "name:" + benutzername;
+    await pruefeDrossel(db, schluessel, jetzt, DROSSEL_MAX);
+    if (!(await gleich(await passwortHash(n.passwort_salz, mussSchluessel(daten.alterSchluessel)), n.passwort_hash))) {
+      await fehlversuchMerken(db, schluessel, jetzt);
+      throw new Fehler(400, "Das bisherige Passwort stimmt nicht");
+    }
+  } else {
+    benutzername = mussBenutzername(daten.benutzername);
+  }
+  try {
+    await db.batch([
+      await passwortStmt(db, nutzer.id, benutzername, pw),
+      db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzer.id),
+      db.prepare("DELETE FROM passwort_links WHERE nutzer_id = ?").bind(nutzer.id),
+      // Ein geändertes Passwort meldet alle anderen Geräte ab; beim ersten Festlegen bleiben sie
+      ...(n.passwort_hash
+        ? [db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ? AND token_hash <> ?").bind(nutzer.id, sitzung.tokenHash)]
+        : []),
+    ]);
+  } catch (e) {
+    if (vergeben(e)) throw new Fehler(409, NAME_VERGEBEN);
+    throw e;
+  }
+  return [200, { benutzername }];
+}
+
+/** Prüft den Link eines Admins, ohne ihn zu verbrauchen. */
+async function linkZiel(db, request, daten, jetzt) {
+  const schluessel = drosselSchluessel(request);
+  await pruefeDrossel(db, schluessel, jetzt);
+  const hash = await sha256(String(daten.token ?? ""));
+  const z = await db.prepare(
+    `SELECT n.id, n.anzeigename, n.benutzername FROM passwort_links l JOIN nutzer n ON n.id = l.nutzer_id
+      WHERE l.token_hash = ? AND l.laeuft_ab > ? AND n.geloescht_am IS NULL AND n.gesperrt_am IS NULL`,
+  ).bind(hash, jetzt).first();
+  if (!z) {
+    await fehlversuchMerken(db, schluessel, jetzt);
+    throw new Fehler(400, "Link ungültig, abgelaufen oder schon benutzt");
+  }
+  return { ...z, hash };
+}
+
+async function passwortLinkPruefen({ db, request, jetzt }) {
+  const z = await linkZiel(db, request, await leseBody(request), jetzt);
+  return [200, { anzeigename: z.anzeigename, benutzername: z.benutzername }];
+}
+
+async function passwortLinkEinloesen({ db, request, jetzt }) {
+  const daten = await leseBody(request);
+  const z = await linkZiel(db, request, daten, jetzt);
+  const pw = mussSchluessel(daten.schluessel);
+  const benutzername = z.benutzername || mussBenutzername(daten.benutzername);
+  // Link atomar verbrauchen: nur eine Anfrage kann ihn benutzen
+  const verbraucht = await db.prepare("DELETE FROM passwort_links WHERE token_hash = ? RETURNING nutzer_id").bind(z.hash).first();
+  if (!verbraucht) throw new Fehler(400, "Link ungültig, abgelaufen oder schon benutzt");
+  const sitzung = await sitzungAnlegen(db, z.id, daten.geraet, jetzt);
+  try {
+    await db.batch([
+      await passwortStmt(db, z.id, benutzername, pw),
+      db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(z.id),
+      db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(z.id),
+      sitzung.stmt,
+    ]);
+  } catch (e) {
+    await db.prepare("INSERT INTO passwort_links (token_hash, nutzer_id, laeuft_ab) VALUES (?, ?, ?)")
+      .bind(z.hash, z.id, jetzt + PASSWORT_LINK_MS).run();
+    if (vergeben(e)) throw new Fehler(409, NAME_VERGEBEN);
+    throw e;
+  }
+  return [200, { sitzung: sitzung.token, laeuftAb: sitzung.laeuftAb }];
 }
 
 async function anmeldenMitCode({ db, request, jetzt }) {
@@ -311,15 +440,16 @@ async function anmeldenMitCode({ db, request, jetzt }) {
 
 async function kontoHolen({ db, request, jetzt }) {
   const { nutzer, sitzung } = await mussAngemeldetSein(db, request, jetzt);
-  const [passkeys, sitzungen, codes] = await Promise.all([
+  const [passkeys, sitzungen, codes, anmeldung] = await Promise.all([
     db.prepare("SELECT credential_id, name, erstellt, zuletzt_genutzt FROM passkeys WHERE nutzer_id = ? ORDER BY erstellt")
       .bind(nutzer.id).all(),
     db.prepare("SELECT id, geraet, erstellt, laeuft_ab FROM sitzungen WHERE nutzer_id = ? AND laeuft_ab > ? ORDER BY erstellt")
       .bind(nutzer.id, jetzt).all(),
     db.prepare("SELECT COUNT(*) AS n FROM wiederherstellung WHERE nutzer_id = ? AND benutzt_am IS NULL").bind(nutzer.id).first(),
+    db.prepare("SELECT benutzername FROM nutzer WHERE id = ?").bind(nutzer.id).first(),
   ]);
   return [200, {
-    nutzer,
+    nutzer: { ...nutzer, benutzername: anmeldung.benutzername },
     passkeys: passkeys.results.map((p) => ({
       id: p.credential_id, name: p.name, erstellt: p.erstellt, zuletztGenutzt: p.zuletzt_genutzt,
     })),
@@ -349,9 +479,10 @@ const kontoEntfernen = (db, nutzerId, jetzt) => db.batch([
   db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM challenges WHERE nutzer_id = ?").bind(nutzerId),
+  db.prepare("DELETE FROM passwort_links WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM rezepte WHERE kiste_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM kategorien WHERE kiste_id = ?").bind(nutzerId),
-  db.prepare("UPDATE nutzer SET anzeigename = '', email = NULL, geloescht_am = ? WHERE id = ?").bind(jetzt, nutzerId),
+  db.prepare("UPDATE nutzer SET anzeigename = '', email = NULL, benutzername = NULL, passwort_hash = NULL, passwort_salz = NULL, geloescht_am = ? WHERE id = ?").bind(jetzt, nutzerId),
 ]);
 
 async function kontoLoeschen({ db, request, jetzt }) {
@@ -386,18 +517,10 @@ async function zielKonto(db, id) {
   return z;
 }
 
-async function codesErzeugen(db, nutzerId) {
-  const codes = Array.from({ length: ANZAHL_CODES }, neuerCode);
-  const stmts = await Promise.all(codes.map(async (c) =>
-    db.prepare("INSERT INTO wiederherstellung (nutzer_id, code_hash) VALUES (?, ?)").bind(nutzerId, await codeHash(c))));
-  await db.batch([db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzerId), ...stmts]);
-  return codes;
-}
-
 async function adminNutzerListe({ db, request, jetzt }) {
   const { nutzer: ich } = await mussAdminSein(db, request, jetzt);
   const r = await db.prepare(
-    `SELECT n.id, n.anzeigename, n.rolle, n.erstellt, n.gesperrt_am,
+    `SELECT n.id, n.anzeigename, n.benutzername, n.rolle, n.erstellt, n.gesperrt_am,
             (SELECT MAX(MAX(s.erstellt), MAX(s.laeuft_ab) - ?) FROM sitzungen s WHERE s.nutzer_id = n.id) AS sitzung_aktiv,
             (SELECT MAX(p.zuletzt_genutzt) FROM passkeys p WHERE p.nutzer_id = n.id) AS passkey_aktiv,
             (SELECT COUNT(*) FROM sitzungen s WHERE s.nutzer_id = n.id AND s.laeuft_ab > ?) AS geraete,
@@ -407,7 +530,7 @@ async function adminNutzerListe({ db, request, jetzt }) {
   ).bind(SITZUNG_MS, jetzt).all();
   return [200, {
     nutzer: r.results.map((n) => ({
-      id: n.id, anzeigename: n.anzeigename, rolle: n.rolle, erstellt: n.erstellt,
+      id: n.id, anzeigename: n.anzeigename, benutzername: n.benutzername, rolle: n.rolle, erstellt: n.erstellt,
       gesperrt: !!n.gesperrt_am, gesperrtAm: n.gesperrt_am || null,
       // Sitzungen verlängern sich höchstens einmal am Tag – „zuletzt aktiv“ ist also tagesgenau
       zuletztAktiv: Math.max(n.sitzung_aktiv || 0, n.passkey_aktiv || 0) || null,
@@ -435,6 +558,7 @@ async function adminNutzerAendern({ db, request, jetzt }, id) {
     // Sperren beendet sofort alle Sitzungen
     stmts.push(db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(ziel.id));
     stmts.push(db.prepare("DELETE FROM challenges WHERE nutzer_id = ?").bind(ziel.id));
+    stmts.push(db.prepare("DELETE FROM passwort_links WHERE nutzer_id = ?").bind(ziel.id));
   }
   await db.batch(stmts);
   return [200, { id: ziel.id, rolle, gesperrt }];
@@ -450,11 +574,18 @@ async function adminNutzerEntfernen({ db, request, jetzt }, id) {
   return [200, { ok: true }];
 }
 
-async function adminNeueCodes({ db, request, jetzt }, id) {
+/** Vergessenes Passwort: Einmal-Link, mit dem die Person selbst ein neues festlegt. */
+async function adminPasswortLink({ db, request, jetzt }, id) {
   await mussAdminSein(db, request, jetzt);
   const ziel = await zielKonto(db, id);
-  const codes = await codesErzeugen(db, ziel.id);
-  return [200, { id: ziel.id, anzeigename: ziel.anzeigename, wiederherstellungscodes: codes }];
+  if (ziel.gesperrt_am) throw new Fehler(409, "Das Konto ist gesperrt – erst entsperren");
+  const token = neuesToken();
+  await db.batch([
+    db.prepare("DELETE FROM passwort_links WHERE nutzer_id = ? OR laeuft_ab <= ?").bind(ziel.id, jetzt),
+    db.prepare("INSERT INTO passwort_links (token_hash, nutzer_id, laeuft_ab) VALUES (?, ?, ?)")
+      .bind(await sha256(token), ziel.id, jetzt + PASSWORT_LINK_MS),
+  ]);
+  return [200, { link: token, anzeigename: ziel.anzeigename, laeuftAb: jetzt + PASSWORT_LINK_MS }];
 }
 
 const BENUTZT_ANZEIGEN_MS = 30 * 24 * 3600 * 1000;
@@ -651,6 +782,10 @@ export async function bearbeiteKonto(request, env = {}, optionen = {}) {
     else if (m === "DELETE" && pfad === "") ergebnis = await kontoLoeschen(ctx);
     else if (m === "POST" && pfad === "einladungen") ergebnis = await einladungErstellen(ctx);
     else if (m === "POST" && pfad === "registrieren") ergebnis = await registrieren(ctx);
+    else if (m === "POST" && pfad === "anmelden/passwort") ergebnis = await anmeldenMitPasswort(ctx);
+    else if (m === "POST" && pfad === "passwort") ergebnis = await passwortSetzen(ctx);
+    else if (m === "POST" && pfad === "passwort/link/pruefen") ergebnis = await passwortLinkPruefen(ctx);
+    else if (m === "POST" && pfad === "passwort/link") ergebnis = await passwortLinkEinloesen(ctx);
     else if (m === "POST" && pfad === "anmelden/code") ergebnis = await anmeldenMitCode(ctx);
     else if (m === "POST" && pfad === "anmelden/passkey/optionen") ergebnis = await anmeldenPasskeyOptionen(ctx);
     else if (m === "POST" && pfad === "anmelden/passkey") ergebnis = await anmeldenMitPasskey(ctx);
@@ -664,7 +799,7 @@ export async function bearbeiteKonto(request, env = {}, optionen = {}) {
       if (m === "GET" && art === "nutzer" && teile.length === 2) ergebnis = await adminNutzerListe(ctx);
       else if (m === "PATCH" && art === "nutzer" && teile.length === 3) ergebnis = await adminNutzerAendern(ctx, id);
       else if (m === "DELETE" && art === "nutzer" && teile.length === 3) ergebnis = await adminNutzerEntfernen(ctx, id);
-      else if (m === "POST" && art === "nutzer" && extra === "codes" && teile.length === 4) ergebnis = await adminNeueCodes(ctx, id);
+      else if (m === "POST" && art === "nutzer" && extra === "passwortlink" && teile.length === 4) ergebnis = await adminPasswortLink(ctx, id);
       else if (m === "GET" && art === "einladungen" && teile.length === 2) ergebnis = await adminEinladungen(ctx);
       else if (m === "DELETE" && art === "einladungen" && teile.length === 3) ergebnis = await adminEinladungWiderrufen(ctx, id);
       else return json(404, { fehler: "unbekannter Pfad" });

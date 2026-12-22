@@ -1,9 +1,9 @@
-// Mitglieder verwalten (nur Admins): Konten auflisten, Rolle ändern, sperren, neue Codes,
+// Mitglieder verwalten (nur Admins): Konten auflisten, Rolle ändern, sperren, Passwort-Links,
 // entfernen, Einladungen auflisten und widerrufen. Dazu Migration 0002 auf einer bestehenden DB.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { d1, ladeMigration, ladeMigrationsDatei } from "./d1-attrappe.mjs";
+import { d1, ladeMigration, ladeMigrationsDatei, alteCodes, testSchluessel } from "./d1-attrappe.mjs";
 import { bearbeiteAnfrage, ListenLogik } from "../worker/app.mjs";
 import { bearbeiteKonto, EINLADUNG_MS } from "../worker/konto.mjs";
 
@@ -45,9 +45,10 @@ async function api(methode, pfad, { token, body, origin = APP } = {}) {
 }
 async function registriere(anzeigename, rolle = "nutzer") {
   const e = await api("POST", "/einladungen", { token: ADMIN_TOKEN, body: { rolle } });
-  const r = await api("POST", "/registrieren", { body: { einladung: e.daten.einladung, anzeigename, geraet: "Handy" } });
+  const r = await api("POST", "/registrieren", { body: { einladung: e.daten.einladung, benutzername: anzeigename, schluessel: testSchluessel(), geraet: "Handy" } });
   assert.equal(r.status, 200, JSON.stringify(r.daten));
-  return r.daten;
+  // Die Code-Tests brauchen ein Konto von früher (ohne Passwort)
+  return { ...r.daten, wiederherstellungscodes: await alteCodes(sqlite, r.daten.nutzer.id) };
 }
 const liste = async (token) => {
   const res = await bearbeiteAnfrage(new Request("https://sync.test/api/listen", {
@@ -61,7 +62,7 @@ test("nur Admins: Mitglied 403, abgemeldet 401 – für jeden Admin-Endpunkt", a
   const ben = await registriere("Ben");
   const endpunkte = [
     ["GET", "/admin/nutzer"], ["PATCH", `/admin/nutzer/${admin.nutzer.id}`, { rolle: "nutzer" }],
-    ["DELETE", `/admin/nutzer/${admin.nutzer.id}`], ["POST", `/admin/nutzer/${admin.nutzer.id}/codes`],
+    ["DELETE", `/admin/nutzer/${admin.nutzer.id}`], ["POST", `/admin/nutzer/${admin.nutzer.id}/passwortlink`],
     ["GET", "/admin/einladungen"], ["DELETE", "/admin/einladungen/x"],
   ];
   for (const [m, p, body] of endpunkte) {
@@ -173,24 +174,6 @@ test("Sperren beendet alle Sitzungen und blockiert Anmeldung (Code, Passkey) und
   assert.equal(await liste(wieder.daten.sitzung), 200);
 });
 
-test("neue Codes: 10 neue, alte ungültig, nur einmal in der Antwort", async () => {
-  const admin = await registriere("Fabian", "admin");
-  const ben = await registriere("Ben");
-  const r = await api("POST", `/admin/nutzer/${ben.nutzer.id}/codes`, { token: admin.sitzung });
-  assert.equal(r.status, 200);
-  assert.equal(r.daten.wiederherstellungscodes.length, 10);
-  assert.equal(r.daten.anzeigename, "Ben");
-  assert.equal((await api("POST", "/anmelden/code", { body: { code: ben.wiederherstellungscodes[0] } })).status, 401);
-  const neu = await api("POST", "/anmelden/code", { body: { code: r.daten.wiederherstellungscodes[0].toLowerCase() } });
-  assert.equal(neu.status, 200);
-  assert.equal(neu.daten.wiederherstellungscodesUebrig, 9);
-  // im Klartext nirgends gespeichert
-  const alles = JSON.stringify(sqlite.prepare("SELECT * FROM wiederherstellung").all());
-  assert.ok(!alles.includes(r.daten.wiederherstellungscodes[1].replace(/-/g, "")));
-  // auch für sich selbst möglich
-  assert.equal((await api("POST", `/admin/nutzer/${admin.nutzer.id}/codes`, { token: admin.sitzung })).status, 200);
-});
-
 test("entfernen: anonymisiert, Sitzungen/Codes/Passkeys weg, nicht mehr in der Liste", async () => {
   const admin = await registriere("Fabian", "admin");
   const ben = await registriere("Ben");
@@ -211,7 +194,7 @@ test("Einladungen: offene und benutzte, widerrufen macht sie unbrauchbar", async
   const e1 = await api("POST", "/einladungen", { token: admin.sitzung, body: { rolle: "nutzer" } });
   const e2 = await api("POST", "/einladungen", { token: admin.sitzung, body: { rolle: "admin" } });
   uhr += 1000;
-  await api("POST", "/registrieren", { body: { einladung: e2.daten.einladung, anzeigename: "Ben" } });
+  await api("POST", "/registrieren", { body: { einladung: e2.daten.einladung, benutzername: "Ben", schluessel: testSchluessel() } });
   const r = await api("GET", "/admin/einladungen", { token: admin.sitzung });
   assert.equal(r.status, 200);
   // die Einladung, mit der Fabian selbst angelegt wurde (per ADMIN_TOKEN), ist benutzt
@@ -221,7 +204,7 @@ test("Einladungen: offene und benutzte, widerrufen macht sie unbrauchbar", async
 
   const id = r.daten.offen[0].id;
   assert.equal((await api("DELETE", `/admin/einladungen/${id}`, { token: admin.sitzung })).status, 200);
-  const reg = await api("POST", "/registrieren", { body: { einladung: e1.daten.einladung, anzeigename: "Clara" } });
+  const reg = await api("POST", "/registrieren", { body: { einladung: e1.daten.einladung, benutzername: "Clara", schluessel: testSchluessel() } });
   assert.equal(reg.status, 400);
   assert.equal((await api("DELETE", `/admin/einladungen/${id}`, { token: admin.sitzung })).status, 404);
   // benutzte Einladungen kann man nicht widerrufen
