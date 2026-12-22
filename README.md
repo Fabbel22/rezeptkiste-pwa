@@ -388,7 +388,8 @@ zwischen Geräten abgeglichen, sonst wandern sie per Backup oder geteilter Rezep
 
 Neue Rezepte ohne eigene Nährwerte rechnet die App beim Speichern selbst aus (`src/naehrwerte.mjs`):
 Lebensmittel suchen, Menge in Gramm umrechnen, zusammenzählen. Der Rechenweg steht im Rezept unter
-„So wird gerechnet“ und lässt sich je Zutat ändern. Mitgelieferte Werte und ältere Rezepte bleiben unverändert.
+„So wird gerechnet“ und lässt sich je Zutat ändern. Mitgelieferte Werte und ältere Rezepte bleiben unverändert;
+fehlen in einem Import einzelne Werte, kommen nur diese aus der Berechnung und sind als „berechnet“ gekennzeichnet.
 
 Die Daten in `naehrwerte.json` sind ein Auszug (acht Nährwerte je 100 g, gerundet) aus:
 Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 – Deutsche Nährstoffdatenbank.

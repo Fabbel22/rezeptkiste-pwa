@@ -47,6 +47,7 @@ export function rezeptFuerLink(rezept) {
     naehrwerte: n && {
       proPortion: zahlen(n.proPortion), pro100g: zahlen(n.pro100g),
       hinweis: String(n.hinweis || ""), quelle: String(n.quelle || ""), stand: Number(n.stand) || Date.now(),
+      ...(Array.isArray(n.ergaenzt) ? { ergaenzt: n.ergaenzt.filter(f => typeof f === "string") } : {}),
       ...(Array.isArray(n.rechnung) ? { rechnung: n.rechnung.filter(z => z && typeof z === "object").map(rechenzeile) } : {}),
     },
     bild: r.bild, zeiten: r.zeiten,

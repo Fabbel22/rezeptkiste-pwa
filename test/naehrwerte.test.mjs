@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inGramm, findeLebensmittel, sucheLebensmittel, ladeDatenbank, rechneNaehrwerte, rechnungVeraltet, wasFehlt, nwAbstand, NW_FELDER } from "../src/naehrwerte.mjs";
+import { inGramm, findeLebensmittel, sucheLebensmittel, ladeDatenbank, rechneNaehrwerte, rechnungVeraltet, wasFehlt, nwAbstand, ergaenzeNaehrwerte, hatLuecken, rechneNeu, NW_FELDER } from "../src/naehrwerte.mjs";
 import { rezeptFuerLink, ausLink, schonVorhanden } from "../src/teilen.mjs";
 import { normalisiereRezept } from "../src/logik.mjs";
 
@@ -113,4 +113,29 @@ test("Abstand zwischen vorhandenen und berechneten Werten", () => {
   assert.ok(Object.is(nwAbstand(4.52, 4.5, "salz"), 0));
   assert.equal(nwAbstand(null, 4, "salz"), null);
   assert.equal(nwAbstand(4, null, "salz"), null);
+});
+
+test("Import und Berechnung ergänzen sich, vorhandene Werte bleiben", () => {
+  const nw = { quelle: "import", stand: 1, hinweis: "", pro100g: null, proPortion: { kcal: 600, fett: 0, salz: 2 } };
+  assert.ok(hatLuecken(nw));
+  const berechnet = { proPortion: { kcal: 500, kohlenhydrate: 80, zucker: 3, gesaettigt: 2 }, rechnung: [] };
+  const beide = ergaenzeNaehrwerte(nw, berechnet);
+  // Salz fehlt der Berechnung und kommt aus dem Import; gesättigtes Fett höchstens so viel wie Fett
+  assert.deepEqual(beide.proPortion, { kcal: 600, fett: 0, salz: 2, kohlenhydrate: 80, zucker: 3, gesaettigt: 0 });
+  assert.deepEqual(beide.ergaenzt, ["gesaettigt", "kohlenhydrate", "zucker"]);
+  assert.equal(beide.quelle, "import");
+  // Ergänzte Werte gelten beim nächsten Mal nicht als mitgegeben
+  assert.equal(ergaenzeNaehrwerte(beide, { proPortion: { kohlenhydrate: 90 }, rechnung: [] }).proPortion.kohlenhydrate, 90);
+  assert.ok(!hatLuecken({ quelle: "import", proPortion: Object.fromEntries(NW_FELDER.map((f) => [f, 0])) }));
+  assert.ok(!hatLuecken(null));
+});
+
+test("Ergänzte Werte werden bei geänderten Zutaten neu gerechnet und reisen beim Teilen mit", () => {
+  const r = normalisiereRezept({ ...teig(), schritte: ["Kneten."], naehrwerte: { quelle: "import", stand: 1, hinweis: "", proPortion: { kcal: 600 } } });
+  r.naehrwerte = rechneNeu(r, db, []);
+  const eiweiss = r.naehrwerte.proPortion.eiweiss;
+  assert.deepEqual(rezeptFuerLink(r).naehrwerte.ergaenzt, r.naehrwerte.ergaenzt);
+  const neu = rechneNeu({ ...r, zutaten: r.zutaten.map((x) => (x.id === "a" ? { ...x, menge: 1000 } : x)) }, db, r.naehrwerte.rechnung);
+  assert.equal(neu.proPortion.kcal, 600);
+  assert.ok(neu.proPortion.eiweiss > eiweiss);
 });

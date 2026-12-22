@@ -236,3 +236,37 @@ export const rechnungVeraltet = (alt, neu) => {
 /** Berechnet minus vorhanden, gerundet wie angezeigt; null, wenn einer der Werte fehlt. */
 export const nwAbstand = (vorhanden, berechnet, feld) =>
   (typeof vorhanden === "number" && typeof berechnet === "number" ? runde(berechnet - vorhanden, feld === "kcal" ? 0 : 1) || 0 : null);
+
+const vorhandenerWert = (nw, f) => {
+  const w = nw.proPortion && !(nw.ergaenzt || []).includes(f) ? nw.proPortion[f] : null;
+  return w === null || w === undefined || w === "" ? null : parseNum(w);
+};
+/** Nährwerte, die mitgegeben wurden, also ohne später ergänzte. */
+export const mitgegebeneWerte = (nw) => Object.fromEntries(NW_FELDER.map((f) => [f, vorhandenerWert(nw, f)]).filter(([, w]) => w !== null));
+/** Importierte Nährwerte, bei denen etwas fehlt? */
+export const hatLuecken = (nw) => !!nw && nw.quelle === "import" && Object.keys(mitgegebeneWerte(nw)).length < NW_FELDER.length;
+
+/**
+ * Importierte Werte und Berechnung ergänzen sich: Was der Import mitbringt, gilt, der Rest kommt aus
+ * der Berechnung. Fehlt der Berechnung etwas, bleibt also der Wert aus dem Import stehen.
+ * `ergaenzt` nennt die berechneten Felder, damit sie erkennbar bleiben und neu gerechnet werden können.
+ */
+export function ergaenzeNaehrwerte(nw, berechnet) {
+  const proPortion = mitgegebeneWerte(nw);
+  const ergaenzt = NW_FELDER.filter((f) => !(f in proPortion) && typeof berechnet.proPortion[f] === "number");
+  for (const f of ergaenzt) proPortion[f] = berechnet.proPortion[f];
+  // Ein Teil kann nicht größer sein als das Ganze, wenn beide aus verschiedenen Quellen kommen
+  for (const [teil, ganzes] of [["gesaettigt", "fett"], ["zucker", "kohlenhydrate"]]) {
+    if (!(teil in proPortion) || !(ganzes in proPortion) || proPortion[teil] <= proPortion[ganzes]) continue;
+    if (ergaenzt.includes(teil)) proPortion[teil] = proPortion[ganzes];
+    else if (ergaenzt.includes(ganzes)) proPortion[ganzes] = proPortion[teil];
+  }
+  const { rechnung, ergaenzt: _, ...rest } = nw;
+  return ergaenzt.length ? { ...rest, proPortion, ergaenzt, rechnung: berechnet.rechnung } : { ...rest, proPortion };
+}
+
+/** Berechnete Nährwerte (ganz oder teilweise) nach einer Änderung neu rechnen. */
+export function rechneNeu(rezept, db, bisher) {
+  const berechnet = rechneNaehrwerte(rezept, db, bisher);
+  return rezept.naehrwerte.quelle === "datenbank" ? berechnet : ergaenzeNaehrwerte(rezept.naehrwerte, berechnet);
+}
