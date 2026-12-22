@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useVerlauf } from "./verlauf.mjs";
 import {
   uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
   normalisiereImport, parseXmlRezepte, importUebersicht, fasseZusammen, opsAnwenden, abgleichUebernehmen,
@@ -61,20 +62,29 @@ const CSS = `
 .wrap{max-width:880px;margin:0 auto;padding:0 16px;}
 .hdr{position:sticky;top:0;z-index:20;color:var(--kopf-fg,var(--tinte));box-shadow:0 1px 0 var(--linie);
   padding-top:env(safe-area-inset-top);}
-/* Hintergrund als eigene Ebene: backdrop-filter direkt am Kopf würde die fixierte Tab-Leiste (liegt im Kopf) mitverschieben */
-.hdr::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:var(--kopf-bg,color-mix(in srgb,var(--karte) 82%,transparent));
-  -webkit-backdrop-filter:saturate(1.6) blur(16px);backdrop-filter:saturate(1.6) blur(16px);}
+/* Deckend, damit beim Scrollen kein Text durch Kopf und Tab-Leiste scheint */
+.hdr::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--kopf-bg,var(--karte));}
 .hdr .wrap{display:flex;align-items:center;gap:8px;padding-top:10px;padding-bottom:10px;min-height:56px;}
 .brand{font-family:var(--schrift-titel);font-weight:700;font-size:19px;margin-right:auto;letter-spacing:-.02em;color:var(--kopf-fg,var(--gruen2));
   display:inline-flex;align-items:center;gap:8px;background:none;border:none;padding:0;cursor:pointer;}
 .tabs{display:flex;align-items:center;gap:6px;}
+.plusknopf{display:inline-grid;place-items:center;flex:none;width:38px;height:38px;padding:0;border:none;border-radius:12px;background:var(--honig);color:#2B2005;cursor:pointer;}
+.plusknopf svg{width:22px;height:22px;}
+.plusknopf span{display:none;}
+.hdr .zurueck.kopf{margin-right:auto;padding:6px 8px 6px 0;font-size:17px;color:var(--kopf-fg,var(--gruen2));}
+.brand.verdeckt{display:none;}
+main .zurueck.seite{display:none;}
+/* Liegt ein Blatt oder der Kochmodus darüber, scrollt die Seite dahinter nicht mit */
+html:has(.sheet-hg),html:has(.cook),html:has(.busy){overflow:hidden;}
+.sheet-hg,.sheet,.cook .inhalt{overscroll-behavior:contain;}
+.auswahl{display:flex;flex-direction:column;}
+.auswahl button{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 4px;border:none;border-top:1px solid var(--linie);background:none;color:var(--tinte);font:inherit;font-size:17px;font-weight:600;text-align:left;cursor:pointer;}
+.auswahl button:disabled{opacity:.5;}
 .navbtn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:none;
   color:var(--kopf-fg,var(--ton));border-radius:10px;padding:0 12px;min-height:38px;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;position:relative;}
-.navbtn:hover:not(.on):not(.cta){background:color-mix(in srgb,currentColor 10%,transparent);}
+.navbtn:hover:not(.on){background:color-mix(in srgb,currentColor 10%,transparent);}
 .navbtn svg{width:18px;height:18px;flex:none;}
 .navbtn.on{background:var(--kopf-fg,var(--gruen));color:var(--kopf-bg,var(--auf-gruen));font-weight:600;}
-.navbtn.cta{background:var(--honig);border-color:var(--honig);color:#2B2005;font-weight:700;}
 .navbtn.nurIcon{padding:0 10px;}
 .navbtn .zahl{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;
   background:var(--honig);color:#2B2005;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;}
@@ -84,18 +94,14 @@ const CSS = `
   .app{padding-bottom:calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));}
   .hdr .wrap{min-height:52px;padding-top:8px;padding-bottom:8px;}
   .brand{font-size:21px;}
-  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(6,1fr);gap:0;
-    background:color-mix(in srgb,var(--karte) 86%,transparent);border-top:1px solid var(--linie);box-shadow:none;
-    -webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(4,1fr);gap:0;
+    background:var(--karte);border-top:1px solid var(--linie);box-shadow:none;
     padding:0 4px env(safe-area-inset-bottom);}
   .navbtn,.navbtn.nurIcon{flex-direction:column;justify-content:center;gap:3px;height:var(--tab-h);min-height:0;padding:6px 2px 4px;
     border:none;border-radius:0;background:transparent;color:var(--ton);font-size:11px;font-weight:500;}
   .navbtn svg{width:24px;height:24px;}
-  .navbtn:hover:not(.on):not(.cta){background:transparent;}
+  .navbtn:hover:not(.on){background:transparent;}
   .navbtn.on{background:transparent;color:var(--gruen2);font-weight:600;}
-  .navbtn.cta{background:transparent;color:var(--tinte);}
-  .navbtn.cta svg{width:40px;height:40px;padding:8px;margin:-6px 0 -3px;border-radius:14px;background:var(--honig);color:#2B2005;
-    box-shadow:0 3px 8px rgba(217,154,27,.35);}
   .navbtn .zahl{position:absolute;top:6px;left:calc(50% + 6px);min-width:18px;height:18px;font-size:11px;padding:0 5px;
     background:var(--rot);color:#fff;}
   .navbtn.on .zahl{background:var(--rot);color:#fff;}
@@ -494,8 +500,12 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
     font-size:15px;}
   .navbtn svg{width:20px;height:20px;}
   .navbtn .zahl{margin-left:auto;}
-  .navbtn.cta{order:-1;margin-bottom:14px;justify-content:center;color:#2B2005;}
-  .navbtn.cta:hover{background:var(--honig);filter:brightness(1.06);}
+  .plusknopf{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:auto;min-height:46px;margin-bottom:18px;border-radius:10px;font:inherit;font-size:15px;font-weight:700;}
+  .plusknopf span{display:inline;}
+  .plusknopf:hover{filter:brightness(1.06);}
+  .hdr .zurueck.kopf{display:none;}
+  .brand.verdeckt{display:inline-flex;}
+  main .zurueck.seite{display:inline-flex;margin-top:14px;padding:6px 8px 6px 0;}
   .navbtn.nurIcon{margin-top:auto;}
   .navbtn .seite{display:inline;}
   main.wrap{max-width:1180px;padding:0 36px;}
@@ -1179,10 +1189,10 @@ function RezeptBild({ rezept, className }) {
     : <span className={className + " ohne"} aria-hidden="true">🍲</span>;
 }
 
-function ListeView({ kiAktiv, rezepte, oeffnen, neu, importieren, ansicht, setAnsicht }) {
-  const [suche, setSuche] = useState("");
-  const [filterAuf, setFilterAuf] = useState(false);
-  const [aktiveTags, setAktiveTags] = useState([]);
+function ListeView({ kiAktiv, rezepte, oeffnen, neu, importieren, ansicht, setAnsicht, filter, setFilter }) {
+  const { suche, filterAuf, aktiveTags } = filter;
+  const feldSetzen = (feld) => (wert) => setFilter(f => ({ ...f, [feld]: typeof wert === "function" ? wert(f[feld]) : wert }));
+  const setSuche = feldSetzen("suche"), setFilterAuf = feldSetzen("filterAuf"), setAktiveTags = feldSetzen("aktiveTags");
   const [menue, setMenue] = useState(false);
   useEffect(() => {
     if (!menue) return;
@@ -1376,8 +1386,10 @@ function ListeView({ kiAktiv, rezepte, oeffnen, neu, importieren, ansicht, setAn
 }
 
 /* ---------- Rezept anlegen / bearbeiten / Import-Vorschau ---------- */
-function FormView({ start, modus, kategorien, aufKategorien, speichern, abbrechen }) {
+function FormView({ start, modus, kategorien, aufKategorien, speichern, abbrechen, entwurf, merkeEntwurf, entwurfVerwerfen }) {
+  const [wiederhergestellt] = useState(!!entwurf);
   const [r, setR] = useState(() => {
+    if (entwurf) return entwurf;
     const x = JSON.parse(JSON.stringify(start));
     if (!x.backform) x.backform = { typ: "", mass: "" };
     // Zeiten im Formular als Text (Minuten), damit auch "1 Std. 30" eingetippt werden kann
@@ -1385,6 +1397,9 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
     x.zeiten = { gesamt: z.gesamt ? String(z.gesamt) : "", koch: z.koch ? String(z.koch) : "", arbeit: z.arbeit ? String(z.arbeit) : "" };
     return x;
   });
+  const unveraendert = useRef(r);
+  // Halb ausgefüllt die Seite gewechselt: die Eingaben bleiben erhalten
+  useEffect(() => { if (r !== unveraendert.current) merkeEntwurf(r); }, [r]);
   const [neueKat, setNeueKat] = useState("");
   const [bildStatus, setBildStatus] = useState(null);
   const kameraRef = useRef(null);
@@ -1435,6 +1450,10 @@ function FormView({ start, modus, kategorien, aufKategorien, speichern, abbreche
   return (
     <div className="panel formular" style={{ marginBottom: 20 }}>
       <h1>{modus === "bearbeiten" ? "Rezept bearbeiten" : modus === "import" ? "Import prüfen" : "Neues Rezept"}</h1>
+      {wiederhergestellt && (
+        <p className="klein ton entwurf">Deine nicht gespeicherten Eingaben sind noch da.{" "}
+          <button type="button" className="btn leise klein" onClick={entwurfVerwerfen}>Verwerfen</button></p>
+      )}
       {modus === "import" && (
         <p className="klein ton">Prüfe die erkannten Daten und korrigiere sie bei Bedarf, bevor du speicherst.</p>
       )}
@@ -3824,7 +3843,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
 }
 
 /* ---------- Import ---------- */
-function ImportView({ kiAktiv, fertig, sammel, fehler }) {
+function ImportView({ kiAktiv, fertig, sammel, fehler, menue, neu, schliessen }) {
   const pdfRef = useRef(null);
   const xmlRef = useRef(null);
   const jsonRef = useRef(null);
@@ -3873,6 +3892,35 @@ function ImportView({ kiAktiv, fertig, sammel, fehler }) {
     sammel({ gefunden, fehlgeschlagen });
   };
 
+  const dateiFelder = <>
+      {status && <p style={{ marginTop: 16 }}><span className="spinner" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }} />{status}</p>}
+      <input ref={pdfRef} type="file" accept=".pdf,application/pdf" style={{ display: "none" }}
+        onChange={e => { verarbeite(e.target.files[0], "pdf"); e.target.value = ""; }} />
+      <input ref={xmlRef} type="file" accept=".xml,text/xml,application/xml" multiple style={{ display: "none" }}
+        onChange={e => { const d = [...e.target.files]; e.target.value = ""; verarbeiteXml(d); }} />
+      <input ref={jsonRef} type="file" accept=".json,application/json" style={{ display: "none" }}
+        onChange={e => { verarbeite(e.target.files[0], "json"); e.target.value = ""; }} />
+  </>;
+
+  // Das Blatt hinter dem Plus: hier lässt sich eine Datei direkt auswählen
+  if (menue) {
+    return (
+      <div className="sheet-hg" onClick={() => !status && schliessen()}>
+        <div className="sheet" role="dialog" aria-modal="true" aria-label="Rezept hinzufügen" onClick={e => e.stopPropagation()}>
+          <h2>Rezept hinzufügen</h2>
+          <div className="auswahl">
+            <button type="button" disabled={!!status} onClick={neu}><span aria-hidden="true">✍️</span>Selbst schreiben</button>
+            {kiAktiv && <button type="button" disabled={!!status} onClick={() => pdfRef.current && pdfRef.current.click()}><span aria-hidden="true">📄</span>PDF importieren</button>}
+            <button type="button" disabled={!!status} onClick={() => xmlRef.current && xmlRef.current.click()}><span aria-hidden="true">🗂️</span>XML importieren</button>
+            <button type="button" disabled={!!status} onClick={() => jsonRef.current && jsonRef.current.click()}><span aria-hidden="true">🤝</span>Geteiltes Rezept öffnen</button>
+          </div>
+          {dateiFelder}
+          <button type="button" className="btn leise" style={{ marginTop: 12 }} disabled={!!status} onClick={schliessen}>Abbrechen</button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ marginTop: 18 }}>
       <h1>Rezept importieren</h1>
@@ -3899,13 +3947,7 @@ function ImportView({ kiAktiv, fertig, sammel, fehler }) {
           <p className="klein ton" style={{ margin: 0 }}>Rezept-Datei (.json), die dir jemand aus seiner Rezeptkiste geschickt hat – geht auch offline</p>
         </button>
       </div>
-      {status && <p style={{ marginTop: 16 }}><span className="spinner" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }} />{status}</p>}
-      <input ref={pdfRef} type="file" accept=".pdf,application/pdf" style={{ display: "none" }}
-        onChange={e => { verarbeite(e.target.files[0], "pdf"); e.target.value = ""; }} />
-      <input ref={xmlRef} type="file" accept=".xml,text/xml,application/xml" multiple style={{ display: "none" }}
-        onChange={e => { const d = [...e.target.files]; e.target.value = ""; verarbeiteXml(d); }} />
-      <input ref={jsonRef} type="file" accept=".json,application/json" style={{ display: "none" }}
-        onChange={e => { verarbeite(e.target.files[0], "json"); e.target.value = ""; }} />
+      {dateiFelder}
     </div>
   );
 }
@@ -4222,12 +4264,21 @@ function EinstellungenView({ kiAktiv, setKiAktiv, apiKey, speichernKey, openAiKe
 }
 
 /* ---------- App ---------- */
+// Unter diesem Schlüssel liegen die nicht gespeicherten Eingaben eines Formulars
+const entwurfSchluessel = (v) => v.name === "bearbeiten" ? "bearbeiten:" + v.id : v.name === "importVorschau" ? v.rezept : v.name;
 export default function App() {
   const [geladen, setGeladen] = useState(false);
   const [rezepte, setRezepte] = useState([]);
   const [kategorien, setKategorien] = useState([]);
   const [einkauf, setEinkaufState] = useState({ listen: [] });
-  const [view, setView] = useState({ name: "start" });
+  const { view, davor, gehe, ersetzen, zurueck, zurueckZu } = useVerlauf({ name: "start" });
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const [hinzuAuf, setHinzuAuf] = useState(false);
+  const [rezeptFilter, setRezeptFilter] = useState({ suche: "", filterAuf: false, aktiveTags: [] });
+  const entwuerfe = useRef(new Map());
+  const [formStand, setFormStand] = useState(0);
+  useEffect(() => { setHinzuAuf(false); }, [view]);
   const [start, setStart] = useState({ ids: [], tags: [], anzahl: 1, wurf: 0 });
   const [zuletzt, setZuletzt] = useState(ladeZuletzt);
   const [busy, setBusy] = useState(null);
@@ -4290,8 +4341,8 @@ export default function App() {
       if (!e && !p) return;
       // Einladung mit Einkaufsliste: nach dem Anlegen des Kontos automatisch beitreten
       if (e && e.liste) try { localStorage.setItem(BEITRITT_OFFEN, e.liste); } catch (x) {}
-      setView(e ? { name: "konto", modus: "anlegen", einladung: e } : { name: "konto", modus: "passwort", ruecksetzen: p });
-      try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (x) {}
+      ersetzen(e ? { name: "konto", modus: "anlegen", einladung: e } : { name: "konto", modus: "passwort", ruecksetzen: p });
+      try { history.replaceState(history.state, "", window.location.pathname + window.location.search); } catch (x) {}
       window.scrollTo(0, 0);
     };
     pruefen();
@@ -4302,8 +4353,8 @@ export default function App() {
     // Einladungslink einer gemeinsamen Liste (#liste=ID) direkt oeffnen
     const m = (window.location.hash || "").match(/#liste=([A-Za-z0-9_-]+)/);
     if (m) {
-      setView({ name: "einkauf", beitretenCode: m[1] });
-      try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
+      ersetzen({ name: "einkauf", beitretenCode: m[1] });
+      try { history.replaceState(history.state, "", window.location.pathname + window.location.search); } catch (e) {}
     }
   }, []);
   useEffect(() => {
@@ -4387,14 +4438,16 @@ export default function App() {
   const speichernSammel = (liste) => {
     const neue = liste.map(normalisiereForm);
     const gesichert = speichereRezepte(liste => [...liste, ...neue]);
-    setView({ name: "liste" });
+    ersetzen({ name: "liste" });
     if (!gesichert) return;
     const ohneTags = neue.filter(r => !r.zutatenTags.length && !r.kategorieTags.length).length;
     zeigeToast((neue.length === 1 ? "1 Rezept importiert." : neue.length + " Rezepte importiert.")
       + (ohneTags && kiAktiv ? " Schlagwörter kannst du im Rezept per KI ergänzen." : ""));
   };
 
-  const speichernAusForm = async (form, modus, zurueck) => {
+  const speichernAusForm = async (form, modus, sammelSeite) => {
+    const seite = viewRef.current;
+    const schluessel = entwurfSchluessel(seite);
     const rezept = normalisiereForm(form);
     if (!rezept.zutaten.length) { zeigeToast("Trag mindestens eine Zutat ein."); return; }
     if (!rezept.schritte.length) { zeigeToast("Trag mindestens einen Zubereitungsschritt ein."); return; }
@@ -4422,9 +4475,15 @@ export default function App() {
     }
     const gesichert = speichereRezepte(liste => liste.some(r => r.id === rezept.id)
       ? liste.map(r => r.id === rezept.id ? rezept : r) : [...liste, rezept]);
+    entwuerfe.current.delete(schluessel);
     // Aus dem Sammel-Import einzeln geprüft: zurück zur Übersicht, ohne das gespeicherte Rezept
-    const rest = zurueck && zurueck.gefunden ? zurueck.gefunden.filter(g => g.rezept.id !== rezept.id) : [];
-    setView(rest.length ? { ...zurueck, gefunden: rest } : { name: "detail", id: rezept.id });
+    const rest = sammelSeite && sammelSeite.gefunden ? sammelSeite.gefunden.filter(g => g.rezept.id !== rezept.id) : [];
+    // Während der KI-Anfrage schon zurückgewischt: dann nicht noch woanders hinspringen
+    if (viewRef.current === seite) {
+      if (rest.length) zurueckZu({ ...sammelSeite, gefunden: rest });
+      else if (modus === "bearbeiten") zurueckZu({ name: "detail", id: rezept.id });
+      else ersetzen({ name: "detail", id: rezept.id });
+    }
     if (gesichert) zeigeToast(hinweis);
   };
 
@@ -4501,7 +4560,8 @@ export default function App() {
   const loeschen = (rezept) => {
     rezeptSync.geloescht(rezept.id);
     speichereRezepte(liste => liste.filter(r => r.id !== rezept.id));
-    setView({ name: "liste" });
+    entwuerfe.current.delete("bearbeiten:" + rezept.id);
+    zurueck({ name: "liste" });
     zeigeToast("Rezept gelöscht.");
   };
 
@@ -4528,7 +4588,7 @@ export default function App() {
   useEffect(() => {
     if (geladen && sitzung && !rezeptSync.entschieden && !rezepte.length) rezeptSync.einschalten();
   }, [geladen, sitzung, rezeptSync.entschieden, rezepte.length]);
-  const zumAnmelden = () => { setView({ name: "konto", modus: "anmelden" }); window.scrollTo(0, 0); };
+  const zumAnmelden = () => gehe({ name: "konto", modus: "anmelden" });
   // Angemeldet, aber noch kein Sync-Server eingetragen (z. B. gerade eingeladen): den Server des Kontos
   // nehmen, sonst scheitert der Beitritt zu einer gemeinsamen Liste
   useEffect(() => { if (sitzung && !syncUrl) speichernSyncUrl(kontoServer("")); }, [sitzung]);
@@ -4538,7 +4598,7 @@ export default function App() {
     if (!sitzung || legtKontoAn) return;
     let offen = "";
     try { offen = localStorage.getItem(BEITRITT_OFFEN) || ""; localStorage.removeItem(BEITRITT_OFFEN); } catch (e) {}
-    if (offen) setView({ name: "einkauf", beitretenCode: offen });
+    if (offen) gehe({ name: "einkauf", beitretenCode: offen });
   }, [sitzung, legtKontoAn]);
   const offNachschlagen = useOffKategorien(einkauf, imEinkauf, online);
   const offeneListe = view.name === "einkaufListe" ? (einkauf.listen || []).find(l => l.id === view.listeId) : null;
@@ -4547,7 +4607,7 @@ export default function App() {
   const navKnopf = (name, aktiv, label, icon, extra = {}) => (
     <button key={name} className={"navbtn" + (aktiv ? " on" : "") + (extra.cls ? " " + extra.cls : "")}
       aria-current={aktiv ? "page" : undefined} aria-label={extra.aria} title={extra.aria}
-      onClick={() => setView({ name })}>
+      onClick={() => gehe({ name })}>
       <Icon name={icon} />
       {label}
       {extra.zahl > 0 && <span className="zahl" aria-label={extra.zahl + " offen"}>{extra.zahl}</span>}
@@ -4558,20 +4618,44 @@ export default function App() {
       {navKnopf("start", view.name === "start", "Start", "haus")}
       {navKnopf("liste", view.name === "liste" || view.name === "detail", "Rezepte", "buch")}
       {navKnopf("einkauf", imEinkauf, "Einkauf", "korb", { zahl: offenAnzahl })}
-      {navKnopf("neu", view.name === "neu", <><span className="kurz">Neu</span><span className="lang">Rezept</span></>, "plus", { cls: "cta", aria: "Neues Rezept" })}
-      {navKnopf("import", view.name === "import" || view.name === "importVorschau" || view.name === "sammelImport", "Import", "import")}
       {navKnopf("einstellungen", view.name === "einstellungen" || view.name === "konto", <><span className="kurz">Mehr</span><span className="seite">Einstellungen</span></>, "zahnrad", { cls: "nurIcon", aria: "Einstellungen" })}
     </nav>
   );
+
+  // Unterseiten bekommen oben links einen Zurück-Knopf
+  const ersatzSeite = view.name === "konto" ? { name: "einstellungen" } : { name: "liste" };
+  const zeigtZurueck = ["detail", "neu", "bearbeiten", "import", "importVorschau", "sammelImport", "konto"].includes(view.name);
+  const zurueckName = { start: "Start", liste: "Rezepte", detail: "Rezept", einkauf: "Einkauf", einkaufListe: "Einkauf",
+    einstellungen: "Einstellungen", konto: "Konto" }[(davor || ersatzSeite).name] || "Zurück";
+  const zurueckKnopf = (cls) => (
+    <button type="button" className={"zurueck " + cls} onClick={() => zurueck(ersatzSeite)}><Icon name="zurueck" />{zurueckName}</button>
+  );
+
+  // Entwurf des offenen Formulars
+  const formEigenschaften = () => {
+    const schluessel = entwurfSchluessel(view);
+    return {
+      key: String(view.name) + (view.id || (view.rezept && view.rezept.id) || "") + ":" + formStand,
+      entwurf: entwuerfe.current.get(schluessel),
+      merkeEntwurf: (r) => entwuerfe.current.set(schluessel, r),
+      entwurfVerwerfen: () => { entwuerfe.current.delete(schluessel); setFormStand(n => n + 1); },
+    };
+  };
+  const formAbbrechen = (ersatz) => () => { entwuerfe.current.delete(entwurfSchluessel(view)); zurueck(ersatz); };
+  const importFertig = (rezept) => gehe({ name: "importVorschau", rezept });
+  const importSammel = ({ gefunden, fehlgeschlagen }) => gehe({ name: "sammelImport", gefunden, fehlgeschlagen });
 
   return (
     <div className="app">
       <style>{CSS}</style>
       <header className="hdr">
         <div className="wrap">
-          <button type="button" className="brand" onClick={() => setView({ name: "start" })} aria-label="Rezeptkiste, zur Startseite">
+          {zeigtZurueck && zurueckKnopf("kopf")}
+          <button type="button" className={"brand" + (zeigtZurueck ? " verdeckt" : "")} onClick={() => gehe({ name: "start" })} aria-label="Rezeptkiste, zur Startseite">
             <span aria-hidden="true">🥕</span>Rezeptkiste
           </button>
+          <button type="button" className="plusknopf" aria-label="Rezept hinzufügen" title="Rezept hinzufügen" aria-haspopup="dialog"
+            onClick={() => setHinzuAuf(true)}><Icon name="plus" /><span>Rezept hinzufügen</span></button>
           {nav()}
         </div>
       </header>
@@ -4582,46 +4666,47 @@ export default function App() {
       )}
 
       <main className="wrap">
+        {zeigtZurueck && zurueckKnopf("seite")}
         {!geladen ? (
           <div className="leer"><div className="spinner" /><p>Rezepte werden geladen …</p></div>
         ) : view.name === "start" ? (
           <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
           <StartView kiAktiv={kiAktiv} rezepte={rezepte} start={start} setStart={setStart} einkauf={einkauf} zuletzt={zuletzt}
-            oeffnen={(id) => { setView({ name: "detail", id }); window.scrollTo(0, 0); }}
-            zurListe={() => setView({ name: "liste" })}
-            neu={() => setView({ name: "neu" })}
-            importieren={() => setView({ name: "import" })}
-            zumEinkauf={(listeId) => { setView(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" }); window.scrollTo(0, 0); }} /></>
+            oeffnen={(id) => gehe({ name: "detail", id })}
+            zurListe={() => gehe({ name: "liste" })}
+            neu={() => gehe({ name: "neu" })}
+            importieren={() => gehe({ name: "import" })}
+            zumEinkauf={(listeId) => gehe(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" })} /></>
         ) : view.name === "liste" ? (
           <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
-          <ListeView kiAktiv={kiAktiv} rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
-            oeffnen={(id) => setView({ name: "detail", id })}
-            neu={() => setView({ name: "neu" })}
-            importieren={() => setView({ name: "import" })} /></>
+          <ListeView filter={rezeptFilter} setFilter={setRezeptFilter} kiAktiv={kiAktiv} rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
+            oeffnen={(id) => gehe({ name: "detail", id })}
+            neu={() => gehe({ name: "neu" })}
+            importieren={() => gehe({ name: "import" })} /></>
         ) : view.name === "neu" ? (
-          <FormView start={leeresRezept()} modus="neu" kategorien={kategorien}
+          <FormView {...formEigenschaften()} start={leeresRezept()} modus="neu" kategorien={kategorien}
             aufKategorien={speichereKategorien}
             speichern={(f) => speichernAusForm(f, "neu")}
-            abbrechen={() => setView({ name: "liste" })} />
+            abbrechen={formAbbrechen({ name: "liste" })} />
         ) : view.name === "bearbeiten" && aktuelles ? (
-          <FormView
+          <FormView {...formEigenschaften()}
             start={{ ...aktuelles, zutaten: aktuelles.zutaten.map(z => ({ ...z, menge: z.menge !== null && z.menge !== undefined ? fmtMenge(z.menge) : "" })) }}
             modus="bearbeiten" kategorien={kategorien}
             aufKategorien={speichereKategorien}
             speichern={(f) => speichernAusForm(f, "bearbeiten")}
-            abbrechen={() => setView({ name: "detail", id: aktuelles.id })} />
+            abbrechen={formAbbrechen({ name: "detail", id: aktuelles.id })} />
         ) : view.name === "importVorschau" && view.rezept ? (
-          <FormView start={view.rezept} modus="import" kategorien={kategorien}
+          <FormView {...formEigenschaften()} start={view.rezept} modus="import" kategorien={kategorien}
             aufKategorien={speichereKategorien}
             speichern={(f) => speichernAusForm(f, "import", view.zurueck)}
-            abbrechen={() => setView(view.zurueck || { name: "import" })} />
+            abbrechen={formAbbrechen(view.zurueck || { name: "import" })} />
         ) : view.name === "detail" && aktuelles ? (
           <DetailView kiAktiv={kiAktiv} key={aktuelles.id} rezept={aktuelles} online={online}
             bewerten={(w) => aktualisiereRezept({ ...aktuelles, bewertung: w })}
-            bearbeiten={() => setView({ name: "bearbeiten", id: aktuelles.id })}
+            bearbeiten={() => gehe({ name: "bearbeiten", id: aktuelles.id })}
             loeschen={() => loeschen(aktuelles)}
-            kochen={() => setView({ name: "kochen", id: aktuelles.id })}
-            zurEinkaufsliste={() => setView({ name: "einkauf", vorauswahl: aktuelles.id })}
+            kochen={() => gehe({ name: "kochen", id: aktuelles.id })}
+            zurEinkaufsliste={() => gehe({ name: "einkauf", vorauswahl: aktuelles.id })}
             tagsAendern={aktualisiereRezept}
             tagsNeu={() => tagsNeuGenerieren(aktuelles)}
             naehrwerteBerechnen={() => naehrwerteBerechnen(aktuelles)}
@@ -4629,47 +4714,55 @@ export default function App() {
         ) : view.name === "einkauf" ? (
           <EinkaufView key={view.vorauswahl || view.beitretenCode || "einkauf"} rezepte={rezepte}
             einkauf={einkauf} setEinkauf={setEinkauf} sync={einkaufSync} vorauswahl={view.vorauswahl}
-            oeffnen={(listeId) => { setView({ name: "einkaufListe", listeId }); window.scrollTo(0, 0); }}
+            oeffnen={(listeId) => gehe({ name: "einkaufListe", listeId })}
             melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} zumAnmelden={zumAnmelden} />
         ) : view.name === "einkaufListe" && offeneListe ? (
           <EinkaufListeView key={offeneListe.id} rezepte={rezepte} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
-            zurueck={() => setView({ name: "einkauf" })}
+            zurueck={() => zurueckZu({ name: "einkauf" })}
             umbenennen={(name) => setEinkauf(prev => listeAktualisieren(prev, offeneListe.id, l => ({ ...l, name })))}
             loeschen={() => {
               setEinkauf(prev => ({ ...prev, listen: prev.listen.filter(l => l.id !== offeneListe.id) }));
-              setView({ name: "einkauf" });
+              zurueckZu({ name: "einkauf" });
               zeigeToast("Liste „" + offeneListe.name + "“ gelöscht.");
             }}
             teilen={() => teilenListe(offeneListe)} setEinkauf={setEinkauf}
             melde={zeigeToast} syncUrl={syncUrl} zumAnmelden={zumAnmelden} />
         ) : view.name === "import" ? (
           <ImportView kiAktiv={kiAktiv}
-            fertig={(rezept) => setView({ name: "importVorschau", rezept })}
-            sammel={({ gefunden, fehlgeschlagen }) => { setView({ name: "sammelImport", gefunden, fehlgeschlagen }); window.scrollTo(0, 0); }}
+            fertig={importFertig} sammel={importSammel}
             fehler={zeigeToast} />
         ) : view.name === "sammelImport" ? (
           <SammelImportView gefunden={view.gefunden} fehlgeschlagen={view.fehlgeschlagen} rezepte={rezepte}
             speichern={speichernSammel}
-            einzeln={(rezept) => setView({ name: "importVorschau", rezept, zurueck: view })}
-            abbrechen={() => setView({ name: "import" })} />
+            einzeln={(rezept) => gehe({ name: "importVorschau", rezept, zurueck: view })}
+            abbrechen={() => zurueck({ name: "import" })} />
         ) : view.name === "einstellungen" ? (
           <EinstellungenView kiAktiv={kiAktiv} setKiAktiv={setKiAktiv} apiKey={apiKey} speichernKey={speichernKey} openAiKey={openAiKey} speichernOpenAiKey={speichernOpenAiKey} anbieter={anbieter} setAnbieter={setAnbieter} online={online} backupExport={backupExport} backupImport={backupImport} syncUrl={syncUrl} speichernSyncUrl={speichernSyncUrl}
             theme={theme} setTheme={setTheme} farbwahl={farbwahl} setFarbwahl={setFarbwahl} sitzung={sitzung}
-            zumKonto={(modus) => { setView({ name: "konto", modus }); window.scrollTo(0, 0); }} />
+            zumKonto={(modus) => gehe({ name: "konto", modus })} />
         ) : view.name === "konto" ? (
           <KontoView key={view.modus} modus={view.modus} einladung={view.einladung} ruecksetzen={view.ruecksetzen} sitzung={sitzung} setSitzung={setSitzung}
-            abgemeldet={() => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Daten auf diesem Gerät sind noch da."); setView({ name: "konto", modus: "anmelden" }); }}
+            abgemeldet={() => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Daten auf diesem Gerät sind noch da."); ersetzen({ name: "konto", modus: "anmelden" }); }}
             syncUrl={syncUrl} online={online} melde={zeigeToast} rezeptSync={rezeptSync} anzahlRezepte={rezepte.length}
-            setModus={(modus) => setView({ name: "konto", modus })}
-            zurueck={() => { setView({ name: "einstellungen" }); window.scrollTo(0, 0); }} />
+            setModus={(modus) => modus === "mitglieder" ? gehe({ name: "konto", modus })
+              : view.modus === "mitglieder" ? zurueckZu({ name: "konto", modus }) : ersetzen({ name: "konto", modus })}
+            zurueck={() => zurueckZu({ name: "einstellungen" })} />
         ) : (
           <div className="leer"><p>Dieses Rezept gibt es nicht mehr.</p>
-            <button className="btn primaer" onClick={() => setView({ name: "liste" })}>Zur Übersicht</button></div>
+            <button className="btn primaer" onClick={() => gehe({ name: "liste" })}>Zur Übersicht</button></div>
         )}
       </main>
 
       {view.name === "kochen" && aktuelles && (
-        <KochModus rezept={aktuelles} schliessen={() => setView({ name: "detail", id: aktuelles.id })} />
+        <KochModus rezept={aktuelles} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
+      )}
+
+      {hinzuAuf && (
+        <ImportView menue kiAktiv={kiAktiv} schliessen={() => setHinzuAuf(false)}
+          neu={() => { setHinzuAuf(false); gehe({ name: "neu" }); }}
+          fertig={(rezept) => { setHinzuAuf(false); importFertig(rezept); }}
+          sammel={(x) => { setHinzuAuf(false); importSammel(x); }}
+          fehler={zeigeToast} />
       )}
 
       {busy && (

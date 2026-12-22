@@ -1,0 +1,72 @@
+// Seitenwechsel mit Browser-Verlauf: Zurück-Wischen und Zurück-Knopf funktionieren,
+// neue Seiten beginnen oben, beim Zurückgehen steht man wieder an derselben Stelle.
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
+
+const FELDER = ["name", "id", "listeId", "modus"];
+export const gleicheSeite = (a, b) => !!a && !!b && FELDER.every(f => a[f] === b[f]);
+// Ohne Zusatzdaten (Import-Vorschau, Vorauswahl …) ist ein erneutes Antippen kein neuer Schritt
+const schlicht = (v) => Object.keys(v).every(k => FELDER.includes(k));
+
+export function useVerlauf(start) {
+  const stapel = useRef([{ view: start, scroll: 0 }]);
+  const pos = useRef(0);
+  const [stand, setStand] = useState({ view: start, scroll: 0, schritt: 0 });
+  const zeige = (view, scroll) => setStand(s => ({ view, scroll, schritt: s.schritt + 1 }));
+  const merkeStelle = () => { stapel.current[pos.current].scroll = window.scrollY || 0; };
+  const eintragen = (art) => {
+    try { window.history[art]({ rk: pos.current }, ""); } catch (e) {}
+  };
+
+  const ersetzen = (view) => {
+    stapel.current[pos.current] = { view, scroll: 0 };
+    eintragen("replaceState");
+    zeige(view, 0);
+  };
+  const gehe = (view) => {
+    const jetzt = stapel.current[pos.current];
+    if (gleicheSeite(jetzt.view, view) && schlicht(view) && schlicht(jetzt.view)) { window.scrollTo(0, 0); return; }
+    merkeStelle();
+    // Ein Beitrittscode gilt nur einmal, beim Zurückgehen nicht noch einmal ausfüllen
+    if (jetzt.view.beitretenCode) jetzt.view = { name: jetzt.view.name };
+    pos.current += 1;
+    stapel.current.length = pos.current;
+    stapel.current.push({ view, scroll: 0 });
+    eintragen("pushState");
+    zeige(view, 0);
+  };
+  // Eine Seite zurück; gibt es keine (App direkt hier gestartet), zur Ersatzseite
+  const zurueck = (ersatz) => {
+    if (pos.current > 0) window.history.back();
+    else ersetzen(ersatz);
+  };
+  // Zu einer bestimmten Seite: liegt sie direkt davor, zurückgehen (und ihren Stand auffrischen), sonst hier ersetzen
+  const zurueckZu = (view) => {
+    const davor = stapel.current[pos.current - 1];
+    if (davor && gleicheSeite(davor.view, view)) { davor.view = view; window.history.back(); }
+    else ersetzen(view);
+  };
+
+  useEffect(() => {
+    try { window.history.scrollRestoration = "manual"; } catch (e) {}
+    eintragen("replaceState");
+    const beiZurueck = (e) => {
+      if (!e.state || typeof e.state.rk !== "number") return; // z. B. nur der Teil nach # hat sich geändert
+      merkeStelle();
+      const ziel = stapel.current[e.state.rk];
+      if (ziel) { pos.current = e.state.rk; zeige(ziel.view, ziel.scroll); return; }
+      // Einträge von vor einem Neuladen kennen wir nicht mehr
+      pos.current = 0;
+      stapel.current = [{ view: start, scroll: 0 }];
+      eintragen("replaceState");
+      zeige(start, 0);
+    };
+    window.addEventListener("popstate", beiZurueck);
+    return () => window.removeEventListener("popstate", beiZurueck);
+  }, []);
+  useLayoutEffect(() => {
+    if (stand.schritt) window.scrollTo(0, stand.scroll);
+  }, [stand.schritt]);
+
+  const davor = pos.current > 0 ? stapel.current[pos.current - 1].view : null;
+  return { view: stand.view, davor, gehe, ersetzen, zurueck, zurueckZu };
+}
