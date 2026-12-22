@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useVerlauf, scrolleZu } from "./verlauf.mjs";
 import {
   uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
@@ -28,6 +28,7 @@ import {
 } from "../server/aktivitaet.mjs";
 import { RAENGE, einkaufJeMonat, fehltText, fortschrittZwischen, groessereMonate, levelStand, stueckText } from "./level.mjs";
 import { Emblem } from "./emblem.jsx";
+import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeugeKlingel } from "./timer.mjs";
 import { CHANGELOG } from "./changelog.mjs";
 import { rezeptLink, liesRezeptLink, rezeptFuerLink, ausLink, schonVorhanden, teilenAnfrage } from "./teilen.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken, streuwert } from "./abgleich.mjs";
@@ -293,6 +294,21 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .timerbox{margin-top:18px;display:inline-flex;align-items:center;gap:12px;background:rgba(255,255,255,.1);
   border-radius:12px;padding:10px 16px;}
 .timerbox .zeit{font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;font-family:var(--schrift-titel);}
+.timerbox.fertig{background:var(--honig);color:#2B2005;animation:timerpuls 1.4s ease-in-out infinite;}
+.timerbox .btn.leise{background:transparent;color:inherit;border:1px solid currentColor;}
+@keyframes timerpuls{50%{filter:brightness(1.18);}}
+/* Laufende Timer: im Kochmodus über den Knöpfen, sonst unter der Kopfleiste (breiter Bildschirm: unten rechts) */
+.timerleiste{flex:none;display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow-y:auto;padding:8px 16px;}
+.timerleiste .lauf{display:flex;align-items:center;gap:10px;min-height:48px;padding:2px 6px 2px 14px;border-radius:12px;background:var(--koch);color:#F4F6EC;}
+.timerleiste .lauf.fertig{background:var(--honig);color:#2B2005;animation:timerpuls 1.4s ease-in-out infinite;}
+.timerleiste .hin{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:10px;background:none;border:none;padding:0;color:inherit;font:inherit;font-size:15px;text-align:left;cursor:pointer;}
+.timerleiste .hin b{flex:none;font-size:17px;font-variant-numeric:tabular-nums;}
+.timerleiste .hin span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.timerleiste .weg{flex:none;min-width:44px;min-height:40px;padding:0 12px;border:none;border-radius:10px;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer;}
+.timerleiste .fertig .weg{background:rgba(43,32,5,.16);}
+.cook .timerleiste{width:100%;max-width:760px;margin:0 auto;}
+.cook .timerleiste .lauf:not(.fertig){background:rgba(255,255,255,.12);}
+@media (min-width:720px){ .app > .timerleiste{position:fixed;right:22px;bottom:22px;z-index:45;width:340px;padding:0;} .app > .timerleiste .lauf{box-shadow:0 6px 20px rgba(0,0,0,.25);} }
 .offline{background:#8A6A12;color:#fff;font-size:13.5px;padding:8px 14px;text-align:center;}
 .punkt{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:baseline;}
 .tabelle.nwt td:first-child{font-weight:500;white-space:normal;width:auto;}
@@ -2257,30 +2273,72 @@ function DetailView({ kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, k
 }
 
 /* ---------- Kochmodus ---------- */
-function StepTimer({ minuten }) {
-  const [rest, setRest] = useState(null);
-  const ref = useRef(null);
-  useEffect(() => () => clearInterval(ref.current), []);
-  const start = () => {
-    clearInterval(ref.current);
-    setRest(minuten * 60);
-    ref.current = setInterval(() => setRest(r => {
-      if (r === null) return r;
-      if (r <= 1) { clearInterval(ref.current); return 0; }
-      return r - 1;
-    }), 1000);
-  };
-  const stop = () => { clearInterval(ref.current); setRest(null); };
-  const mmss = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-  if (rest === null) {
-    return <div className="timerbox"><button className="btn honig" onClick={start}>⏱ {minuten} Min Timer starten</button></div>;
+const TIMER = timerSpeicher({
+  lesen: () => { try { return JSON.parse(localStorage.getItem(P + "timer")); } catch (e) { return null; } },
+  schreiben: (timer) => speichere("timer", timer),
+  klingel: erzeugeKlingel(),
+});
+const useTimer = () => useSyncExternalStore(TIMER.abonnieren, TIMER.stand);
+
+/* Hält die Timer am Leben, solange die App offen ist */
+function useTimerBetrieb() {
+  useEffect(() => {
+    TIMER.laden();
+    const andererTab = (e) => { if (e.key === P + "timer") TIMER.laden(); };
+    // Nach dem Entsperren sofort die richtige Restzeit statt erst beim nächsten Takt
+    const sichtbar = () => { if (!document.hidden) TIMER.ticken(); };
+    // Nach einem Neuladen gibt das nächste Tippen den Ton wieder frei
+    const getippt = () => { if (TIMER.stand().timer.length) TIMER.tonFreigeben(); };
+    window.addEventListener("storage", andererTab);
+    document.addEventListener("visibilitychange", sichtbar);
+    window.addEventListener("click", getippt);
+    return () => {
+      window.removeEventListener("storage", andererTab);
+      document.removeEventListener("visibilitychange", sichtbar);
+      window.removeEventListener("click", getippt);
+      TIMER.stoppen();
+    };
+  }, []);
+}
+
+function StepTimer({ rezept, schritt, minuten }) {
+  const { timer, jetzt } = useTimer();
+  const t = timer.find(x => x.rezeptId === rezept.id && x.schritt === schritt);
+  if (!t) {
+    return <div className="timerbox"><button className="btn honig"
+      onClick={() => TIMER.starten({ rezeptId: rezept.id, titel: rezept.titel, schritt, minuten })}>⏱ {Number.isInteger(minuten) ? fmtDauer(minuten) : fmtRest(Math.round(minuten * 60))} Timer starten</button></div>;
   }
+  const rest = restSekunden(t, jetzt);
   return (
-    <div className="timerbox">
-      <span className="zeit">{rest === 0 ? "⏰ Fertig!" : mmss(rest)}</span>
-      <button className="btn leise" style={{ color: "#F4F6EC", borderColor: "rgba(255,255,255,.4)" }} onClick={stop}>
-        {rest === 0 ? "OK" : "Abbrechen"}
-      </button>
+    <div className={"timerbox" + (rest ? "" : " fertig")}>
+      <span className="zeit" role={rest ? "timer" : "alert"}>{rest ? fmtRest(rest) : "⏰ Fertig!"}</span>
+      {!rest && fertigSeit(t, jetzt) && <span className="klein">{fertigSeit(t, jetzt)}</span>}
+      <button className="btn leise" onClick={() => TIMER.beenden(t.id)}>{rest ? "Abbrechen" : "OK"}</button>
+    </div>
+  );
+}
+
+/* Alle laufenden Timer außer dem, der gerade groß zu sehen ist. Antippen führt zum Schritt. */
+function TimerLeiste({ ausser, rezeptId, zumSchritt }) {
+  const { timer, jetzt } = useTimer();
+  const liste = timer.filter(t => !(ausser && t.rezeptId === rezeptId && t.schritt === ausser)).sort((a, b) => a.ende - b.ende);
+  if (!liste.length) return null;
+  return (
+    <div className="timerleiste" role="group" aria-label="Laufende Timer">
+      {liste.map(t => {
+        const rest = restSekunden(t, jetzt);
+        const wo = (t.rezeptId === rezeptId ? "" : t.titel + ", ") + "Schritt " + t.schritt;
+        return (
+          <div key={t.id} className={"lauf" + (rest ? "" : " fertig")}>
+            <button type="button" className="hin" onClick={() => zumSchritt(t)}>
+              <b>{rest ? "⏱ " + fmtRest(rest) : "⏰ Fertig!"}</b>
+              <span>{[wo, !rest && fertigSeit(t, jetzt)].filter(Boolean).join(" · ")}</span>
+            </button>
+            <button type="button" className="weg" aria-label={(rest ? "Timer abbrechen: " : "Timer bestätigen: ") + wo}
+              onClick={() => TIMER.beenden(t.id)}>{rest ? "✕" : "OK"}</button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -2308,31 +2366,39 @@ function KochAbschluss({ rezept, ergebnis }) {
   );
 }
 
-function KochModus({ rezept, schliessen, fertig }) {
+function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer }) {
   const [ergebnis, setErgebnis] = useState(null);
-  const [idx, setIdx] = useState(0); // 0 = Zutatenübersicht, danach Schritte
+  const [idx, setIdx] = useState(Math.min(startSchritt, rezept.schritte.length)); // 0 = Zutatenübersicht, danach Schritte
   const [portionen, setPortionen] = useState(rezept.portionen || 1);
   const gesamt = rezept.schritte.length;
   const faktor = portionen / (rezept.portionen || 1);
 
+  // Bildschirm anlassen. Beim Sperren oder App-Wechsel verfällt das, deshalb danach neu anfordern.
   useEffect(() => {
-    let lock = null;
-    (async () => {
-      try { if (navigator.wakeLock) lock = await navigator.wakeLock.request("screen"); } catch (e) {}
-    })();
+    let lock = null, weg = false;
+    const anfordern = async () => {
+      if (document.hidden || !navigator.wakeLock) return;
+      try {
+        const neu = await navigator.wakeLock.request("screen");
+        if (weg) neu.release().catch(() => {}); else lock = neu;
+      } catch (e) {}
+    };
+    anfordern();
+    document.addEventListener("visibilitychange", anfordern);
+    return () => { weg = true; document.removeEventListener("visibilitychange", anfordern); if (lock) lock.release().catch(() => {}); };
+  }, []);
+  useEffect(() => {
     const tasten = (e) => {
       if (e.key === "ArrowRight") setIdx(i => Math.min(i + 1, gesamt));
       if (e.key === "ArrowLeft") setIdx(i => Math.max(i - 1, 0));
       if (e.key === "Escape") schliessen();
     };
     window.addEventListener("keydown", tasten);
-    return () => { window.removeEventListener("keydown", tasten); if (lock) lock.release().catch(() => {}); };
+    return () => window.removeEventListener("keydown", tasten);
   }, [gesamt, schliessen]);
 
   const schrittText = idx > 0 ? rezept.schritte[idx - 1] : "";
-  const timerMatch = schrittText.match(/(\d+)\s*(?:min\b|minuten)/i);
-  const stundenMatch = schrittText.match(/(\d+)\s*(?:std\b|stunden?)/i);
-  const timerMin = timerMatch ? parseInt(timerMatch[1], 10) : (stundenMatch ? parseInt(stundenMatch[1], 10) * 60 : null);
+  const timerMin = timerMinuten(schrittText);
   const fortschritt = ((idx) / gesamt) * 100;
   // Zutaten des aktuellen Schritts: aus dem Import, sonst aus dem Text erkannt (auch bei alten Rezepten)
   const jeSchritt = useMemo(() => zutatenJeSchritt(rezept), [rezept]);
@@ -2385,11 +2451,17 @@ function KochModus({ rezept, schliessen, fertig }) {
                 </ul>
               </div>
             ) : null}
-            {timerMin ? <StepTimer key={idx + "-" + timerMin} minuten={timerMin} /> : null}
+            {timerMin ? <StepTimer rezept={rezept} schritt={idx} minuten={timerMin} /> : null}
           </>
         )}
       </div>
 
+      <TimerLeiste rezeptId={rezept.id} ausser={!ergebnis && timerMin ? idx : null}
+        zumSchritt={(t) => {
+          if (t.rezeptId !== rezept.id) return zuTimer(t);
+          setErgebnis(null);
+          setIdx(Math.min(t.schritt, gesamt));
+        }} />
       <div className="fuss">
         {!ergebnis && <button style={{ background: "rgba(255,255,255,.14)", color: "#F4F6EC" }}
           disabled={idx === 0} onClick={() => setIdx(i => Math.max(0, i - 1))}>← Zurück</button>}
@@ -5342,6 +5414,11 @@ export default function App() {
   const offNachschlagen = useOffKategorien(einkauf, imEinkauf, online);
   const offeneListe = view.name === "einkaufListe" ? (einkauf.listen || []).find(l => l.id === view.listeId) : null;
 
+  useTimerBetrieb();
+  const zumTimer = (t, wechseln) => {
+    if (rezepte.some(r => r.id === t.rezeptId)) wechseln({ name: "kochen", id: t.rezeptId, schritt: t.schritt });
+    else zeigeToast("Dieses Rezept gibt es nicht mehr.");
+  };
   const offenAnzahl = offeneArtikel(einkauf);
   const navKnopf = (name, aktiv, label, icon, extra = {}) => (
     <button key={name} className={"navbtn" + (aktiv ? " on" : "") + (extra.cls ? " " + extra.cls : "")}
@@ -5399,6 +5476,7 @@ export default function App() {
           {nav()}
         </div>
       </header>
+      {view.name !== "kochen" && <TimerLeiste zumSchritt={(t) => zumTimer(t, gehe)} />}
       <div className="scrollflaeche">
       {!online && (
         <div className="offline">
@@ -5505,7 +5583,8 @@ export default function App() {
       </div>
 
       {view.name === "kochen" && aktuelles && (
-        <KochModus rezept={aktuelles} fertig={() => zuEndeGekocht(aktuelles)} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
+        <KochModus key={aktuelles.id + ":" + (view.schritt || 0)} rezept={aktuelles} startSchritt={view.schritt}
+          zuTimer={(t) => zumTimer(t, ersetzen)} fertig={() => zuEndeGekocht(aktuelles)} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
       )}
 
       {teilenAuf && view.name === "detail" && aktuelles && (
