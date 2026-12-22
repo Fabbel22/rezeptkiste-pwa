@@ -371,6 +371,12 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .menuezeile{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:7px 0;border:none;border-top:1px solid var(--linie);
   background:none;color:var(--tinte);font:inherit;font-weight:600;text-align:left;}
 button.menuezeile,label.menuezeile{cursor:pointer;}
+button.menuezeile:disabled{opacity:.55;cursor:default;}
+/* Aktionen am Ende einer Karte, statt Knöpfen neben der Überschrift */
+.kartenzeilen{margin-top:12px;border-top:1px solid var(--linie);}
+.kartenzeilen:last-child{margin-bottom:-10px;}
+.kartenzeilen .menuezeile{font-size:15px;min-height:48px;}
+.textknopf{background:none;border:0;padding:4px 0;color:var(--gruen2);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;}
 .menuezeile:first-child{border-top:none;}
 .menuezeile > svg{width:22px;height:22px;flex:none;color:var(--ton);}
 .menuezeile .mtext{flex:1;min-width:0;line-height:1.3;}
@@ -502,6 +508,10 @@ button.menuezeile,label.menuezeile{cursor:pointer;}
 .rangleiter b small{display:block;font-size:13.5px;font-weight:500;color:var(--ton);}
 .gekochtbox{display:flex;align-items:center;gap:12px;padding:12px 14px;}
 .gekochtbox .gekochttext{flex:1;min-width:0;border:none;background:none;padding:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;}
+.abhaken{flex:none;display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:0 4px;border:none;background:none;color:var(--gruen2);
+  font:inherit;font-size:15px;font-weight:600;cursor:pointer;}
+.abhaken .haken{display:grid;place-items:center;width:26px;height:26px;border:2px solid var(--gedimmt);border-radius:50%;font-size:15px;line-height:1;}
+.abhaken.on .haken{background:var(--gruen);border-color:var(--gruen);color:var(--auf-gruen);}
 .abschluss{text-align:center;padding-top:24px;}
 .abschluss > .emblem{margin:18px auto 6px;}
 .abschluss ul{list-style:none;margin:24px 0 0;padding:0;text-align:left;}
@@ -1258,6 +1268,8 @@ const ICONS = {
   uhr: "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18zM12 7v5l3 2",
   bild: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 4 4 3-3 6 6M15.5 8.5a1 1 0 1 0 0 .01",
   balken: "M4 20V11M10 20V4M16 20v-6M3 20h18M21 20v-3",
+  info: "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18zM12 11v5M12 8h.01",
+  funken: "M10 4l1.8 5.2L17 11l-5.2 1.8L10 18l-1.8-5.2L3 11l5.2-1.8zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z",
   punkte: "M5 12h.01M12 12h.01M19 12h.01",
   leute: "M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7M2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.3a6.5 6.5 0 0 1 3.5 5.7",
   ansicht: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
@@ -2020,10 +2032,10 @@ function GekochtBox({ rezept, rezepte, akt, gekocht, nichtGekocht }) {
       <button type="button" className="gekochttext" onClick={() => setOffen(true)} aria-label="Kochstatistik öffnen">
         <b>{g ? g.anzahl + "× gekocht" : "Noch nicht gekocht"}</b>
         <span className="klein ton" style={{ display: "block" }}>
-          {g ? "Zuletzt " + (g.zuletzt === heute ? "heute" : "am " + tagText(g.zuletzt)) : "Zählt auch, wenn du im Kochmodus bis zum Ende kochst"}</span>
+          {g ? "Zuletzt " + (g.zuletzt === heute ? "heute" : "am " + tagText(g.zuletzt)) : "Der Kochmodus zählt von selbst mit"}</span>
       </button>
-      {schon ? <button className="btn leise" onClick={nichtGekocht}>Rückgängig</button>
-        : <button className="btn leise" onClick={gekocht}>✓ Heute gekocht</button>}
+      <button type="button" className={"abhaken" + (schon ? " on" : "")} aria-pressed={schon} onClick={schon ? nichtGekocht : gekocht}>
+        <span className="haken" aria-hidden="true">{schon ? "✓" : ""}</span>Heute gekocht</button>
       {offen && <KochstatistikSheet akt={akt} rezepte={rezepte} schliessen={() => setOffen(false)} />}
     </div>
   );
@@ -2277,8 +2289,6 @@ function ZuordnungForm({ zeile, speichern, zurueck }) {
 }
 
 function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbeiten, loeschen, kochen, zurEinkaufsliste, tagsAendern, tagsNeu, naehrwerteBerechnen, teilen, gekochtBox }) {
-  const [neuerTag, setNeuerTag] = useState("");
-  const [tagArt, setTagArt] = useState("zutatenTags");
   const [loeschenSicher, setLoeschenSicher] = useState(false);
 
   const basisP = rezept.portionen || 1;
@@ -2296,23 +2306,24 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
   const umgerechnet = Math.abs(faktor - 1) > 0.001;
   const zuruecksetzen = () => { setZielPortionen(basisP); setZielMass(bf.mass || ""); };
 
-  const tagHinzu = () => {
-    const t = neuerTag.trim();
-    if (!t) return;
-    const liste = rezept[tagArt] || [];
-    if (!liste.includes(t)) tagsAendern({ ...rezept, [tagArt]: [...liste, t] });
-    setNeuerTag("");
-  };
-  const tagWeg = (cls, t) => {
-    const feld = cls === "zutat" ? "zutatenTags" : "kategorieTags";
-    tagsAendern({ ...rezept, [feld]: (rezept[feld] || []).filter(x => x !== t) });
-  };
+  const [tagsOffen, setTagsOffen] = useState(false);
+  const hatTags = [rezept.zutatenTags, rezept.kategorieTags, rezept.kategorien].some(l => (l || []).length);
 
   const nw = rezept.naehrwerte;
   const ausDatenbank = !!nw && nw.quelle === "datenbank" && Array.isArray(nw.rechnung);
   const fehlend = ausDatenbank ? nw.rechnung.filter(wasFehlt) : [];
   const [rechenweg, setRechenweg] = useState(false);
   const [vergleich, setVergleich] = useState(false);
+  const nwAktionen = (nw || kiAktiv) && (
+    <div className="kartenzeilen">
+      {ausDatenbank ? <MenueZeile icon="info" text="So wird gerechnet" weiter onClick={() => setRechenweg(true)} />
+        : nw && <MenueZeile icon="balken" text="Mit Berechnung vergleichen" weiter onClick={() => setVergleich(true)} />}
+      {kiAktiv && !ausDatenbank && (
+        <MenueZeile icon="funken" text={nw ? "Per KI neu schätzen" : "Per KI schätzen"} disabled={!online}
+          info={online ? null : "Braucht eine Internetverbindung"} onClick={naehrwerteBerechnen} />
+      )}
+    </div>
+  );
   const nwWert = (obj, k, einheit) =>
     obj && obj[k] !== undefined && obj[k] !== null ? fmtMenge(obj[k]) + " " + einheit : "–";
 
@@ -2375,12 +2386,12 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
                 <span className="ton">cm</span>
               </span>
             )}
-            {umgerechnet && <button className="btn leise" onClick={zuruecksetzen}>Zurücksetzen</button>}
           </div>
         </div>
         {umgerechnet && (
           <p className="klein ton" style={{ margin: "8px 0 0" }}>
-            Mengen umgerechnet (×{fmtMenge(faktor)}) – Original: {basisP} Portionen{formSkalierbar ? ", " + basisMass + (bf.typ === "kasten" ? " cm Länge" : " cm Ø") : ""}.
+            Mengen umgerechnet (×{fmtMenge(faktor)}) – Original: {basisP} Portionen{formSkalierbar ? ", " + basisMass + (bf.typ === "kasten" ? " cm Länge" : " cm Ø") : ""}.{" "}
+            <button type="button" className="textknopf" onClick={zuruecksetzen}>Zurücksetzen</button>
           </p>
         )}
         <table className="tabelle"><tbody>
@@ -2403,19 +2414,9 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
       </div>
 
       {(kiAktiv || nw) && <div className="panel p-nw">
-        <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-          <h3>Nährwerte</h3>
-          {ausDatenbank ? <button className="btn leise" onClick={() => setRechenweg(true)}>ⓘ So wird gerechnet</button>
-            : kiAktiv && <button className="btn leise" disabled={!online} onClick={naehrwerteBerechnen}>
-            {nw ? "Neu berechnen (KI)" : "Berechnen (KI)"}
-          </button>}
-        </div>
+        <h3>Nährwerte</h3>
         {!nw ? (
-          <p className="klein ton">
-            {online
-              ? "Noch keine Nährwerte hinterlegt – ein Klick schätzt sie per KI aus den Zutaten."
-              : "Noch keine Nährwerte hinterlegt. Die KI-Schätzung braucht eine Internetverbindung."}
-          </p>
+          <p className="klein ton" style={{ marginTop: 6 }}>Noch keine Nährwerte hinterlegt.</p>
         ) : (
           <>
             <table className="tabelle nwt">
@@ -2432,9 +2433,6 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
                 ))}
               </tbody>
             </table>
-            {!ausDatenbank && (
-              <button className="btn leise" style={{ marginTop: 12 }} onClick={() => setVergleich(true)}>Mit Berechnung vergleichen</button>
-            )}
             {fehlend.length > 0 && (
               <p className="klein nwfehlt">
                 Nicht mitgerechnet: {fehlend.map(z => z.name).join(", ")}.{" "}
@@ -2450,34 +2448,62 @@ function DetailView({ rechnungAendern, kiAktiv, rezept, online, bewerten, bearbe
             </p>
           </>
         )}
+        {nwAktionen}
       </div>}
 
       {vergleich && nw && !ausDatenbank && <VergleichBlatt rezept={rezept} schliessen={() => setVergleich(false)} />}
       {rechenweg && ausDatenbank && <RechenwegBlatt rezept={rezept} aendern={rechnungAendern} schliessen={() => setRechenweg(false)} />}
 
       <div className="panel p-tags">
-        <div className="zeile" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-          <h3>Schlagwörter</h3>
-          {kiAktiv && <button className="btn leise" disabled={!online} onClick={tagsNeu}>Tags neu generieren (KI)</button>}
-        </div>
+        <h3>Schlagwörter</h3>
         <div style={{ marginTop: 12 }}>
-          {(rezept.zutatenTags || []).length + (rezept.kategorieTags || []).length + (rezept.kategorien || []).length === 0
-            ? <p className="klein ton">{kiAktiv ? "Noch keine Schlagwörter. Generiere sie per KI (online) oder füge unten manuell welche hinzu." : "Noch keine Schlagwörter. Füge unten welche hinzu."}</p>
-            : <TagListe rezept={rezept} entfernbar onEntfernen={tagWeg} />}
+          {hatTags ? <TagListe rezept={rezept} /> : <p className="klein ton">Noch keine Schlagwörter.</p>}
         </div>
-        <div className="zeile" style={{ marginTop: 14, flexWrap: "wrap" }}>
-          <select value={tagArt} onChange={e => setTagArt(e.target.value)} style={{ maxWidth: 170 }}>
-            <option value="zutatenTags">Zutaten-Tag</option>
-            <option value="kategorieTags">Kategorie-Tag</option>
-          </select>
-          <input value={neuerTag} placeholder="Tag hinzufügen …" style={{ maxWidth: 220 }}
-            onChange={e => setNeuerTag(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter") tagHinzu(); }} />
-          <button className="btn leise" onClick={tagHinzu}>Hinzufügen</button>
+        <div className="kartenzeilen">
+          <MenueZeile icon="stift" text={hatTags ? "Schlagwörter bearbeiten" : "Schlagwörter hinzufügen"} weiter onClick={() => setTagsOffen(true)} />
         </div>
       </div>
+      {tagsOffen && <TagsSheet rezept={rezept} aendern={tagsAendern} kiAktiv={kiAktiv} online={online} neu={tagsNeu} schliessen={() => setTagsOffen(false)} />}
       </div>
     </div>
+  );
+}
+
+/* Schlagwörter eines Rezepts hinzufügen, entfernen oder per KI neu erzeugen */
+function TagsSheet({ rezept, aendern, kiAktiv, online, neu, schliessen }) {
+  const [text, setText] = useState("");
+  const [art, setArt] = useState("kategorieTags");
+  const hinzu = () => {
+    const t = text.trim();
+    if (!t) return;
+    const liste = rezept[art] || [];
+    if (!liste.includes(t)) aendern({ ...rezept, [art]: [...liste, t] });
+    setText("");
+  };
+  const weg = (cls, t) => {
+    const feld = cls === "zutat" ? "zutatenTags" : "kategorieTags";
+    aendern({ ...rezept, [feld]: (rezept[feld] || []).filter(x => x !== t) });
+  };
+  return (
+    <Blatt titel="Schlagwörter" schliessen={schliessen}>
+      <div style={{ marginTop: 14 }}><TagListe rezept={rezept} entfernbar onEntfernen={weg} /></div>
+      <div className="schalter" role="group" aria-label="Art des Schlagworts" style={{ marginTop: 18 }}>
+        {[["kategorieTags", "Kategorie"], ["zutatenTags", "Zutat"]].map(([wert, name]) => (
+          <button key={wert} className={art === wert ? "on" : ""} aria-pressed={art === wert} onClick={() => setArt(wert)}>{name}</button>
+        ))}
+      </div>
+      <div className="zeile" style={{ marginTop: 10, gap: 8 }}>
+        <input value={text} placeholder={art === "zutatenTags" ? "z. B. Käse" : "z. B. Schnell"} aria-label="Neues Schlagwort" enterKeyHint="done" style={{ flex: 1, minWidth: 0 }}
+          onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") hinzu(); }} />
+        <button className="iconknopf primaer" onClick={hinzu} disabled={!text.trim()} aria-label="Hinzufügen"><Icon name="plus" /></button>
+      </div>
+      {kiAktiv && (
+        <div className="menuegruppe" style={{ marginTop: 18 }}>
+          <MenueZeile icon="funken" text="Per KI neu erzeugen" disabled={!online} onClick={() => { schliessen(); neu(); }}
+            info={online ? "Ersetzt Kategorie- und Zutaten-Schlagwörter" : "Braucht eine Internetverbindung"} />
+        </div>
+      )}
+    </Blatt>
   );
 }
 
@@ -3084,9 +3110,9 @@ function Blatt({ titel, schliessen, children }) {
     </div>
   );
 }
-function MenueZeile({ icon, text, info, rot, weiter, onClick }) {
+function MenueZeile({ icon, text, info, rot, weiter, disabled, onClick }) {
   return (
-    <button type="button" className={"menuezeile" + (rot ? " rot" : "")} onClick={onClick}>
+    <button type="button" disabled={disabled} className={"menuezeile" + (rot ? " rot" : "")} onClick={onClick}>
       <Icon name={icon} />
       <span className="mtext">{text}{info && <small>{info}</small>}</span>
       {weiter && <span className="weiter" aria-hidden="true">›</span>}

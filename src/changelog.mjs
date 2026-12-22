@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Rezeptansicht aufgeräumt: Aktionen zu Nährwerten und Schlagwörtern stehen als ruhige Zeilen am Ende der Karte, und „Heute gekocht“ hakst du einfach ab." },
   { datum: "2026-12-22", text: "Nährwerte aus Import oder KI kannst du im Rezept jetzt mit der Berechnung aus der Lebensmitteldatenbank vergleichen, ohne sie zu überschreiben." },
   { datum: "2026-12-22", text: "Neue Rezepte ohne Nährwerte bekommen sie jetzt automatisch aus einer Lebensmitteldatenbank statt per KI; unter „So wird gerechnet“ siehst du Zutat für Zutat Gramm und Kalorien und kannst sie anpassen." },
   { datum: "2026-12-22", text: "Fügst du ein Rezept zu einer geteilten Einkaufsliste hinzu, stehen alle Zutaten im Verlauf unter „Hinzugefügt“, auch wenn sie schon auf der Liste waren." },
