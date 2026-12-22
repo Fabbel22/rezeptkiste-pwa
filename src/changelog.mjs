@@ -6,6 +6,8 @@
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
   { datum: "2026-12-22", text: "Neue Rezepte ohne Nährwerte bekommen sie jetzt automatisch aus einer Lebensmitteldatenbank statt per KI; unter „So wird gerechnet“ siehst du Zutat für Zutat Gramm und Kalorien und kannst sie anpassen." },
+  { datum: "2026-12-22", text: "Fügst du ein Rezept zu einer geteilten Einkaufsliste hinzu, steht es jetzt mit Namen und Zutaten im Verlauf." },
+  { datum: "2026-12-22", text: "Aufgeklappte Blöcke im Verlauf einer Einkaufsliste sind nach Hinzugefügt, Abgehakt und Co. geordnet, statt den Text in jeder Zeile zu wiederholen." },
   { datum: "2026-12-22", text: "Der Verlauf geteilter Einkaufslisten fasst zusammen, was eine Person innerhalb von zwei Stunden gemacht hat; antippen zeigt jede Änderung mit Uhrzeit." },
   { datum: "2026-12-22", text: "„Zur Einkaufsliste“ auf der noch leeren Startseite öffnet jetzt wirklich den Einkauf." },
   { datum: "2026-12-22", text: "Tippst du auf die Mitteilung eines Kochtimers, landest du direkt im passenden Schritt." },
