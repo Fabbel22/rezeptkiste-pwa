@@ -2548,6 +2548,88 @@ function ArtikelEingabe({ hinzufuegen }) {
   );
 }
 
+/* Einladen zu einer gemeinsamen Liste. Geteilt wird immer per eigenem Knopfdruck, weil iOS den
+   Teilen-Dialog nur direkt nach einem Tippen öffnet (nicht erst nach einer Server-Antwort). */
+function EinladenSheet({ liste, syncUrl, angemeldet, starten, senden, melde, zumAnmelden, schliessen }) {
+  const [admin, setAdmin] = useState(null);
+  const [neuerLink, setNeuerLink] = useState("");
+  const [laeuft, setLaeuft] = useState(false);
+  const s = liste.sync;
+  const server = kontoServer(syncUrl);
+  const anfrage = (pfad, opts) => kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: ladeSitzung(), ...opts });
+  useEffect(() => {
+    if (!angemeldet) return;
+    let da = true;
+    anfrage("").then(r => { if (da && r.ok) setAdmin(!!r.daten && r.daten.nutzer.rolle === "admin"); });
+    return () => { da = false; };
+  }, [angemeldet]);
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") schliessen(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+
+  const teilen = async () => { setLaeuft(true); await starten(); setLaeuft(false); };
+  const linkErzeugen = async () => {
+    setLaeuft(true);
+    const r = await anfrage("/einladungen", { methode: "POST", body: { rolle: "nutzer" } });
+    setLaeuft(false);
+    if (!r.ok) { melde(kontoFehlerText(r)); return; }
+    setNeuerLink(einladungsLink(location.origin + location.pathname, r.daten.einladung, server, s.listeId));
+  };
+  const linkSenden = async () => {
+    const text = "Mach bei unserer Einkaufsliste „" + liste.name + "“ mit! Öffne den Link und leg dein Konto an "
+      + "(7 Tage gültig, nur einmal nutzbar):\n" + neuerLink;
+    try {
+      if (navigator.share) { await navigator.share({ title: "Einladung zur Einkaufsliste", text }); return; }
+    } catch (e) { if (e && e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(neuerLink); melde("Einladungslink kopiert."); }
+    catch (e) { melde("Kopieren ging nicht – bitte den Link markieren und kopieren."); }
+  };
+
+  return (
+    <div className="sheet-hg" onClick={schliessen}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Zur Liste einladen" onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2>Zur Liste einladen</h2>
+          <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
+        {!angemeldet ? (
+          <AnmeldeHinweis zumAnmelden={zumAnmelden} text="Zum Einladen bitte anmelden." />
+        ) : !s ? (
+          <>
+            <p className="klein ton">Die Liste wird dafür zur gemeinsamen Liste: Alle Eingeladenen sehen sie und können mitmachen.</p>
+            {!syncUrl && <p className="klein ton">Dafür zuerst unter Mehr → Einstellungen die Sync-Server-URL eintragen.</p>}
+            <button className="btn primaer" disabled={!syncUrl || laeuft} onClick={teilen}>Gemeinsame Liste starten</button>
+          </>
+        ) : (
+          <>
+            <h3 style={{ marginTop: 14 }}>Hat schon ein Konto</h3>
+            <p className="klein ton" style={{ margin: "4px 0 8px" }}>Code der Liste: <b>{s.listeId}</b></p>
+            <button className="btn primaer" onClick={senden}>Einladung senden</button>
+            <h3 style={{ marginTop: 18 }}>Hat noch kein Konto</h3>
+            {!admin ? (
+              <p className="klein ton">{admin === false
+                ? "Konten gibt es nur per Einladung. Bitte jemanden mit Admin-Konto, die Person einzuladen."
+                : "Wird geprüft … (nur online möglich)"}</p>
+            ) : neuerLink ? (
+              <>
+                <input readOnly value={neuerLink} aria-label="Einladungslink" onFocus={e => e.target.select()} />
+                <button className="btn primaer" style={{ marginTop: 8 }} onClick={linkSenden}>Link senden</button>
+              </>
+            ) : (
+              <>
+                <p className="klein ton" style={{ margin: "4px 0 8px" }}>Ein Link für beides: Konto anlegen und dieser Liste beitreten.</p>
+                <button className="btn" disabled={laeuft} onClick={linkErzeugen}>Einladungslink erzeugen</button>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im Zahnrad-Menü der Liste */
 function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
   const [bearbeite, setBearbeite] = useState(null);
@@ -2555,6 +2637,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
   const [sicher, setSicher] = useState(null);
   const [menue, setMenue] = useState(false);
   const [verlauf, setVerlauf] = useState(false);
+  const [einladen, setEinladen] = useState(false);
   useEffect(() => {
     if (!menue) return;
     const esc = (e) => { if (e.key === "Escape") setMenue(false); };
@@ -2642,6 +2725,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
         <span className="klein" style={{ fontWeight: 600, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 }}>
           {syncStatus(liste, sync.verbunden, sync.angemeldet)}
           {artikel.length > 0 && <span className="ton">{offen.length ? offen.length + " offen" : "alles erledigt"}</span>}
+          <button className="btn leise klein" onClick={() => setEinladen(true)}>Einladen</button>
           <button className="zahnradknopf" onClick={() => setMenue(true)} aria-label="Einstellungen der Liste" title="Einstellungen der Liste">
             <Icon name="zahnrad" />
           </button>
@@ -2747,7 +2831,7 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
               {ausstehend > 0 && <> {" · "}{ausstehend} Änderung{ausstehend === 1 ? "" : "en"} ausstehend</>}
             </p>
             <div className="zeile" style={{ marginTop: 12, flexWrap: "wrap" }}>
-              <button className="btn" onClick={codeTeilen}>Einladung teilen</button>
+              <button className="btn" onClick={() => { setMenue(false); setEinladen(true); }}>Einladung teilen</button>
               <button className="btn leise" onClick={() => sync.abgleichen(liste.id)}>Jetzt aktualisieren</button>
               <button className="btn gefahr" onClick={verlassen}>Verlassen</button>
             </div>
@@ -2768,6 +2852,9 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
       </div>
       </div>
       )}
+
+      {einladen && <EinladenSheet liste={liste} syncUrl={syncUrl} angemeldet={sync.angemeldet} starten={starteGemeinsam}
+        senden={codeTeilen} melde={melde} zumAnmelden={zumAnmelden} schliessen={() => setEinladen(false)} />}
 
       {verlauf && <VerlaufSheet liste={liste} syncUrl={syncUrl} sync={sync} schliessen={() => setVerlauf(false)} />}
 
@@ -3924,6 +4011,8 @@ export default function App() {
     const pruefen = () => {
       const e = liesEinladung(window.location.hash);
       if (!e) return;
+      // Einladung mit Einkaufsliste: nach dem Anlegen des Kontos automatisch beitreten
+      if (e.liste) try { localStorage.setItem(BEITRITT_OFFEN, e.liste); } catch (x) {}
       setView({ name: "konto", modus: "anlegen", einladung: e });
       try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (x) {}
       window.scrollTo(0, 0);
@@ -4163,6 +4252,9 @@ export default function App() {
     if (geladen && sitzung && !rezeptSync.entschieden && !rezepte.length) rezeptSync.einschalten();
   }, [geladen, sitzung, rezeptSync.entschieden, rezepte.length]);
   const zumAnmelden = () => { setView({ name: "konto", modus: "anmelden" }); window.scrollTo(0, 0); };
+  // Angemeldet, aber noch kein Sync-Server eingetragen (z. B. gerade eingeladen): den Server des Kontos
+  // nehmen, sonst scheitert der Beitritt zu einer gemeinsamen Liste
+  useEffect(() => { if (sitzung && !syncUrl) speichernSyncUrl(kontoServer("")); }, [sitzung]);
   // Nach dem Anmelden: einer gemerkten Einladung zu einer gemeinsamen Liste beitreten
   const legtKontoAn = view.name === "konto" && view.modus === "anlegen"; // erst die Codes sichern lassen
   useEffect(() => {

@@ -160,7 +160,9 @@ dem nächsten Anmelden raus.
      dauerhaften Speicher (z. B. Render Free) verlieren dort die Listen bei jedem Neustart.
 2. **In der App**: ⚙ Einstellungen → Sync-Server-URL eintragen.
 3. **Einkauf → „Gemeinsame Liste starten"** → „Einladung teilen". Die anderen
-   treten per Code oder Einladungslink (`…#liste=CODE`) bei.
+   treten per Code oder Einladungslink (`…#liste=CODE`) bei. Der Knopf **Einladen** oben in der Liste
+   öffnet denselben Dialog. Admins können dort auch Personen ohne Konto einladen: ein Link
+   (`…#einladung=TOKEN&liste=CODE`) legt das Konto an und tritt danach der Liste bei.
 
 Verhalten: Abgleich alle ~4 Sekunden, Änderungen sind Operationen (abhaken,
 ergänzen, …) und gehen nicht verloren, wenn zwei gleichzeitig tippen. Offline

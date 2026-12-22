@@ -47,6 +47,13 @@ test("Einladungslink bauen: Server nur, wenn er vom Standard abweicht; Rundreise
   assert.deepEqual(liesEinladung(new URL(link).hash), { token: TOKEN, server: "https://eigener.example" });
 });
 
+test("Einladungslink mit Einkaufsliste: Listen-Code reist mit, Unsinn wird ignoriert", () => {
+  const app = "https://fabbel22.github.io/rezeptkiste-pwa/";
+  const link = einladungsLink(app, TOKEN, STANDARD_KONTO_SERVER, "ERseyb2gRKAb");
+  assert.deepEqual(liesEinladung(new URL(link).hash), { token: TOKEN, server: "", liste: "ERseyb2gRKAb" });
+  assert.deepEqual(liesEinladung("#einladung=" + TOKEN + "&liste=%3Cscript%3E"), { token: TOKEN, server: "" });
+});
+
 test("Codes als Textdatei: alle Codes nummeriert, mit Name und Datum", () => {
   const codes = Array.from({ length: 10 }, neuerCode);
   const text = codesAlsText("Anna", codes, new Date(2026, 11, 21).getTime());
