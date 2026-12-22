@@ -1,4 +1,4 @@
-// Datenschutzerklärung: erst sichtbar, wenn alle Angaben da sind; keine Schrift von Google.
+// Datenschutzerklärung: erst sichtbar, wenn Name und E-Mail da sind; keine Schrift von Google.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -9,9 +9,11 @@ import { datenschutzFertig, datenschutzText } from "../src/datenschutz.mjs";
 
 const wer = { name: "Erika Muster", anschrift: "Musterweg 1, 12345 Musterstadt", email: "kontakt@example.org" };
 
-test("Fertig ist die Erklärung nur mit Name, Anschrift und E-Mail", () => {
+test("Fertig ist die Erklärung nur mit Name und E-Mail, die Anschrift ist freiwillig", () => {
   assert.equal(datenschutzFertig(wer), true);
-  for (const feld of Object.keys(wer)) assert.equal(datenschutzFertig({ ...wer, [feld]: "" }), false);
+  for (const feld of ["name", "email"]) assert.equal(datenschutzFertig({ ...wer, [feld]: "" }), false);
+  assert.equal(datenschutzFertig({ ...wer, anschrift: "" }), true);
+  assert.match(JSON.stringify(datenschutzText({ ...wer, anschrift: "" })), /Erika Muster, E-Mail: /);
 });
 
 test("Der Text nennt den Verantwortlichen und die Fristen aus dem Code", () => {
