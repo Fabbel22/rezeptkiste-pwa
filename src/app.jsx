@@ -234,6 +234,11 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 .portion span{min-width:74px;text-align:center;font-size:14px;font-weight:600;}
 .shopitem{display:flex;align-items:center;gap:12px;padding:8px 4px;min-height:56px;border-bottom:1px solid var(--linie);}
 .shopitem:last-child{border-bottom:none;}
+.zutatwahl{margin:0 0 8px 34px;}
+.zutatwahl label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;}
+.zutatwahl label span:nth-of-type(1){flex:1;}
+.sheetfuss{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));background:var(--karte);
+  margin:0 -18px;padding:12px 18px;}
 .haken{appearance:none;-webkit-appearance:none;width:28px;height:28px;min-height:0;padding:0;margin:0;flex:none;cursor:pointer;
   border:2px solid var(--haken-rand);border-radius:8px;background:var(--feld) center/18px no-repeat;transition:background-color .12s ease,border-color .12s ease;}
 .haken:checked{background-color:var(--gruen);border-color:var(--gruen);
@@ -2187,6 +2192,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     if (vorauswahl) { const r = rezepte.find(x => x.id === vorauswahl); if (r) a[r.id] = r.portionen; }
     return a;
   });
+  const [ohne, setOhne] = useState({});
   const [ziel, setZiel] = useState(juengste ? juengste.id : "neu");
   const [neuName, setNeuName] = useState(null);
   const [beitrittCode, setBeitrittCode] = useState(startCode || "");
@@ -2249,12 +2255,6 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     }
   };
 
-  const toggle = (r) => setAuswahl(a => {
-    const n = { ...a };
-    if (n[r.id]) delete n[r.id]; else n[r.id] = r.portionen || 1;
-    return n;
-  });
-  const portionen = (r, delta) => setAuswahl(a => ({ ...a, [r.id]: Math.max(1, (a[r.id] || 1) + delta) }));
   const anzahlRezepte = Object.keys(auswahl).length;
   // Zutaten aus Rezepten gehen nur in aktive Listen
   const zielListe = aktiv.find(l => l.id === ziel);
@@ -2264,13 +2264,12 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
   };
 
   const ausRezepten = () => {
-    const gewaehlt = Object.entries(auswahl)
-      .map(([id, port]) => ({ rezept: rezepte.find(r => r.id === id), portionen: port }))
-      .filter(x => x.rezept);
+    const gewaehlt = gewaehlteRezepte(rezepte, auswahl, ohne);
     const zutaten = fasseZusammen(gewaehlt);
+    if (!zutaten.length) { melde("Wähle mindestens eine Zutat aus."); return; }
     if (zielListe) {
       sync.mutiere(zielListe.id, zutatenHinzufuegenOps(zielListe.artikel, zutaten));
-      melde(zutaten.length + " Zutaten zu „" + zielListe.name + "“ hinzugefügt.");
+      melde(hinzugefuegtText(zutaten.length, zielListe.name));
       oeffnen(zielListe.id);
     } else {
       const titel = gewaehlt.map(x => x.rezept.titel).filter(Boolean);
@@ -2341,19 +2340,7 @@ function EinkaufView({ rezepte, einkauf, setEinkauf, sync, oeffnen, vorauswahl, 
     <div className="panel">
       <h3>Zutaten aus Rezepten</h3>
       {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an – dann kannst du hier auswählen.</p>}
-      {rezepte.map(r => (
-        <div key={r.id} className="shopitem">
-          <input type="checkbox" className="haken" checked={!!auswahl[r.id]} onChange={() => toggle(r)} id={"ek-" + r.id} />
-          <label htmlFor={"ek-" + r.id} style={{ flex: 1, cursor: "pointer" }}>{r.titel}</label>
-          {!!auswahl[r.id] && (
-            <span className="portion" style={{ background: "var(--tag-bg)" }}>
-              <button style={hellerKnopf} onClick={() => portionen(r, -1)} aria-label="Weniger Portionen">−</button>
-              <span style={{ color: "var(--tinte)" }}>{auswahl[r.id]} Port.</span>
-              <button style={hellerKnopf} onClick={() => portionen(r, 1)} aria-label="Mehr Portionen">+</button>
-            </span>
-          )}
-        </div>
-      ))}
+      <RezeptAuswahl rezepte={rezepte} auswahl={auswahl} setAuswahl={setAuswahl} ohne={ohne} setOhne={setOhne} />
       {rezepte.length > 0 && <>
         <label className="feld" htmlFor="ek-ziel">Wohin?</label>
         <select id="ek-ziel" value={zielListe ? ziel : "neu"} onChange={e => setZiel(e.target.value)}>
@@ -2633,14 +2620,118 @@ function EinladenSheet({ liste, syncUrl, angemeldet, starten, senden, melde, zum
   );
 }
 
+// `ohne` merkt sich abgewählte Zutaten: { rezeptId: { Zutatenindex: true } }
+const gewaehlteRezepte = (rezepte, auswahl, ohne) => Object.entries(auswahl)
+  .map(([id, portionen]) => {
+    const r = rezepte.find(x => x.id === id);
+    return r && { portionen, rezept: { ...r, zutaten: r.zutaten.filter((z, i) => !(ohne[id] || {})[i]) } };
+  })
+  .filter(Boolean);
+const hinzugefuegtText = (n, liste) => n + (n === 1 ? " Zutat" : " Zutaten") + " zu „" + liste + "“ hinzugefügt.";
+
+/* Rezepte suchen und ankreuzen, Portionen wählen und einzelne Zutaten abwählen.
+   `auswahl` ist { rezeptId: Portionen }, `ohne` siehe gewaehlteRezepte. */
+function RezeptAuswahl({ rezepte, auswahl, setAuswahl, ohne, setOhne }) {
+  const [suche, setSuche] = useState("");
+  const q = suche.trim().toLowerCase();
+  const treffer = rezepte.filter(r => String(r.titel || "").toLowerCase().includes(q));
+  const toggle = (r) => {
+    setAuswahl(a => {
+      const n = { ...a };
+      if (n[r.id]) delete n[r.id]; else n[r.id] = r.portionen || 1;
+      return n;
+    });
+    setOhne(o => ({ ...o, [r.id]: {} }));
+  };
+  const portionen = (r, delta) => setAuswahl(a => ({ ...a, [r.id]: Math.max(1, (a[r.id] || 1) + delta) }));
+  const zutatToggle = (r, i) => setOhne(o => ({ ...o, [r.id]: { ...o[r.id], [i]: !(o[r.id] || {})[i] } }));
+  return (<>
+    {rezepte.length > 0 && (
+      <input type="search" value={suche} placeholder="Rezept suchen" aria-label="Rezept suchen" enterKeyHint="search"
+        style={{ marginTop: 12, marginBottom: 4 }} onChange={e => setSuche(e.target.value)} />
+    )}
+    {rezepte.length > 0 && !treffer.length && <p className="klein ton">Kein Rezept gefunden.</p>}
+    {treffer.map(r => {
+      const port = auswahl[r.id];
+      const faktor = (port || 1) / (r.portionen || 1);
+      const zutaten = r.zutaten.map((z, i) => ({ z, i })).filter(x => (x.z.name || "").trim());
+      const weg = ohne[r.id] || {};
+      const alleAn = zutaten.every(x => !weg[x.i]);
+      return (
+        <div key={r.id}>
+          <div className="shopitem">
+            <input type="checkbox" className="haken" checked={!!port} onChange={() => toggle(r)} id={"ek-" + r.id} />
+            <label htmlFor={"ek-" + r.id} style={{ flex: 1, cursor: "pointer" }}>{r.titel}</label>
+            {!!port && (
+              <span className="portion" style={{ background: "var(--tag-bg)" }}>
+                <button style={hellerKnopf} onClick={() => portionen(r, -1)} aria-label="Weniger Portionen">−</button>
+                <span style={{ color: "var(--tinte)" }}>{port} Port.</span>
+                <button style={hellerKnopf} onClick={() => portionen(r, 1)} aria-label="Mehr Portionen">+</button>
+              </span>
+            )}
+          </div>
+          {!!port && zutaten.length > 0 && (
+            <div className="zutatwahl" role="group" aria-label={"Zutaten von " + r.titel}>
+              <button className="btn leise klein"
+                onClick={() => setOhne(o => ({ ...o, [r.id]: alleAn ? Object.fromEntries(zutaten.map(x => [x.i, true])) : {} }))}>
+                {alleAn ? "Keine" : "Alle"}</button>
+              {zutaten.map(({ z, i }) => (
+                <label key={i}>
+                  <input type="checkbox" className="haken" checked={!weg[i]} onChange={() => zutatToggle(r, i)} />
+                  <span>{z.name}</span>
+                  <span className="ton">{[z.menge === null || z.menge === undefined ? "" : fmtMenge(Number(z.menge) * faktor), z.einheit].filter(Boolean).join(" ")}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    })}
+  </>);
+}
+
+/* Aus einer geöffneten Liste heraus: Zutaten von Rezepten auf genau diese Liste setzen */
+function RezeptSheet({ rezepte, hinzufuegen, schliessen }) {
+  const [auswahl, setAuswahl] = useState({});
+  const [ohne, setOhne] = useState({});
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") schliessen(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  const gewaehlt = gewaehlteRezepte(rezepte, auswahl, ohne);
+  const anzahl = fasseZusammen(gewaehlt).length;
+  return (
+    <div className="sheet-hg" onClick={schliessen}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Rezepte hinzufügen" onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2>Rezepte hinzufügen</h2>
+          <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
+        {!rezepte.length && <p className="klein ton">Leg zuerst ein Rezept an, dann kannst du hier auswählen.</p>}
+        <RezeptAuswahl rezepte={rezepte} auswahl={auswahl} setAuswahl={setAuswahl} ohne={ohne} setOhne={setOhne} />
+        {rezepte.length > 0 && (
+          <div className="sheetfuss">
+            <button className="btn primaer" style={{ width: "100%" }} disabled={!anzahl}
+              onClick={() => hinzufuegen(gewaehlt)}>
+              Hinzufügen ({anzahl} {anzahl === 1 ? "Zutat" : "Zutaten"})
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* Eine Liste zum Einkaufen: nur die Einträge (Kacheln oder Liste), alles andere im Zahnrad-Menü der Liste */
-function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
+function EinkaufListeView({ rezepte, liste, sync, nachschlagen, zurueck, umbenennen, loeschen, teilen, setEinkauf, melde, syncUrl, zumAnmelden }) {
   const [bearbeite, setBearbeite] = useState(null);
   const [name, setName] = useState(null);
   const [sicher, setSicher] = useState(null);
   const [menue, setMenue] = useState(false);
   const [verlauf, setVerlauf] = useState(false);
   const [einladen, setEinladen] = useState(false);
+  const [ausRezept, setAusRezept] = useState(false);
   useEffect(() => {
     if (!menue) return;
     const esc = (e) => { if (e.key === "Escape") setMenue(false); };
@@ -2662,6 +2753,12 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
     const notiz = [fmtMenge(p.menge), p.einheit].filter(Boolean).join(" ");
     mutiere([{ typ: "ergaenzen", artikel: { key: "eigen-" + uid(), name: p.name, einheit: "", menge: null, notiz, checked: false, quellen: [] } }]);
     return true;
+  };
+  const rezepteHinzufuegen = (gewaehlt) => {
+    const zutaten = fasseZusammen(gewaehlt);
+    mutiere(zutatenHinzufuegenOps(artikel, zutaten));
+    melde(hinzugefuegtText(zutaten.length, liste.name));
+    setAusRezept(false);
   };
   const namenSpeichern = () => {
     if (name !== null && name.trim()) umbenennen(name.trim());
@@ -2748,6 +2845,10 @@ function EinkaufListeView({ liste, sync, nachschlagen, zurueck, umbenennen, loes
         </div>
       )}
       <ArtikelEingabe hinzufuegen={hinzufuegen} />
+      {istAktiv && (
+        <button className="btn leise" style={{ marginTop: 8 }} onClick={() => setAusRezept(true)}>Aus Rezepten hinzufügen</button>
+      )}
+      {ausRezept && <RezeptSheet rezepte={rezepte} hinzufuegen={rezepteHinzufuegen} schliessen={() => setAusRezept(false)} />}
 
       {!artikel.length && (
         <div className="leer" style={{ padding: "36px 16px" }}>
@@ -4531,7 +4632,7 @@ export default function App() {
             oeffnen={(listeId) => { setView({ name: "einkaufListe", listeId }); window.scrollTo(0, 0); }}
             melde={zeigeToast} syncUrl={syncUrl} startCode={view.beitretenCode} zumAnmelden={zumAnmelden} />
         ) : view.name === "einkaufListe" && offeneListe ? (
-          <EinkaufListeView key={offeneListe.id} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
+          <EinkaufListeView key={offeneListe.id} rezepte={rezepte} liste={offeneListe} sync={einkaufSync} nachschlagen={offNachschlagen}
             zurueck={() => setView({ name: "einkauf" })}
             umbenennen={(name) => setEinkauf(prev => listeAktualisieren(prev, offeneListe.id, l => ({ ...l, name })))}
             loeschen={() => {
