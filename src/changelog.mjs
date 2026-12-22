@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Neue Navigation: vier Tabs und ein Plus oben rechts für neue Rezepte; Zurück-Wischen funktioniert, und deine Eingaben bleiben beim Seitenwechsel erhalten." },
   { datum: "2026-12-22", text: "In einer geöffneten Einkaufsliste kannst du jetzt Rezepte suchen und genau die Zutaten auswählen, die auf die Liste sollen." },
   { datum: "2026-12-22", text: "Beim Anlegen eines Kontos gibst du jetzt deine E-Mail-Adresse an; ändern kannst du sie auf der Kontoseite." },
   { datum: "2026-12-22", text: "Neu: Dieser Changelog zeigt dir, was sich in der App geändert hat." },
