@@ -349,6 +349,8 @@ const kontoEntfernen = (db, nutzerId, jetzt) => db.batch([
   db.prepare("DELETE FROM wiederherstellung WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM sitzungen WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM challenges WHERE nutzer_id = ?").bind(nutzerId),
+  db.prepare("DELETE FROM rezepte WHERE kiste_id = ?").bind(nutzerId),
+  db.prepare("DELETE FROM kategorien WHERE kiste_id = ?").bind(nutzerId),
   db.prepare("UPDATE nutzer SET anzeigename = '', email = NULL, geloescht_am = ? WHERE id = ?").bind(jetzt, nutzerId),
 ]);
 

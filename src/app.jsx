@@ -19,6 +19,7 @@ import {
   passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
   zuletztAktivText, mitgliedAktionen,
 } from "./konto.mjs";
+import { abgleichen, leererStand, normalisiereStand, loeschungMerken } from "./abgleich.mjs";
 
 /* ============================================================
    REZEPTKISTE – Rezepte speichern, kochen, einkaufen
@@ -502,6 +503,12 @@ label.feld{display:block;font-size:13px;font-weight:600;color:var(--ton);margin:
 
 /* ---------- Persistenz (lokal auf dem Geraet, offline verfuegbar) ---------- */
 const P = "rezeptkiste-";
+const ABGLEICH_ALLE_MS = 30_000;
+const ABGLEICH_ZEITLIMIT_MS = 45_000; // großzügig: ein Paket kann mit Titelbildern 1 MB groß sein
+function ladeStand() {
+  try { return normalisiereStand(JSON.parse(localStorage.getItem(P + "abgleich"))); }
+  catch (e) { return leererStand(); }
+}
 async function ladeAlles() {
   const roh = {};
   for (const key of ["rezepte", "kategorien", "einkauf"]) {
@@ -1932,6 +1939,133 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
   return { verbunden, abgleichen, mutiere, pruefeAbmeldung, angemeldet: !!sitzung };
 }
 
+/* Rezepte und Kategorien über das Konto abgleichen (Logik in abgleich.mjs).
+   Läuft beim Start, beim Zurückkehren in die App, alle 30 s und kurz nach Änderungen. */
+function useRezeptSync({ sitzung, server, pausiert, rezepte, kategorien, lesen, schreiben, sitzungUngueltig, melde }) {
+  const [stand, setStandState] = useState(ladeStand);
+  const [info, setInfo] = useState({ laeuft: false, status: null, zuletzt: null, abgewiesen: 0 });
+  const laeuft = useRef(false);
+  const nochmal = useRef(false);
+  const aktuell = useRef({});
+  aktuell.current = { sitzung, server, pausiert, lesen, schreiben, sitzungUngueltig, melde };
+
+  const setStand = (s) => {
+    try { localStorage.setItem(P + "abgleich", JSON.stringify(s)); } catch (e) { return false; }
+    setStandState(s);
+    return true;
+  };
+
+  const jetzt = async () => {
+    const c = aktuell.current;
+    if (!c.sitzung || !ladeStand().aktiv) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) { setInfo(i => ({ ...i, status: "offline" })); return; }
+    if (laeuft.current) { nochmal.current = true; return; }
+    laeuft.current = true;
+    setInfo(i => ({ ...i, laeuft: true }));
+    const token = c.sitzung;
+    const anfrage = async (pfad, body) => {
+      const abbruch = new AbortController();
+      const t = setTimeout(() => abbruch.abort(), ABGLEICH_ZEITLIMIT_MS);
+      try {
+        const res = await fetch(c.server.replace(/\/+$/, "") + pfad, {
+          method: body ? "POST" : "GET", signal: abbruch.signal,
+          headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const daten = await res.json().catch(() => null);
+        if (!res.ok || !daten) throw Object.assign(new Error((daten && daten.fehler) || "Fehler " + res.status), { status: res.status });
+        return daten;
+      } finally { clearTimeout(t); }
+    };
+    let ergebnis = null, status;
+    try {
+      ergebnis = await abgleichen({
+        anfrage,
+        lesen: () => ({ ...aktuell.current.lesen(), stand: ladeStand() }),
+        schreiben: ({ stand: s, ...daten }) => aktuell.current.schreiben(daten) && setStand(s),
+        pausiert: () => aktuell.current.pausiert || aktuell.current.sitzung !== token,
+        geraet: sitzungsGeraet(),
+      });
+      status = ergebnis.status;
+    } catch (e) {
+      if (e.status === 401 && ladeSitzung() === token) aktuell.current.sitzungUngueltig();
+      status = e.status === 404 ? "serverAlt" : e.status === 409 ? "zuViele" : "fehler";
+    }
+    setStandState(ladeStand());
+    setInfo(i => ({
+      laeuft: false, status,
+      zuletzt: status === "ok" ? Date.now() : i.zuletzt,
+      abgewiesen: ergebnis ? ergebnis.abgewiesen.length : 0,
+    }));
+    if (ergebnis && ergebnis.kopien) {
+      aktuell.current.melde("Ein Rezept wurde auf zwei Geräten geändert. Deine Fassung liegt jetzt zusätzlich als Kopie vor.");
+    }
+    laeuft.current = false;
+    if (nochmal.current) { nochmal.current = false; jetzt(); }
+  };
+
+  const aktiv = stand.aktiv === true;
+  useEffect(() => {
+    if (!sitzung || !aktiv) return;
+    jetzt();
+    const sichtbar = () => { if (document.visibilityState === "visible") jetzt(); };
+    const t = setInterval(sichtbar, ABGLEICH_ALLE_MS);
+    document.addEventListener("visibilitychange", sichtbar);
+    window.addEventListener("online", sichtbar);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", sichtbar);
+      window.removeEventListener("online", sichtbar);
+    };
+  }, [sitzung, aktiv, server]);
+  // Kurz nach eigenen Änderungen und nach dem Verlassen des Formulars
+  useEffect(() => {
+    if (!sitzung || !aktiv || pausiert) return;
+    const t = setTimeout(jetzt, 1500);
+    return () => clearTimeout(t);
+  }, [rezepte, kategorien, pausiert]);
+
+  return {
+    ...info, aktiv, entschieden: stand.aktiv !== null, angemeldet: !!sitzung, jetzt,
+    einschalten: () => { setStand({ ...ladeStand(), aktiv: true }); },
+    ausschalten: () => { setStand({ ...ladeStand(), aktiv: false }); },
+    geloescht: (id) => { setStand(loeschungMerken(ladeStand(), id)); },
+    vergessen: () => { try { localStorage.removeItem(P + "abgleich"); } catch (e) {} setStandState(leererStand()); },
+  };
+}
+
+function abgleichText(s) {
+  if (s.laeuft) return "Wird abgeglichen …";
+  const fehler = {
+    offline: "Offline. Wird nachgeholt, sobald du wieder Netz hast.",
+    serverAlt: "Der Server kennt den Abgleich noch nicht.",
+    speicherVoll: "Der Speicher auf diesem Gerät ist voll, der Abgleich ist angehalten.",
+    zuViele: "Zu viele Rezepte im Konto, neue werden nicht mehr hochgeladen.",
+    fehler: "Gerade nicht erreichbar. Wird erneut versucht.",
+  }[s.status];
+  if (fehler) return fehler;
+  if (s.abgewiesen) return s.abgewiesen + (s.abgewiesen === 1 ? " Rezept ist" : " Rezepte sind") + " zu groß und bleibt nur auf diesem Gerät.";
+  return s.zuletzt ? "Zuletzt abgeglichen um " + new Date(s.zuletzt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr." : "Eingeschaltet.";
+}
+
+/* Einmalige Frage, solange auf diesem Gerät noch nichts entschieden ist */
+function AbgleichFrage({ sync, anzahl }) {
+  if (!sync.angemeldet || sync.entschieden || !anzahl) return null;
+  return (
+    <div className="panel" style={{ marginTop: 18 }}>
+      <h3>Rezepte auf allen Geräten?</h3>
+      <p className="klein ton" style={{ maxWidth: 560 }}>
+        {anzahl === 1 ? "Dein Rezept wird" : "Deine " + anzahl + " Rezepte werden"} mit deinem Konto verbunden und
+        sind dann auf jedem Gerät gleich, auf dem du angemeldet bist.
+      </p>
+      <div className="zeile" style={{ marginTop: 10, flexWrap: "wrap" }}>
+        <button className="btn primaer" onClick={sync.einschalten}>Verbinden</button>
+        <button className="btn leise" onClick={sync.ausschalten}>Nicht jetzt</button>
+      </div>
+    </div>
+  );
+}
+
 /* Kategorien für Einträge, die die eigene Wortliste nicht kennt, bei Open Food Facts
    nachschlagen (freie Produktdatenbank, gut für Markenprodukte). Ergebnisse – auch
    „nichts gefunden“ – merkt sich das Gerät, jeder Name wird nur einmal gefragt.
@@ -2710,7 +2844,7 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
 /* ---------- Konto ----------
    Anlegen per Einladungslink, Anmelden mit Wiederherstellungscode, Kontoseite.
    Ohne Konto funktioniert die App wie bisher; alle Daten bleiben lokal auf dem Gerät. */
-function KontoView({ modus, einladung, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus }) {
+function KontoView({ modus, einladung, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, anzahlRezepte }) {
   const server = (einladung && einladung.server) || kontoServer(syncUrl);
   const anfrage = async (pfad, opts = {}) => {
     const r = await kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: opts.ohneToken ? undefined : sitzung, ...opts });
@@ -2721,6 +2855,7 @@ function KontoView({ modus, einladung, sitzung, setSitzung, abgemeldet, syncUrl,
   if (!sitzung || modus === "anmelden") return <KontoAnmelden anfrage={anfrage} server={server} setSitzung={setSitzung} online={online} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
   if (modus === "mitglieder") return <MitgliederVerwalten anfrage={anfrage} server={server} online={online} melde={melde} zurueck={() => setModus("uebersicht")} />;
   return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck}
+    rezeptSync={rezeptSync} anzahlRezepte={anzahlRezepte}
     mitglieder={() => { setModus("mitglieder"); window.scrollTo(0, 0); }} />;
 }
 
@@ -3076,7 +3211,7 @@ function KontoAnmelden({ anfrage, server, setSitzung, online, fertig, zurueck })
   );
 }
 
-function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck, mitglieder }) {
+function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck, mitglieder, rezeptSync, anzahlRezepte }) {
   const [konto, setKonto] = useState(null);
   const [fehler, setFehler] = useState("");
   const [sicher, setSicher] = useState(null);
@@ -3131,7 +3266,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
     await anfrage("/abmelden", { methode: "POST" });
     setSitzung("");
     if (datenLoeschen) {
-      try { for (const k of ["rezepte", "kategorien", "einkauf", "zuletzt"]) localStorage.removeItem(P + k); } catch (e) {}
+      try { for (const k of ["rezepte", "kategorien", "einkauf", "zuletzt", "abgleich"]) localStorage.removeItem(P + k); } catch (e) {}
       location.reload();
       return;
     }
@@ -3146,6 +3281,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
     if (!r.ok) { if (!r.abgemeldet) melde(kontoFehlerText(r)); return; }
     setSitzung("");
     sichereKontoServer("");
+    rezeptSync.vergessen();
     melde("Dein Konto wurde gelöscht. Deine Daten auf diesem Gerät sind noch da.");
     zurueck();
   };
@@ -3196,6 +3332,23 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
           Wiederherstellungscodes übrig: <b>{uebrig}</b> von 10
           {uebrig <= 3 && <span style={{ color: "var(--rot)" }}> – bald aufgebraucht. {admin ? "Unter „Mitglieder verwalten“ kannst du dir neue erzeugen." : "Ein Admin kann dir neue Codes erzeugen."}</span>}
         </p>
+      </div>
+
+      <div className="panel">
+        <h3>Rezepte auf allen Geräten</h3>
+        {rezeptSync.aktiv ? <>
+          <p className="klein ton" role="status" style={{ maxWidth: 560 }}>{abgleichText(rezeptSync)}</p>
+          <div className="zeile" style={{ marginTop: 10, flexWrap: "wrap" }}>
+            <button className="btn primaer" disabled={rezeptSync.laeuft || !online} onClick={rezeptSync.jetzt}>Jetzt abgleichen</button>
+            <button className="btn leise" onClick={rezeptSync.ausschalten}>Auf diesem Gerät ausschalten</button>
+          </div>
+        </> : <>
+          <p className="klein ton" style={{ maxWidth: 560 }}>
+            Aus. Beim Einschalten werden {anzahlRezepte === 1 ? "dein Rezept" : "deine " + anzahlRezepte + " Rezepte"} und
+            die Kategorien mit dem Konto verbunden. Einkaufslisten teilst du weiterhin in der jeweiligen Liste.
+          </p>
+          <button className="btn primaer" style={{ marginTop: 10 }} onClick={rezeptSync.einschalten}>Rezepte abgleichen</button>
+        </>}
       </div>
 
       <div className="panel">
@@ -3304,7 +3457,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
       <div className="panel">
         <h3>Konto löschen</h3>
         <p className="klein ton" style={{ maxWidth: 560 }}>
-          Löscht dein Konto mit allen Anmeldungen und Codes auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
+          Löscht dein Konto mit allen Anmeldungen, Codes und abgeglichenen Rezepten auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
           Rezepte und Listen auf diesem Gerät bleiben erhalten.
         </p>
         <button className="btn gefahr" disabled={beschaeftigt || !online} onClick={bestaetigt("loeschen", kontoLoeschen)}>
@@ -3701,12 +3854,18 @@ export default function App() {
   const [sitzung, setSitzungState] = useState(ladeSitzung);
   const setSitzung = (t) => { sichereSitzung(t); setSitzungState(t || ""); };
   const toastRef = useRef(null);
+  // Immer der neueste Stand, auch nach einem await oder wenn gerade der Abgleich geschrieben hat
+  const rezepteRef = useRef(rezepte);
+  const kategorienRef = useRef(kategorien);
+  const nichtGesichert = useRef(false);
+  const uebernehmeRezepte = (neu) => { rezepteRef.current = neu; setRezepte(neu); };
+  const uebernehmeKategorien = (neu) => { kategorienRef.current = neu; setKategorien(neu); };
 
   useEffect(() => {
     (async () => {
       const d = await ladeAlles();
-      setRezepte(Array.isArray(d.rezepte) ? d.rezepte : []);
-      setKategorien(Array.isArray(d.kategorien) ? d.kategorien : []);
+      uebernehmeRezepte(Array.isArray(d.rezepte) ? d.rezepte : []);
+      uebernehmeKategorien(Array.isArray(d.kategorien) ? d.kategorien : []);
       setEinkaufState(d.einkauf && Array.isArray(d.einkauf.listen) ? d.einkauf : { listen: [] });
       setGeladen(true);
     })();
@@ -3755,6 +3914,20 @@ export default function App() {
     }
   }, []);
   useEffect(() => {
+    // Ein zweiter Tab hat gespeichert: seinen Stand übernehmen, damit nichts Altes zurückgeschrieben wird
+    const andererTab = (e) => {
+      if (e.key !== P + "rezepte" && e.key !== P + "kategorien") return;
+      try {
+        const wert = JSON.parse(e.newValue);
+        if (!Array.isArray(wert)) return;
+        if (e.key === P + "rezepte") uebernehmeRezepte(wert.map(normalisiereRezept));
+        else uebernehmeKategorien(wert);
+      } catch (x) {}
+    };
+    window.addEventListener("storage", andererTab);
+    return () => window.removeEventListener("storage", andererTab);
+  }, []);
+  useEffect(() => {
     const auf = () => setOnline(true), zu = () => setOnline(false);
     window.addEventListener("online", auf);
     window.addEventListener("offline", zu);
@@ -3767,9 +3940,12 @@ export default function App() {
     toastRef.current = setTimeout(() => setToast(null), 4600);
   };
 
-  const speichereRezepte = (neu) => {
-    setRezepte(neu);
-    if (!speichere("rezepte", neu)) {
+  // aendern bekommt die aktuelle Liste und gibt die neue zurück
+  const speichereRezepte = (aendern) => {
+    const neu = aendern(rezepteRef.current);
+    uebernehmeRezepte(neu);
+    nichtGesichert.current = !speichere("rezepte", neu);
+    if (nichtGesichert.current) {
       zeigeToast("Der Speicher auf diesem Gerät ist voll – die letzte Änderung ist nicht dauerhaft gesichert. "
         + "Entferne ein paar Titelbilder oder exportiere ein Backup.");
       return false;
@@ -3777,7 +3953,7 @@ export default function App() {
     return true;
   };
   const setRezeptAnsicht = (a) => { const n = normalisiereRezeptAnsicht(a); setRezeptAnsichtState(n); sichereRezeptAnsicht(n); };
-  const speichereKategorien = (neu) => { setKategorien(neu); speichere("kategorien", neu); };
+  const speichereKategorien = (neu) => { uebernehmeKategorien(neu); speichere("kategorien", neu); };
   const setEinkauf = (neu) => setEinkaufState(prev => {
     const wert = typeof neu === "function" ? neu(prev) : neu;
     speichere("einkauf", wert);
@@ -3793,7 +3969,10 @@ export default function App() {
   const setFarbwahl = (w) => { const n = normalisiereFarbwahl(w); setFarbwahlState(n); sichereFarbwahl(n); };
 
   const aktualisiereRezept = (rezept) =>
-    speichereRezepte(rezepte.map(r => r.id === rezept.id ? rezept : r));
+    speichereRezepte(liste => liste.map(r => r.id === rezept.id ? rezept : r));
+  // Nur einzelne Felder ändern, z. B. nach einer KI-Antwort, die auf sich warten ließ
+  const ergaenzeRezept = (id, felder) =>
+    speichereRezepte(liste => liste.map(r => r.id === id ? { ...r, ...felder } : r));
 
   const normalisiereForm = (f) => ({
     ...f,
@@ -3814,7 +3993,7 @@ export default function App() {
   // KI-Schlagwörter gibt es hier nicht automatisch, sonst wären es viele Anfragen auf einmal.
   const speichernSammel = (liste) => {
     const neue = liste.map(normalisiereForm);
-    const gesichert = speichereRezepte([...rezepte, ...neue]);
+    const gesichert = speichereRezepte(liste => [...liste, ...neue]);
     setView({ name: "liste" });
     if (!gesichert) return;
     const ohneTags = neue.filter(r => !r.zutatenTags.length && !r.kategorieTags.length).length;
@@ -3848,8 +4027,8 @@ export default function App() {
           : "Offline gespeichert. Schlagwörter & Nährwerte kannst du online per KI ergänzen.";
       }
     }
-    const existiert = rezepte.some(r => r.id === rezept.id);
-    const gesichert = speichereRezepte(existiert ? rezepte.map(r => r.id === rezept.id ? rezept : r) : [...rezepte, rezept]);
+    const gesichert = speichereRezepte(liste => liste.some(r => r.id === rezept.id)
+      ? liste.map(r => r.id === rezept.id ? rezept : r) : [...liste, rezept]);
     // Aus dem Sammel-Import einzeln geprüft: zurück zur Übersicht, ohne das gespeicherte Rezept
     const rest = zurueck && zurueck.gefunden ? zurueck.gefunden.filter(g => g.rezept.id !== rezept.id) : [];
     setView(rest.length ? { ...zurueck, gefunden: rest } : { name: "detail", id: rezept.id });
@@ -3860,7 +4039,7 @@ export default function App() {
     setBusy("Schlagwörter werden generiert …");
     try {
       const t = await generiereTags(rezept);
-      aktualisiereRezept({ ...rezept, zutatenTags: t.zutatenTags, kategorieTags: t.kategorieTags });
+      ergaenzeRezept(rezept.id, { zutatenTags: t.zutatenTags, kategorieTags: t.kategorieTags });
       zeigeToast("Schlagwörter aktualisiert.");
     } catch (e) {
       zeigeToast("Tags konnten nicht generiert werden: " + (e.message || "unbekannter Fehler"));
@@ -3872,7 +4051,7 @@ export default function App() {
     setBusy("Nährwerte werden berechnet …");
     try {
       const nw = await berechneNaehrwerte(rezept);
-      aktualisiereRezept({ ...rezept, naehrwerte: nw });
+      ergaenzeRezept(rezept.id, { naehrwerte: nw });
       zeigeToast("Nährwerte aktualisiert.");
     } catch (e) {
       zeigeToast("Nährwerte konnten nicht berechnet werden: " + (e.message || "unbekannter Fehler"));
@@ -3916,8 +4095,8 @@ export default function App() {
       const j = JSON.parse(await file.text());
       const backup = leseBackup(j);
       if (!backup) throw new Error("kein Rezeptkiste-Backup erkannt");
-      const neu = backupZusammenfuehren({ rezepte, kategorien, einkauf }, backup);
-      const gesichert = speichereRezepte(neu.rezepte);
+      const neu = backupZusammenfuehren({ rezepte: rezepteRef.current, kategorien, einkauf }, backup);
+      const gesichert = speichereRezepte(() => neu.rezepte);
       if (neu.kategorien !== kategorien) speichereKategorien(neu.kategorien);
       if (neu.einkauf !== einkauf) setEinkauf(neu.einkauf);
       if (gesichert) zeigeToast(neu.anzahl + " Rezepte übernommen (mit vorhandenen zusammengeführt).");
@@ -3927,7 +4106,8 @@ export default function App() {
   };
 
   const loeschen = (rezept) => {
-    speichereRezepte(rezepte.filter(r => r.id !== rezept.id));
+    rezeptSync.geloescht(rezept.id);
+    speichereRezepte(liste => liste.filter(r => r.id !== rezept.id));
     setView({ name: "liste" });
     zeigeToast("Rezept gelöscht.");
   };
@@ -3938,6 +4118,23 @@ export default function App() {
     setSitzung("");
     zeigeToast("Du wurdest abgemeldet. Gemeinsame Listen sind pausiert, deine Änderungen bleiben gespeichert.");
   });
+  const rezeptSync = useRezeptSync({
+    sitzung: geladen ? sitzung : "", server: kontoServer(syncUrl), rezepte, kategorien,
+    // Während bearbeitet wird, ruht der Abgleich: so merkt das Speichern, wenn es woanders eine neuere Fassung gibt
+    pausiert: ["neu", "bearbeiten", "importVorschau"].includes(view.name) || !!busy,
+    lesen: () => ({ rezepte: rezepteRef.current, kategorien: kategorienRef.current }),
+    schreiben: ({ rezepte: r, kategorien: k }) => {
+      if (k) speichereKategorien(k);
+      if (r) return speichereRezepte(() => r);
+      return !nichtGesichert.current;
+    },
+    sitzungUngueltig: () => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Änderungen bleiben auf diesem Gerät."); },
+    melde: zeigeToast,
+  });
+  // Ein Gerät ohne Rezepte braucht keine Rückfrage
+  useEffect(() => {
+    if (geladen && sitzung && !rezeptSync.entschieden && !rezepte.length) rezeptSync.einschalten();
+  }, [geladen, sitzung, rezeptSync.entschieden, rezepte.length]);
   const zumAnmelden = () => { setView({ name: "konto", modus: "anmelden" }); window.scrollTo(0, 0); };
   // Nach dem Anmelden: einer gemerkten Einladung zu einer gemeinsamen Liste beitreten
   const legtKontoAn = view.name === "konto" && view.modus === "anlegen"; // erst die Codes sichern lassen
@@ -3992,17 +4189,19 @@ export default function App() {
         {!geladen ? (
           <div className="leer"><div className="spinner" /><p>Rezepte werden geladen …</p></div>
         ) : view.name === "start" ? (
+          <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
           <StartView kiAktiv={kiAktiv} rezepte={rezepte} start={start} setStart={setStart} einkauf={einkauf} zuletzt={zuletzt}
             oeffnen={(id) => { setView({ name: "detail", id }); window.scrollTo(0, 0); }}
             zurListe={() => setView({ name: "liste" })}
             neu={() => setView({ name: "neu" })}
             importieren={() => setView({ name: "import" })}
-            zumEinkauf={(listeId) => { setView(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" }); window.scrollTo(0, 0); }} />
+            zumEinkauf={(listeId) => { setView(listeId ? { name: "einkaufListe", listeId } : { name: "einkauf" }); window.scrollTo(0, 0); }} /></>
         ) : view.name === "liste" ? (
+          <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
           <ListeView kiAktiv={kiAktiv} rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
             oeffnen={(id) => setView({ name: "detail", id })}
             neu={() => setView({ name: "neu" })}
-            importieren={() => setView({ name: "import" })} />
+            importieren={() => setView({ name: "import" })} /></>
         ) : view.name === "neu" ? (
           <FormView start={leeresRezept()} modus="neu" kategorien={kategorien}
             aufKategorien={speichereKategorien}
@@ -4064,7 +4263,7 @@ export default function App() {
         ) : view.name === "konto" ? (
           <KontoView key={view.modus} modus={view.modus} einladung={view.einladung} sitzung={sitzung} setSitzung={setSitzung}
             abgemeldet={() => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Daten auf diesem Gerät sind noch da."); setView({ name: "konto", modus: "anmelden" }); }}
-            syncUrl={syncUrl} online={online} melde={zeigeToast}
+            syncUrl={syncUrl} online={online} melde={zeigeToast} rezeptSync={rezeptSync} anzahlRezepte={rezepte.length}
             setModus={(modus) => setView({ name: "konto", modus })}
             zurueck={() => { setView({ name: "einstellungen" }); window.scrollTo(0, 0); }} />
         ) : (
