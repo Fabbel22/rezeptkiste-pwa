@@ -127,7 +127,14 @@ Schlagwörter aus der XML werden übernommen, fehlende lassen sich im Rezept per
 
 ## Teilen
 
-- **Rezept teilen**: im Rezept auf „Teilen" – auf dem Handy öffnet sich der System-Teilen-Dialog
+- **Rezept per Link teilen** (mit Konto): im Rezept auf „Teilen → Link erstellen". Wer den Link öffnet,
+  sieht das Rezept und übernimmt es mit „Zu meinen Rezepten hinzufügen" – ein Konto ist dafür nicht nötig.
+  Der Link zeigt den Stand beim Teilen, gilt 30 Tage und lässt sich vorher beenden; erneutes Teilen
+  frischt ihn auf. Bewertung und eigene Kategorien werden nicht mitgeschickt. Auf dem iPhone öffnen Links
+  im Browser statt in der App vom Home-Bildschirm: Link kopieren und in der App unter
+  **+ → Link einfügen** öffnen. Endpunkte: `/api/teilen` (`worker/teilen.mjs`), Migration `0005_teilen.sql`
+  vor dem Worker-Deploy ausführen.
+- **Rezept als Datei teilen**: „Teilen → Als Datei teilen" – auf dem Handy öffnet sich der System-Teilen-Dialog
   (WhatsApp, Mail, …) mit dem Rezept als Text **und** als `.rezept.json`-Datei. Der Empfänger
   importiert die Datei über **Import → Geteiltes Rezept** (funktioniert auch offline).
 - **Einkaufsliste teilen**: in der Einkaufsliste auf „Teilen"; der Empfänger lädt sie über

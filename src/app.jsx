@@ -22,6 +22,7 @@ import {
   zuletztAktivText, mitgliedAktionen,
 } from "./konto.mjs";
 import { CHANGELOG } from "./changelog.mjs";
+import { rezeptLink, liesRezeptLink, rezeptFuerLink, ausLink, schonVorhanden, teilenAnfrage } from "./teilen.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken } from "./abgleich.mjs";
 
 /* ============================================================
@@ -3934,12 +3935,171 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
   );
 }
 
+/* ---------- Rezept per Link teilen ---------- */
+async function linkKopieren(link, melde) {
+  try { await navigator.clipboard.writeText(link); melde("Link kopiert."); }
+  catch (e) { melde("Kopieren ging nicht – bitte den Link markieren und kopieren."); }
+}
+
+/* Link erstellen und senden sind zwei Schritte, weil iOS den Teilen-Dialog nur direkt nach
+   einem Tippen öffnet (nicht erst nach der Server-Antwort). */
+function RezeptTeilenSheet({ rezept, sitzung, server, alsDatei, melde, zumAnmelden, schliessen }) {
+  const [geteilt, setGeteilt] = useState(null); // { token, laeuftAb }
+  const [laeuft, setLaeuft] = useState(false);
+  useEffect(() => {
+    const esc = (e) => { if (e.key === "Escape") schliessen(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  const link = geteilt ? rezeptLink(location.origin + location.pathname, geteilt.token, server) : "";
+
+  const anfrage = async (pfad, opts, dann) => {
+    setLaeuft(true);
+    try { dann(await teilenAnfrage((u, i) => fetch(u, i), server, pfad, { sitzung, ...opts })); }
+    catch (e) { melde(e.message); }
+    setLaeuft(false);
+  };
+  const erstellen = () => anfrage("", { methode: "POST", body: { id: rezept.id, rezept: rezeptFuerLink(rezept) } }, setGeteilt);
+  const beenden = () => anfrage("/" + geteilt.token, { methode: "DELETE" }, () => {
+    setGeteilt(null);
+    melde("Der Link funktioniert nicht mehr.");
+  });
+  const senden = async () => {
+    try { await navigator.share({ title: rezept.titel, text: "Rezept „" + rezept.titel + "“ aus meiner Rezeptkiste:", url: link }); }
+    catch (e) { if (!e || e.name !== "AbortError") linkKopieren(link, melde); }
+  };
+
+  return (
+    <div className="sheet-hg" onClick={schliessen}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Rezept teilen" onClick={e => e.stopPropagation()}>
+        <div className="zeile" style={{ justifyContent: "space-between" }}>
+          <h2>Rezept teilen</h2>
+          <button className="zahnradknopf" onClick={schliessen} aria-label="Schließen" style={{ fontSize: 26 }}>×</button>
+        </div>
+        <h3 style={{ marginTop: 14 }}>Per Link</h3>
+        {!sitzung ? (
+          <AnmeldeHinweis zumAnmelden={zumAnmelden}
+            text="Zum Erstellen eines Links bitte anmelden. Wer ihn bekommt, braucht kein Konto." />
+        ) : !geteilt ? (
+          <>
+            <p className="klein ton" style={{ margin: "4px 0 10px" }}>
+              Wer den Link öffnet, sieht das Rezept und kann es bei sich hinzufügen, auch ohne Konto.
+              Deine Bewertung und deine eigenen Kategorien werden nicht mitgeschickt.
+            </p>
+            <button className="btn primaer" disabled={laeuft} onClick={erstellen}>{laeuft ? "Einen Moment …" : "Link erstellen"}</button>
+          </>
+        ) : (
+          <>
+            <input readOnly value={link} aria-label="Link zum Rezept" style={{ marginTop: 6 }} onFocus={e => e.target.select()} />
+            <div className="zeile" style={{ marginTop: 10, flexWrap: "wrap" }}>
+              {navigator.share && <button className="btn primaer" onClick={senden}>Link senden</button>}
+              <button className={"btn " + (navigator.share ? "leise" : "primaer")} onClick={() => linkKopieren(link, melde)}>Link kopieren</button>
+              <button className="btn gefahr" disabled={laeuft} onClick={beenden}>Link beenden</button>
+            </div>
+            <p className="klein ton" style={{ marginTop: 10 }}>
+              Gültig bis {kurzesDatum(geteilt.laeuftAb)}. Der Link zeigt das Rezept, wie es jetzt ist. Nach Änderungen
+              einfach noch einmal teilen, der Link bleibt gleich.
+            </p>
+          </>
+        )}
+        <h3 style={{ marginTop: 18 }}>Als Datei</h3>
+        <p className="klein ton" style={{ margin: "4px 0 10px" }}>Geht auch ohne Konto und offline.</p>
+        <button className="btn leise" onClick={alsDatei}>Als Datei teilen</button>
+      </div>
+    </div>
+  );
+}
+
+/* Seite hinter einem geteilten Link: ansehen und mit einem Tippen übernehmen */
+function GeteiltesRezeptView({ link, server, rezepte, hinzufuegen, oeffnen, melde }) {
+  const [rezept, setRezept] = useState(null);
+  const [fehler, setFehler] = useState("");
+  const [versuch, setVersuch] = useState(0);
+  useEffect(() => {
+    let da = true;
+    setFehler("");
+    teilenAnfrage((u, i) => fetch(u, i), server, "/" + link.token)
+      .then(d => { if (da) setRezept(ausLink(d.rezept)); })
+      .catch(e => { if (da) setFehler(e.message); });
+    return () => { da = false; };
+  }, [versuch]);
+  const vorhanden = useMemo(() => rezept && schonVorhanden(rezepte, rezept), [rezepte, rezept]);
+
+  if (fehler) return (
+    <div className="leer"><p>{fehler}</p>
+      <button className="btn primaer" onClick={() => setVersuch(v => v + 1)}>Erneut versuchen</button></div>
+  );
+  if (!rezept) return <div className="leer"><div className="spinner" /><p>Rezept wird geladen …</p></div>;
+  return (
+    <div style={{ marginTop: 18 }}>
+      {rezept.bild && <img className="titelbild" src={rezept.bild} alt={"Titelbild: " + rezept.titel} />}
+      <div className="klein ton">Mit dir geteilt</div>
+      <h1>{rezept.titel}</h1>
+      <div className="klein ton" style={{ marginTop: 4 }}>
+        {rezept.portionen} Portionen{formLabel(rezept.backform) ? " · " + formLabel(rezept.backform) : ""}{rezept.beschreibung ? " · " + rezept.beschreibung : ""}
+      </div>
+      {zeitAngaben(rezept).length > 0 && (
+        <dl className="zeitleiste" aria-label="Zeiten">
+          {zeitAngaben(rezept).map(([label, wert]) => <div key={label}><dt>{label}</dt><dd>{wert}</dd></div>)}
+        </dl>
+      )}
+      <div className="aktionen">
+        {vorhanden
+          ? <button className="btn primaer gross" onClick={() => oeffnen(vorhanden.id)}>Schon in deiner Rezeptkiste – öffnen</button>
+          : <button className="btn primaer gross" onClick={() => hinzufuegen(rezept)}>Zu meinen Rezepten hinzufügen</button>}
+      </div>
+      {/* iOS öffnet Links im Browser, die App vom Home-Bildschirm hat dort einen eigenen Speicher */}
+      {navigator.standalone === false && (
+        <div className="panel">
+          <p className="klein" style={{ margin: "0 0 10px" }}>
+            Hast du die Rezeptkiste auf dem Home-Bildschirm? Dann kopiere den Link und füge ihn dort unter
+            <b> + → Link einfügen</b> ein, damit das Rezept in der App landet.
+          </p>
+          <button className="btn leise" onClick={() => linkKopieren(rezeptLink(location.origin + location.pathname, link.token, link.server), melde)}>Link kopieren</button>
+        </div>
+      )}
+      <div className="detailraster ohne-nw">
+        <div className="panel p-zut">
+          <h3>Zutaten</h3>
+          <table className="tabelle"><tbody>
+            {rezept.zutaten.map(z => (
+              <tr key={z.id}><td>{[fmtMenge(z.menge), z.einheit].filter(Boolean).join(" ")}</td><td>{z.name}</td></tr>
+            ))}
+          </tbody></table>
+        </div>
+        <div className="panel p-zub">
+          <h3>Zubereitung</h3>
+          <ol style={{ margin: "10px 0 0", paddingLeft: 22 }}>
+            {rezept.schritte.map((s, i) => <li key={i} style={{ marginBottom: 10 }}>{s}</li>)}
+          </ol>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LinkEinfuegen({ oeffnen, melde }) {
+  const [text, setText] = useState("");
+  return (
+    <form className="zeile" style={{ margin: "4px 0 12px" }} onSubmit={e => {
+      e.preventDefault();
+      const link = liesRezeptLink(text);
+      if (link) oeffnen(link); else melde("Das ist kein Link zu einem geteilten Rezept.");
+    }}>
+      <input value={text} onChange={e => setText(e.target.value)} autoFocus placeholder="Link hier einfügen"
+        aria-label="Link zum geteilten Rezept" autoCapitalize="off" autoCorrect="off" style={{ flex: 1, minWidth: 0 }} />
+      <button className="btn primaer" style={{ flexShrink: 0 }} disabled={!text.trim()}>Öffnen</button>
+    </form>
+  );
+}
+
 /* ---------- Import ---------- */
-function ImportView({ kiAktiv, fertig, sammel, fehler, menue, neu, schliessen }) {
+function ImportView({ kiAktiv, linkOeffnen, fertig, sammel, fehler, menue, neu, schliessen }) {
   const pdfRef = useRef(null);
   const xmlRef = useRef(null);
   const jsonRef = useRef(null);
   const [status, setStatus] = useState(null);
+  const [linkAuf, setLinkAuf] = useState(false);
 
   const verarbeite = async (file, art) => {
     if (!file) return;
@@ -4004,7 +4164,9 @@ function ImportView({ kiAktiv, fertig, sammel, fehler, menue, neu, schliessen })
             <button type="button" disabled={!!status} onClick={neu}><span aria-hidden="true">✍️</span>Selbst schreiben</button>
             {kiAktiv && <button type="button" disabled={!!status} onClick={() => pdfRef.current && pdfRef.current.click()}><span aria-hidden="true">📄</span>PDF importieren</button>}
             <button type="button" disabled={!!status} onClick={() => xmlRef.current && xmlRef.current.click()}><span aria-hidden="true">🗂️</span>XML importieren</button>
-            <button type="button" disabled={!!status} onClick={() => jsonRef.current && jsonRef.current.click()}><span aria-hidden="true">🤝</span>Geteiltes Rezept öffnen</button>
+            <button type="button" disabled={!!status} onClick={() => jsonRef.current && jsonRef.current.click()}><span aria-hidden="true">🤝</span>Geteilte Rezept-Datei öffnen</button>
+            <button type="button" disabled={!!status} aria-expanded={linkAuf} onClick={() => setLinkAuf(!linkAuf)}><span aria-hidden="true">🔗</span>Link einfügen</button>
+            {linkAuf && <LinkEinfuegen oeffnen={linkOeffnen} melde={fehler} />}
           </div>
           {dateiFelder}
           <button type="button" className="btn leise" style={{ marginTop: 12 }} disabled={!!status} onClick={schliessen}>Abbrechen</button>
@@ -4038,7 +4200,13 @@ function ImportView({ kiAktiv, fertig, sammel, fehler, menue, neu, schliessen })
           <h3 style={{ margin: "8px 0 4px" }}>Geteiltes Rezept</h3>
           <p className="klein ton" style={{ margin: 0 }}>Rezept-Datei (.json), die dir jemand aus seiner Rezeptkiste geschickt hat – geht auch offline</p>
         </button>
+        <button className="karte" aria-expanded={linkAuf} onClick={() => setLinkAuf(!linkAuf)} disabled={!!status}>
+          <div style={{ fontSize: 34 }}>🔗</div>
+          <h3 style={{ margin: "8px 0 4px" }}>Link einfügen</h3>
+          <p className="klein ton" style={{ margin: 0 }}>Link zu einem Rezept, das jemand mit dir geteilt hat</p>
+        </button>
       </div>
+      {linkAuf && <div style={{ maxWidth: 560, marginTop: 14 }}><LinkEinfuegen oeffnen={linkOeffnen} melde={fehler} /></div>}
       {dateiFelder}
     </div>
   );
@@ -4371,7 +4539,8 @@ export default function App() {
   const entwuerfe = useRef(new Map());
   const [formStand, setFormStand] = useState(0);
   const [gefuehrt, setGefuehrt] = useState(ladeGefuehrt);
-  useEffect(() => { setHinzuAuf(false); }, [view]);
+  const [teilenAuf, setTeilenAuf] = useState(false);
+  useEffect(() => { setHinzuAuf(false); setTeilenAuf(false); }, [view]);
   const [start, setStart] = useState({ ids: [], tags: [], anzahl: 1, wurf: 0 });
   const [zuletzt, setZuletzt] = useState(ladeZuletzt);
   const [busy, setBusy] = useState(null);
@@ -4429,6 +4598,12 @@ export default function App() {
     // Einladung zu einem Konto (#einladung=TOKEN): Konto anlegen, Token sofort aus der Adresse entfernen.
     // Auch wenn die App schon offen ist und nur die Adresse wechselt (hashchange).
     const pruefen = () => {
+      const g = liesRezeptLink(window.location.hash);
+      if (g) {
+        ersetzen({ name: "geteilt", link: g });
+        try { history.replaceState(history.state, "", window.location.pathname + window.location.search); } catch (x) {}
+        return;
+      }
       const e = liesEinladung(window.location.hash);
       const p = e ? null : liesPasswortLink(window.location.hash);
       if (!e && !p) return;
@@ -4604,6 +4779,12 @@ export default function App() {
     setBusy(null);
   };
 
+  const geteiltesHinzufuegen = (rezept) => {
+    if (!speichereRezepte(liste => [...liste, rezept])) return;
+    ersetzen({ name: "detail", id: rezept.id });
+    zeigeToast("Rezept hinzugefügt.");
+  };
+
   const teilenRezept = async (rezept) => {
     const m = await teileInhalt({
       titel: rezept.titel,
@@ -4717,7 +4898,7 @@ export default function App() {
 
   // Unterseiten bekommen oben links einen Zurück-Knopf
   const ersatzSeite = view.name === "konto" ? { name: "einstellungen" } : { name: "liste" };
-  const zeigtZurueck = ["detail", "neu", "bearbeiten", "import", "importVorschau", "sammelImport", "konto"].includes(view.name);
+  const zeigtZurueck = ["detail", "neu", "bearbeiten", "import", "importVorschau", "sammelImport", "konto", "geteilt"].includes(view.name);
   const zurueckName = { start: "Start", liste: "Rezepte", detail: "Rezept", einkauf: "Einkauf", einkaufListe: "Einkauf",
     einstellungen: "Einstellungen", konto: "Konto" }[(davor || ersatzSeite).name] || "Zurück";
   const zurueckKnopf = (cls) => (
@@ -4736,6 +4917,7 @@ export default function App() {
   };
   const formAbbrechen = (ersatz) => () => { entwuerfe.current.delete(entwurfSchluessel(view)); zurueck(ersatz); };
   const importFertig = (rezept) => gehe({ name: "importVorschau", rezept });
+  const linkOeffnen = (link) => gehe({ name: "geteilt", link });
   const importSammel = ({ gefunden, fehlgeschlagen }) => gehe({ name: "sammelImport", gefunden, fehlgeschlagen });
 
   return (
@@ -4813,7 +4995,7 @@ export default function App() {
             tagsAendern={aktualisiereRezept}
             tagsNeu={() => tagsNeuGenerieren(aktuelles)}
             naehrwerteBerechnen={() => naehrwerteBerechnen(aktuelles)}
-            teilen={() => teilenRezept(aktuelles)} />
+            teilen={() => setTeilenAuf(true)} />
         ) : view.name === "einkauf" ? (
           <EinkaufView key={view.vorauswahl || view.beitretenCode || "einkauf"} rezepte={rezepte}
             einkauf={einkauf} setEinkauf={setEinkauf} sync={einkaufSync} vorauswahl={view.vorauswahl}
@@ -4831,9 +5013,12 @@ export default function App() {
             teilen={() => teilenListe(offeneListe)} setEinkauf={setEinkauf}
             melde={zeigeToast} syncUrl={syncUrl} zumAnmelden={zumAnmelden} />
         ) : view.name === "import" ? (
-          <ImportView kiAktiv={kiAktiv}
+          <ImportView kiAktiv={kiAktiv} linkOeffnen={linkOeffnen}
             fertig={importFertig} sammel={importSammel}
             fehler={zeigeToast} />
+        ) : view.name === "geteilt" ? (
+          <GeteiltesRezeptView key={view.link.token} link={view.link} server={view.link.server || STANDARD_KONTO_SERVER} rezepte={rezepte}
+            hinzufuegen={geteiltesHinzufuegen} oeffnen={(id) => ersetzen({ name: "detail", id })} melde={zeigeToast} />
         ) : view.name === "sammelImport" ? (
           <SammelImportView gefunden={view.gefunden} fehlgeschlagen={view.fehlgeschlagen} rezepte={rezepte}
             speichern={speichernSammel}
@@ -4861,8 +5046,13 @@ export default function App() {
         <KochModus rezept={aktuelles} schliessen={() => zurueckZu({ name: "detail", id: aktuelles.id })} />
       )}
 
+      {teilenAuf && view.name === "detail" && aktuelles && (
+        <RezeptTeilenSheet rezept={aktuelles} sitzung={sitzung} server={kontoServer(syncUrl)} melde={zeigeToast}
+          alsDatei={() => teilenRezept(aktuelles)} zumAnmelden={zumAnmelden} schliessen={() => setTeilenAuf(false)} />
+      )}
+
       {hinzuAuf && (
-        <ImportView menue kiAktiv={kiAktiv} schliessen={() => setHinzuAuf(false)}
+        <ImportView menue kiAktiv={kiAktiv} linkOeffnen={linkOeffnen} schliessen={() => setHinzuAuf(false)}
           neu={() => { setHinzuAuf(false); gehe({ name: "neu" }); }}
           fertig={(rezept) => { setHinzuAuf(false); importFertig(rezept); }}
           sammel={(x) => { setHinzuAuf(false); importSammel(x); }}
