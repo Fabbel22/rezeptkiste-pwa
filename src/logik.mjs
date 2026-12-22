@@ -36,7 +36,7 @@ export const leereZutat = () => ({ id: uid(), menge: "", einheit: "", name: "" }
 export const leeresRezept = () => ({
   id: uid(), titel: "", beschreibung: "", portionen: 4,
   zutaten: [leereZutat(), leereZutat(), leereZutat()],
-  schritte: [""],
+  schritte: [""], schrittZutaten: [],
   zutatenTags: [], kategorieTags: [], kategorien: [],
   backform: { typ: "", mass: "" }, naehrwerte: null,
   bewertung: 0, erstellt: Date.now(), bild: "",
@@ -131,7 +131,7 @@ export function normalisiereRezept(r) {
     einheit: String(z.einheit || ""),
     name: String(z.name || ""),
   }));
-  x.schritte = textListe(r.schritte);
+  Object.assign(x, schritteMitZutaten(r.schritte, r.schrittZutaten, x.zutaten));
   x.zutatenTags = textListe(r.zutatenTags);
   x.kategorieTags = textListe(r.kategorieTags);
   x.kategorien = textListe(r.kategorien);
@@ -290,8 +290,8 @@ export function normalisiereImport(j) {
     einheit: String(z.einheit || ""),
     name: String(z.name || ""),
   })).filter((z) => z.name.trim());
+  Object.assign(r, schritteMitZutaten(j.schritte, j.schrittZutaten, r.zutaten, { ohneLeere: true }));
   if (!r.zutaten.length) r.zutaten = [leereZutat()];
-  r.schritte = textListe(j.schritte).map((s) => s.trim()).filter(Boolean);
   if (!r.schritte.length) r.schritte = [""];
   // Schlagwörter & Nährwerte, falls die Quelle sie mitliefert (z.B. XML-Import)
   const tags = (a) => [...new Set(textListe(a).map((t) => t.trim()).filter(Boolean))];
@@ -379,26 +379,39 @@ function rezeptAusXml(doc) {
 
     const titel = pick(["recipe > title", "rezept > titel", "title", "titel", "name"]);
     const beschreibung = pick(["rezept > beschreibung", "beschreibung", "description", "summary"]);
-    const zutEls = [...doc.querySelectorAll("ingredient, zutat, ing")];
-    const zutaten = zutEls.map((el) => {
+    const ZUTAT = "ingredient, zutat, ing";
+    const SCHRITT = "step, schritt, instruction, direction";
+    const lesZutat = (el) => {
       const sub = (n) => txt(el.querySelector(n)) || attr(el, n) || "";
       const menge = sub("amount") || sub("menge") || sub("qty") || sub("quantity");
       const einheit = sub("unit") || sub("einheit");
       // Name: eigenes Kind-Element, sonst der reine Textinhalt (bei Attribut-Mengen), sonst Attribut
       const name = txt(el.querySelector("item, name, food")) || eigenerText(el) || attr(el, "name") || txt(el);
       return { menge, einheit, name };
-    }).filter((z) => z.name);
+    };
+    const lesZutaten = (els) => els.map(lesZutat).filter((z) => z.name);
+    // <zutat> innerhalb eines <schritt> sagt, was dieser Schritt braucht, und gehört nicht in die Gesamtliste
+    let zutaten = lesZutaten([...doc.querySelectorAll(ZUTAT)].filter((el) => !el.closest(SCHRITT)));
 
-    const schrittEls = [...doc.querySelectorAll("step, schritt, instruction, direction")];
-    let schritte = schrittEls.map((el) => {
+    const schrittEls = [...doc.querySelectorAll(SCHRITT)];
+    let schritte = schrittEls.map((schrittEl) => {
+      const eigene = lesZutaten([...schrittEl.querySelectorAll(ZUTAT)]);
+      let el = schrittEl;
+      if (eigene.length) {
+        el = schrittEl.cloneNode(true); // Text ohne die Zutaten lesen
+        for (const z of [...el.querySelectorAll(ZUTAT)]) z.parentNode.removeChild(z);
+      }
       const titelEl = el.querySelector("titel, title");
       const titelAttr = attr(el, "titel") || attr(el, "title") || txt(titelEl);
       // Bei <titel> als Kind-Element nur den eigentlichen Text nehmen, sonst steht der Titel doppelt drin
       const t = titelEl ? eigenerText(el) || txt(el) : txt(el);
       // Schritt-Titel voranstellen, falls vorhanden und nicht schon im Text enthalten
-      return titelAttr && !t.toLowerCase().startsWith(titelAttr.toLowerCase())
+      const text = titelAttr && !t.toLowerCase().startsWith(titelAttr.toLowerCase())
         ? titelAttr + ": " + t : t;
-    }).filter(Boolean);
+      return eigene.length ? { text: text.replace(/\s+/g, " "), zutaten: eigene } : text;
+    }).filter((x) => (typeof x === "string" ? x : x.text));
+    // Zutaten stehen nur in den Schritten: Gesamtliste daraus zusammenrechnen
+    if (!zutaten.length) zutaten = zutatenAusSchritten(schritte);
     if (!schritte.length) {
       const block = pick(["instructions", "zubereitung", "directions", "preparation"]);
       if (block) schritte = block.split(/\n+/).map((s) => s.trim()).filter(Boolean);
@@ -1100,4 +1113,183 @@ export function farbCss(wahl) {
   return `:root:root{${hell}}`
     + `:root:root[data-theme="dunkel"]{${dunkel}}`
     + `@media (prefers-color-scheme:dark){:root:root:not([data-theme="hell"]){${dunkel}}}`;
+}
+
+/* ---------- Zutaten pro Schritt (Kochmodus) ----------
+   Zwei Quellen: Ein Import kann je Schritt Zutaten mitliefern (rezept.schrittZutaten,
+   gleiche Reihenfolge wie rezept.schritte). Fehlt das, werden sie im Schritttext erkannt.
+   schrittZutaten[i] ist null (= Text-Erkennung) oder eine Liste { id, name, menge, einheit }:
+   id verweist auf rezept.zutaten ("" = steht nicht in der Zutatenliste, z. B. Nudelwasser),
+   menge null heißt: keine eigene Menge, es gilt die aus der Zutatenliste. */
+
+// Wörter, die in Zutatennamen nur beschreiben und nichts über die Zutat selbst sagen
+const SCHRITT_FUELLWOERTER = new Set([
+  "frisch", "frische", "frischer", "frisches", "gerieben", "geriebener", "geriebene", "gehackt", "gehackte", "gewürfelt",
+  "gewürfelte", "gepresst", "gepresste", "geschält", "geschälte", "getrocknet", "getrocknete", "gemahlen",
+  "gemahlener", "passiert", "passierte", "fein", "feine", "grob", "groß", "große", "großer", "klein", "kleine", "kleiner", "rot", "rote",
+  "roter", "rotes", "grün", "grüne", "grüner", "gelb", "gelbe", "weiß", "weiße", "weißer", "schwarz", "schwarzer", "braun", "brauner",
+  "light", "mager", "magerer", "bio", "tk", "warm", "warme", "warmes", "kalt", "kalte", "kaltes", "reif", "reife", "ganze", "halbe",
+  "natur", "dose", "dosen", "glas", "abgetropft", "aufgetaut", "optional", "oder", "und", "mit", "ohne", "für",
+  "aus", "zum", "zur", "der", "die", "das", "den", "dem", "von", "nach", "plus", "etwas", "ca", "stück", "stücke",
+  "scheibe", "scheiben", "streifen", "würfel", "würfeln", "ringen", "röschen", "stiften", "spalten", "halbiert", "geviertelt",
+  "kühlregal", "packung", "päckchen", "becher", "bund", "prise", "beutel", "max", "fett", "edelsüß", "scharf", "mittelscharf", "zehe", "zehen",
+]);
+// Im Schritttext meint das meist das Zwischenergebnis oder etwas Allgemeines: „Sauce“ ist nicht die Sojasauce,
+// „Tomatensauce“ nicht die Tomaten. Solche Wörter zählen nur, wenn die Zutat genauso heißt.
+const NUR_GENAU = /(sauce|soße|suppe|teig|masse|mischung|füllung|wasser|gemüse|salat|pfanne|pulver|^lauch|^wein)$/;
+// Aus Gemüsebrühe wird kein Gemüse, aus Tomatenmark keine Tomate
+const EIGENES_PRODUKT = /(brühe|fond|mark|essig|sauce|soße|paste|mus|milch|öl)$/;
+
+function schrittWoerter(text) {
+  return String(text || "").normalize("NFC").toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+}
+const ohneUmlaute = (w) => w.replace(/ä/g, "a").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ß/g, "ss");
+
+// Kennwörter einer Zutat: die Hauptwörter des Namens, ohne Klammern, Füllwörter und Zusätze wie „zum Braten“
+export function zutatKennwoerter(name) {
+  const voll = String(name || "").normalize("NFC").replace(/\([^)]*\)?/g, " ");
+  const gross = /\p{Lu}/u.test(voll);
+  const woerter = voll.split(/[,;&/]/).flatMap((teil) => teil
+    // Bei Bindestrich-Wörtern zählt nur der letzte Teil: Gyros-Gewürz → Gewürz, TK-Erbsen → Erbsen
+    .replace(/\p{L}+-(?=\p{L})/gu, "")
+    .replace(/(^|\s)(für|zum|zur|nach|in|aus|mit|ohne|von)\s.*$/i, " ")
+    .split(/[^\p{L}]+/u)
+    .filter((w) => w && (!gross || /^\p{Lu}/u.test(w))));
+  return [...new Set(woerter.map((w) => w.toLowerCase())
+    .filter((w) => (w.length >= 3 || w === "öl" || w === "ei") && !SCHRITT_FUELLWOERTER.has(w)))];
+}
+
+// Wie gut passt ein Wort aus dem Schritt zu einem Kennwort der Zutat?
+// 2 = dasselbe Wort (auch Mehrzahl), 1 = zusammengesetztes Wort (Hähnchen ↔ Hähnchenbrustfilet), 0 = nein
+function wortPasst(wort, kenn) {
+  const w = ohneUmlaute(wort), k = ohneUmlaute(kenn);
+  if (w === k) return 2;
+  const ei = /^ei(er|ern)?$/;
+  if (ei.test(w) || ei.test(k)) {
+    if (ei.test(w) && ei.test(k)) return 2;
+    return ei.test(k) && /^ei(gelb|weiss)e?n?$/.test(w) ? 1 : 0;
+  }
+  const [kurz, lang] = w.length < k.length ? [w, k] : [k, w];
+  if (kurz.length >= 3 && lang.startsWith(kurz) && /^(e|n|s|en|er|ern)$/.test(lang.slice(kurz.length))) return 2;
+  if (kurz.length >= 4 && kurz.length === lang.length - 1 && kurz.slice(0, -1) === lang.slice(0, -2) && /e$/.test(kurz) && /en$/.test(lang)) return 2;
+  if (NUR_GENAU.test(wort)) return 0;
+  if (w.length >= 4 && k.startsWith(w) && !EIGENES_PRODUKT.test(kenn)) return 1;    // Pute → Putenbrust, Knoblauch → Knoblauchzehen
+  if ((w.length >= 4 || wort === "öl") && kenn.endsWith(wort)) return 1;            // Öl → Olivenöl
+  if ((k.length >= 4 || kenn === "öl") && wort.endsWith(kenn)) return 1;            // Olivenöl → Öl
+  // Gemeinsamer Wortstamm: Kartoffelspalten ↔ Kartoffeln, Zwiebelringe ↔ Zwiebel
+  let n = 0;
+  while (n < w.length && n < k.length && w[n] === k[n]) n++;
+  return n >= 6 && n >= 0.75 * kurz.length && !EIGENES_PRODUKT.test(kenn) && !EIGENES_PRODUKT.test(wort) ? 1 : 0;
+}
+
+/**
+ * Welche Zutaten werden in diesem Schritt erwähnt? Gibt die Zutaten in Rezept-Reihenfolge zurück.
+ * Rein textbasiert, damit es für alle Rezepte funktioniert – auch für importierte und alte.
+ * Je Wort zählt nur der beste Treffer: Stehen Zucker und Vanillezucker in der Liste, meint „Zucker“ den Zucker.
+ */
+export function zutatenImSchritt(schrittText, zutaten, mindestens = 1) {
+  // „Cheddar-Sauce“ ist die fertige Sauce, nicht der Cheddar
+  const text = String(schrittText || "").replace(/\p{L}+-(?=(sauce|soße|suppe|teig|masse|mischung|füllung)(?!\p{L}))/giu, "");
+  const woerter = [...new Set(schrittWoerter(text))].filter((w) => w.length >= 2 && !SCHRITT_FUELLWOERTER.has(w));
+  const liste = (zutaten || []).filter(istObjekt).map((z) => ({ z, kenn: zutatKennwoerter(z.name) }));
+  const treffer = new Set();
+  for (const w of woerter) {
+    const stufen = liste.map(({ kenn }) => Math.max(0, ...kenn.map((k) => wortPasst(w, k))));
+    const beste = Math.max(0, ...stufen);
+    if (beste >= mindestens) stufen.forEach((s, i) => { if (s === beste) treffer.add(i); });
+  }
+  return liste.filter((_, i) => treffer.has(i)).map(({ z }) => z);
+}
+
+const gleicheEinheit = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+
+// Eine Zutatenangabe aus einem Schritt der Zutatenliste zuordnen
+function schrittZutatZuordnen(e, zutaten) {
+  const name = String(e.name || "").trim();
+  let menge = parseNum(e.menge);
+  let einheit = String(e.einheit || "").trim();
+  let z = null;
+  if (e.id) {
+    z = zutaten.find((x) => x.id === e.id);
+    if (!z) return null; // Zutat wurde aus dem Rezept gelöscht
+  } else {
+    const gleich = zutaten.filter((x) => titelSchluessel(x.name) === titelSchluessel(name));
+    const moeglich = gleich.length ? gleich : zutatenImSchritt(name, zutaten, 2);
+    // Zutat steht zweimal in der Liste (z. B. Zucker für Teig und Guss): die mit derselben Menge nehmen
+    z = moeglich.find((x) => gleicheEinheit(x.einheit, einheit) && parseNum(x.menge) === menge) || moeglich[0] || null;
+  }
+  if (!z) return name ? { id: "", name, menge, einheit } : null;
+  if (menge === null) einheit = "";
+  else {
+    if (!einheit) einheit = String(z.einheit || "");
+    // Ganze Menge: nicht doppelt speichern, dann gilt eine spätere Änderung in der Zutatenliste auch hier
+    if (gleicheEinheit(einheit, z.einheit) && menge === parseNum(z.menge)) { menge = null; einheit = ""; }
+  }
+  return { id: z.id, name: String(z.name || ""), menge, einheit };
+}
+
+/**
+ * Bringt Schritte und ihre Zutaten in die gespeicherte Form { schritte, schrittZutaten }.
+ * Ein Schritt ist ein Text oder { text, zutaten: [{ name, menge, einheit }] } (Import).
+ * Beide Listen bleiben dabei gleich ausgerichtet, auch wenn leere Schritte wegfallen.
+ */
+export function schritteMitZutaten(schritte, schrittZutaten, zutaten, { ohneLeere = false } = {}) {
+  const paare = (Array.isArray(schritte) ? schritte : [])
+    .map((s, i) => (istObjekt(s)
+      ? { text: String(s.text || ""), zut: s.zutaten }
+      : { text: s === null || s === undefined ? null : String(s), zut: Array.isArray(schrittZutaten) ? schrittZutaten[i] : null }))
+    .filter((p) => p.text !== null)
+    .map((p) => (ohneLeere ? { ...p, text: p.text.trim() } : p))
+    .filter((p) => !ohneLeere || p.text);
+  const listen = paare.map(({ zut }) => {
+    const l = (Array.isArray(zut) ? zut : []).filter(istObjekt).map((e) => schrittZutatZuordnen(e, zutaten || [])).filter(Boolean);
+    return l.length ? l : null;
+  });
+  return { schritte: paare.map((p) => p.text), schrittZutaten: listen.some(Boolean) ? listen : [] };
+}
+
+/** Gesamtliste aus den Zutaten der Schritte: gleicher Name und gleiche Einheit wird addiert. */
+export function zutatenAusSchritten(schritte) {
+  const summe = new Map();
+  for (const s of schritte) for (const z of (istObjekt(s) && s.zutaten) || []) {
+    const key = titelSchluessel(z.name) + "|" + String(z.einheit || "").trim().toLowerCase();
+    const alt = summe.get(key);
+    if (!alt) { summe.set(key, { ...z }); continue; }
+    const a = parseNum(alt.menge), b = parseNum(z.menge);
+    if (b !== null) alt.menge = a === null ? z.menge : Math.round((a + b) * 100) / 100;
+  }
+  return [...summe.values()];
+}
+
+/**
+ * Zutaten für jeden Schritt, fertig zum Anzeigen: je Schritt eine Liste { id, name, menge, einheit, gesamt }.
+ * `gesamt: true` heißt, die Zutat kommt in mehreren Schritten vor und der Anteil ist unbekannt –
+ * angezeigt wird dann die Menge für das ganze Rezept.
+ */
+export function zutatenJeSchritt(rezept) {
+  const zutaten = ((rezept && rezept.zutaten) || []).filter((z) => String(z.name || "").trim());
+  const nachId = new Map(zutaten.map((z) => [z.id, z]));
+  const listen = (rezept && rezept.schrittZutaten) || [];
+  const zugeordnet = new Set(listen.flatMap((l) => (l || []).map((e) => e.id)));
+  const ergebnis = ((rezept && rezept.schritte) || []).map((text, i) => {
+    const eigene = (listen[i] || []).filter((e) => !e.id || nachId.has(e.id));
+    // Notizen nennen oft Varianten („150 g Erbsen unterrühren“), das ist kein Arbeitsschritt
+    const erkannt = /^\s*notiz:/i.test(text) ? [] : zutatenImSchritt(text, zutaten);
+    // Was der Import schon einem Schritt zugeordnet hat, wird bei anderen Schritten nicht noch einmal genannt
+    const dazu = erkannt.filter((z) => !zugeordnet.has(z.id));
+    return [
+      ...eigene.map((e) => {
+        const z = e.id ? nachId.get(e.id) : null;
+        const ganz = z && e.menge === null;
+        return {
+          id: e.id, name: z ? z.name : e.name, ganz: !!ganz,
+          menge: ganz ? parseNum(z.menge) : e.menge, einheit: ganz ? z.einheit : e.einheit,
+        };
+      }),
+      ...dazu.map((z) => ({ id: z.id, name: z.name, ganz: true, menge: parseNum(z.menge), einheit: z.einheit })),
+    ];
+  });
+  const anzahl = new Map();
+  for (const l of ergebnis) for (const id of new Set(l.map((z) => z.id))) anzahl.set(id, (anzahl.get(id) || 0) + 1);
+  return ergebnis.map((l) => l.map(({ ganz, ...z }) => ({ ...z, gesamt: ganz && z.menge !== null && anzahl.get(z.id) > 1 })));
 }
