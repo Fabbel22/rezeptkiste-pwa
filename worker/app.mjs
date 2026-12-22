@@ -8,7 +8,7 @@
    Nach 90 Tagen ohne Änderung löscht ein Alarm die Liste. */
 import {
   AUFBEWAHRUNG_MS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern,
-  neueListe, neueListeId, parseBody,
+  neueListe, neueListeId, parseBody, statistikAntwort,
 } from "../server/kern.mjs";
 import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
 import { bearbeiteRezeptSync } from "./rezepte.mjs";
@@ -66,6 +66,8 @@ export async function bearbeiteAnfrage(request, env) {
       if (request.method === "GET" && teile.length === 3) aktion = "holen";
       else if (request.method === "GET" && teile[3] === "historie" && teile.length === 4) {
         aktion = "historie"; daten = { vor: url.searchParams.get("vor"), limit: url.searchParams.get("limit") };
+      } else if (request.method === "GET" && teile[3] === "statistik" && teile.length === 4) {
+        aktion = "statistik";
       } else if (request.method === "POST" && teile[3] === "ops" && teile.length === 4) {
         aktion = "ops"; daten = await aenderung();
       } else return json(405, { fehler: "Methode nicht erlaubt" });
@@ -102,6 +104,8 @@ export class ListenLogik {
       liste = listeAendern(liste, daten.ops, Date.now(), daten.akteur);
     } else if (aktion === "historie") {
       return { status: 200, antwort: historieSeite(liste, daten) };
+    } else if (aktion === "statistik") {
+      return { status: 200, antwort: statistikAntwort(liste) };
     } else {
       return { status: 200, antwort: { version: liste.version, artikel: liste.artikel } };
     }

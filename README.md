@@ -183,6 +183,12 @@ Gerätenamen und sind im Verlauf als „Gerät“ markiert. Abruf:
 `GET /api/listen/<id>/historie?limit=50&vor=<nr>` (neueste zuerst; zum Nachladen die `nr` des
 letzten Eintrags als `vor` übergeben).
 
+**Statistik:** ⋯ der Liste → „Statistik“ zeigt, was wie oft aufgeschrieben und abgehakt wurde, bei
+geteilten Listen auch von wem. Gezählt wird je Monat, Eintrag (nach Name) und Konto in
+`server/statistik.mjs`: bei geteilten Listen auf dem Server (`GET /api/listen/<id>/statistik`), bei
+eigenen Listen nur auf dem Gerät. Listen von vor der Einführung zählen ihren Verlauf nach. Ein Haken,
+der binnen 10 Minuten zurückgenommen wird, zählt nicht. Die Statistik wird mit der Liste gelöscht.
+
 ### Sync-Server bei Cloudflare
 
 Der Worker in `worker/` bietet dieselbe API wie der Node-Server. Jede gemeinsame Liste ist ein

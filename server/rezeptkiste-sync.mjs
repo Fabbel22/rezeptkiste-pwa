@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CORS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern, neueListe, neueListeId,
-  parseBody,
+  parseBody, statistikAntwort,
 } from "./kern.mjs";
 
 const PORT = process.env.PORT || 8787;
@@ -104,6 +104,11 @@ http.createServer(async (req, res) => {
     // Verlauf der Liste, neueste zuerst
     if (req.method === "GET" && teile[3] === "historie" && teile.length === 4) {
       return json(res, 200, historieSeite(liste, { vor: url.searchParams.get("vor"), limit: url.searchParams.get("limit") }));
+    }
+
+    // Statistik der Liste: wer hat was wie oft aufgeschrieben und abgehakt
+    if (req.method === "GET" && teile[3] === "statistik" && teile.length === 4) {
+      return json(res, 200, statistikAntwort(liste));
     }
 
     // Änderungen (Operationen) anwenden

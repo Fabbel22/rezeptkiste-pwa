@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-22", text: "Neu im ⋯-Menü jeder Einkaufsliste: Die Statistik zeigt, was wie oft auf der Liste steht, und bei geteilten Listen auch, wer was aufschreibt und wer was abhakt." },
   { datum: "2026-12-22", text: "Aufgeräumt: Anmelden geht nur noch mit Passwort oder Passkey, importiert wird über das Plus, Einkaufslisten teilst du nur noch als gemeinsame Liste, und die Server-Adresse in den Einstellungen ist weg." },
   { datum: "2026-12-22", text: "Einkaufslisten aufgeräumt: Alle Aktionen einer Liste stecken jetzt im ⋯-Menü, neue Listen legst du über „Neu“ an." },
   { datum: "2026-12-22", text: "Rezepte teilst du jetzt per Link: Wer ihn öffnet, sieht das Rezept und fügt es mit einem Tippen hinzu, auch ohne Konto." },

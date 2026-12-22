@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useVerlauf, scrolleZu } from "./verlauf.mjs";
 import {
   uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
-  normalisiereImport, parseXmlRezepte, importUebersicht, fasseZusammen, opsAnwenden, abgleichUebernehmen,
+  normalisiereImport, parseXmlRezepte, importUebersicht, fasseZusammen, listeMitOps, abgleichUebernehmen,
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
@@ -21,6 +21,7 @@ import {
   passkeyFehlerText, istPasskeyAbbruch, passkeysMoeglich,
   zuletztAktivText, mitgliedAktionen,
 } from "./konto.mjs";
+import { statistikAuswerten } from "../server/statistik.mjs";
 import { CHANGELOG } from "./changelog.mjs";
 import { rezeptLink, liesRezeptLink, rezeptFuerLink, ausLink, schonVorhanden, teilenAnfrage } from "./teilen.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken } from "./abgleich.mjs";
@@ -429,6 +430,18 @@ button.menuezeile,label.menuezeile{cursor:pointer;}
 .konto-geraete li:last-child{border-bottom:0;}
 .konto-marke{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--linie);border-radius:999px;
   font-size:11px;font-weight:600;color:var(--ton);vertical-align:1px;}
+/* Statistik einer Liste */
+.stat-titel{margin:20px 0 8px;font-size:16px;font-weight:700;}
+.stat-liste{list-style:none;margin:0;padding:0;}
+.stat-liste li{padding:10px 0;border-bottom:1px solid var(--linie);}
+.stat-liste li:last-child{border-bottom:0;}
+.stat-name{display:block;font-weight:600;overflow-wrap:anywhere;}
+.stat-balken{display:grid;grid-template-columns:1fr 122px;align-items:center;gap:10px;margin-top:5px;font-size:13px;line-height:1;
+  color:var(--ton);font-variant-numeric:tabular-nums;}
+.stat-balken span{text-align:right;}
+.stat-balken i{display:block;height:8px;min-width:3px;border-radius:0 4px 4px 0;background:var(--gruen);}
+.stat-balken.ab i{background:var(--honig);}
+.stat-wer{margin:7px 0 0;line-height:1.45;overflow-wrap:anywhere;}
 /* Verlauf einer geteilten Liste */
 .verlauf-tag{margin:16px 0 4px;font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ton);}
 .verlauf-liste{list-style:none;margin:0;padding:0;}
@@ -862,6 +875,8 @@ const sendeOps = (url, id, ops) =>
   syncAnfrage(url, "/api/listen/" + encodeURIComponent(id) + "/ops", { method: "POST", body: mitGeraet({ ops }) });
 const holeVerlauf = (url, id, vor) =>
   syncAnfrage(url, "/api/listen/" + encodeURIComponent(id) + "/historie?limit=50" + (vor ? "&vor=" + encodeURIComponent(vor) : ""));
+const holeStatistik = (url, id) =>
+  syncAnfrage(url, "/api/listen/" + encodeURIComponent(id) + "/statistik");
 
 /* ---------- Titelbild verkleinern ----------
    Foto (oft mehrere MB) -> JPEG mit höchstens BILD_MAX_KANTE px an der längsten Kante.
@@ -993,6 +1008,7 @@ const ICONS = {
   kamera: "M4 8h3l1.6-2.4A1.5 1.5 0 0 1 9.9 5h4.2a1.5 1.5 0 0 1 1.3.6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7",
   uhr: "M12 21a9 9 0 1 0 0-18a9 9 0 1 0 0 18zM12 7v5l3 2",
   bild: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 4 4 3-3 6 6M15.5 8.5a1 1 0 1 0 0 .01",
+  balken: "M4 20V11M10 20V4M16 20v-6M3 20h18M21 20v-3",
   punkte: "M5 12h.01M12 12h.01M19 12h.01",
   leute: "M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7M2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.3a6.5 6.5 0 0 1 3.5 5.7",
   ansicht: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
@@ -2075,12 +2091,7 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
 
   const mutiere = (id, ops) => {
     if (!ops.length) return;
-    setEinkauf(prev => listeAktualisieren(prev, id, l => ({
-      ...l,
-      artikel: opsAnwenden(l.artikel, ops),
-      geaendert: Date.now(),
-      sync: l.sync ? { ...l.sync, ausstehend: [...(l.sync.ausstehend || []), ...ops] } : l.sync,
-    })));
+    setEinkauf(prev => listeAktualisieren(prev, id, l => listeMitOps(l, ops)));
     setTimeout(() => abgleichen(id), 60);
   };
 
@@ -2357,6 +2368,7 @@ function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, melde, syn
 
   if (blatt === "teilen") return <TeilenSheet liste={liste} sync={sync} setEinkauf={setEinkauf} syncUrl={syncUrl} melde={melde} zumAnmelden={zumAnmelden} schliessen={schliessen} />;
   if (blatt === "verlauf") return <VerlaufSheet liste={liste} syncUrl={syncUrl} sync={sync} schliessen={schliessen} />;
+  if (blatt === "statistik") return <StatistikSheet liste={liste} syncUrl={syncUrl} sync={sync} schliessen={schliessen} />;
   if (blatt === "name") return (
     <Blatt titel="Liste umbenennen" schliessen={schliessen}>
       <input ref={nameRef} autoFocus defaultValue={liste.name} aria-label="Name der Liste" enterKeyHint="done"
@@ -2370,6 +2382,8 @@ function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, melde, syn
         <MenueZeile icon="leute" text="Teilen und einladen" weiter onClick={() => setBlatt("teilen")}
           info={!s ? null : !sync.angemeldet ? "Pausiert, bitte anmelden" : (sync.verbunden[liste.id] !== false ? "Live" : "Getrennt") + " · Code " + s.listeId} />
         {s && <MenueZeile icon="uhr" text="Verlauf" weiter onClick={() => setBlatt("verlauf")} />}
+        <MenueZeile icon="balken" text="Statistik" weiter onClick={() => setBlatt("statistik")}
+          info={s ? "Wer schreibt was auf, wer hakt was ab" : "Was wie oft auf der Liste steht"} />
       </div>
       <div className="menuegruppe">
         <div className="menuezeile">
@@ -3159,6 +3173,100 @@ function VerlaufSheet({ liste, syncUrl, sync, schliessen }) {
         </>}
       </div>
     </div>
+  );
+}
+
+/* Statistik einer Liste: was steht wie oft drauf, wer schreibt auf, wer hakt ab. Geteilte Listen
+   zählt der Server (nur online), eigene Listen zählt die App auf dem Gerät. */
+const STATISTIK_KURZ = 10;
+function StatistikSheet({ liste, syncUrl, sync, schliessen }) {
+  const s = liste.sync;
+  const [geladen, setGeladen] = useState(null);
+  const [status, setStatus] = useState(s && sync.angemeldet ? "laedt" : "fertig");
+  const [nurMonat, setNurMonat] = useState(false);
+  const [alle, setAlle] = useState(false);
+  const laden = async () => {
+    if (!s || !sync.angemeldet) return;
+    setStatus("laedt");
+    try {
+      setGeladen(await holeStatistik(syncUrl, s.listeId));
+      setStatus("fertig");
+    } catch (e) {
+      if (sync.pruefeAbmeldung(e)) { setStatus("fertig"); return; }
+      setStatus(typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "fehler");
+    }
+  };
+  useEffect(() => { laden(); }, []);
+
+  const statistik = s ? geladen : liste.statistik;
+  const { personen, artikel } = statistikAuswerten(statistik, nurMonat ? { monat: new Date().toISOString().slice(0, 7) } : {});
+  const sichtbar = alle ? artikel : artikel.slice(0, STATISTIK_KURZ);
+  const balken = (wert, max, ab) => (
+    <span className={"stat-balken" + (ab ? " ab" : "")}>
+      <i style={{ width: (max ? wert / max * 100 : 0) + "%", ...(wert ? {} : { visibility: "hidden" }) }} />
+      <span>{wert}× {ab ? "abgehakt" : "aufgeschrieben"}</span>
+    </span>
+  );
+  const maxPerson = Math.max(0, ...personen.flatMap(p => [p.auf, p.ab]));
+  const maxArtikel = Math.max(0, ...artikel.flatMap(a => [a.auf, a.ab]));
+  const werText = (a, feld) => a.personen.filter(p => p[feld]).sort((x, y) => y[feld] - x[feld])
+    .map(p => p.wer + " " + p[feld] + "×").join(", ");
+
+  return (
+    <Blatt titel="Statistik" schliessen={schliessen}>
+      {s && !sync.angemeldet ? (
+        <p className="klein ton">Die Statistik geteilter Listen gibt es nur angemeldet (Mehr → Einstellungen → Konto).</p>
+      ) : status === "laedt" ? (
+        <p style={{ textAlign: "center" }}><span className="spinner" style={{ display: "inline-block" }} /></p>
+      ) : status === "offline" ? (
+        <p className="klein ton">Statistik nur online – sobald du wieder verbunden bist, kannst du sie hier sehen.</p>
+      ) : status === "fehler" ? (
+        <p className="klein ton">Die Statistik konnte nicht geladen werden.{" "}
+          <button className="btn leise klein" onClick={laden}>Erneut versuchen</button></p>
+      ) : <>
+        <div className="schalter" role="group" aria-label="Zeitraum">
+          <button className={!nurMonat ? "on" : ""} aria-pressed={!nurMonat} onClick={() => setNurMonat(false)}>Gesamt</button>
+          <button className={nurMonat ? "on" : ""} aria-pressed={nurMonat} onClick={() => setNurMonat(true)}>Dieser Monat</button>
+        </div>
+        {!artikel.length && <p className="klein ton">Noch nichts gezählt. Sobald etwas aufgeschrieben oder abgehakt wird, siehst du es hier.</p>}
+        {s && personen.length > 0 && <>
+          <h3 className="stat-titel">Wer macht was?</h3>
+          <ul className="stat-liste">
+            {personen.map(p => (
+              <li key={p.nutzer}>
+                <span className="stat-name">{p.wer}</span>
+                {balken(p.auf, maxPerson)}
+                {balken(p.ab, maxPerson, true)}
+              </li>
+            ))}
+          </ul>
+        </>}
+        {artikel.length > 0 && <>
+          <h3 className="stat-titel">Am häufigsten auf der Liste</h3>
+          <ul className="stat-liste">
+            {sichtbar.map(a => (
+              <li key={a.artikel}>
+                <span className="stat-name">{emojiVon({ name: a.name })} {a.name}</span>
+                {balken(a.auf, maxArtikel)}
+                {balken(a.ab, maxArtikel, true)}
+                {s && <p className="klein ton stat-wer">
+                  {a.auf > 0 && <>Aufgeschrieben: {werText(a, "auf")}<br /></>}
+                  {a.ab > 0 && <>Abgehakt: {werText(a, "ab")}</>}
+                </p>}
+              </li>
+            ))}
+          </ul>
+          {artikel.length > STATISTIK_KURZ && (
+            <button className="btn leise" style={{ width: "100%", marginTop: 8 }} onClick={() => setAlle(!alle)}>
+              {alle ? "Weniger anzeigen" : "Alle " + artikel.length + " anzeigen"}</button>
+          )}
+        </>}
+        <p className="klein ton" style={{ marginTop: 12 }}>
+          {statistik && "Gezählt seit " + new Date(statistik.seit).toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }) + ". "}
+          {s ? "Alle, die bei der Liste mitmachen, sehen diese Statistik." : "Diese Liste ist nicht geteilt, gezählt wird nur auf diesem Gerät."}
+        </p>
+      </>}
+    </Blatt>
   );
 }
 
