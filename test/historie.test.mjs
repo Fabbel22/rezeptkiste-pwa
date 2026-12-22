@@ -359,7 +359,7 @@ test("verlaufNachArt: jede Änderung einmal unter ihrer Art, ältere zuerst, auc
   assert.deepEqual(verlaufNachArt(), []);
 });
 
-test("Rezept zur Liste hinzugefügt: alle Zutaten stehen unter dem Rezept im Verlauf, auch schon vorhandene", () => {
+test("Rezept zur Liste hinzugefügt: alle Zutaten gelten im Verlauf als hinzugefügt, auch schon vorhandene", () => {
   const rezept = (titel, ...namen) => ({ rezept: { titel, portionen: 4, zutaten: namen.map((name) => ({ name, menge: 100, einheit: "g" })) }, portionen: 4 });
   const dazu = (l, zeit, ...r) => listeAendern(l, zutatenHinzufuegenOps(l.artikel, fasseZusammen(r)), zeit, anna);
   let l = dazu(neueListe([art("milch", "Milch")], 1, anna), 2, rezept("Pizza", "Mehl", "Hefe"));
@@ -367,12 +367,12 @@ test("Rezept zur Liste hinzugefügt: alle Zutaten stehen unter dem Rezept im Ver
   l = dazu(l, 4, rezept("Pizza", "Mehl", "Hefe"));
   const [block] = verlaufBloecke(historieSeite(l).eintraege);
   assert.deepEqual(verlaufZusammenfassung(block.eintraege), [
-    { label: "Rezept „Pizza“", artikel: ["Hefe", "Mehl"] }, { label: "Rezept „Brot“", artikel: ["Mehl", "Salz"] },
+    { label: "Hinzugefügt", artikel: ["Hefe", "Mehl", "Salz"] },
   ]);
   assert.deepEqual(verlaufNachArt(block.eintraege).map((g) => [g.label, g.eintraege.map((e) => e.name + e.felder)]), [
-    ["Rezept „Pizza“", ["Hefe", "Mehl", "Hefe", "Mehl"]], ["Rezept „Brot“", ["Mehl", "Salz"]],
+    ["Hinzugefügt", ["Hefe", "Mehl", "Mehl", "Salz", "Hefe", "Mehl"]],
   ]);
-  assert.equal(verlaufZeile(block.eintraege[0]).was, "hat {a} aus „Pizza“ hinzugefügt");
+  assert.equal(verlaufZeile(block.eintraege[0]).was, "hat {a} hinzugefügt");
   // Rezeptnamen kommen vom Gerät: der Server begrenzt sie
   const boese = listeAendern(neueListe([], 1, anna), [
     { typ: "ergaenzen", artikel: art("a", "A"), rezepte: [..."1234567"].map((z) => z.repeat(200)) },

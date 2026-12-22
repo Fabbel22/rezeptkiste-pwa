@@ -246,7 +246,7 @@ export function parseArtikelEingabe(text) {
 /**
  * Operationen, um Zutaten (aus fasseZusammen) in eine bestehende Liste zu übernehmen:
  * gleiche Zutat mit gleicher Einheit wird aufaddiert (und wieder offen), alles andere ergänzt.
- * `rezepte` an der Operation landet im Verlauf geteilter Listen („Rezept „Pizza“: Mehl, Hefe“).
+ * An `rezepte` erkennt der Verlauf geteilter Listen, dass auch eine schon vorhandene Zutat hinzugefügt wurde.
  */
 export function zutatenHinzufuegenOps(bestehend, neue) {
   const ops = [];
@@ -931,9 +931,8 @@ export function sortiereRezepte(rezepte, sort = "neu") {
 
 /* ---------- Verlauf einer geteilten Liste ---------- */
 const FELD_LABEL = { name: "Name", menge: "Menge", einheit: "Einheit", notiz: "Notiz", kategorie: "Kategorie", quellen: "Rezepte" };
-/** Rezepte, mit denen ein Eintrag auf die Liste kam (leer, wenn von Hand geändert). */
-const rezepteAus = (e) => (e && Array.isArray(e.rezepte) ? e.rezepte : []);
-const rezeptLabel = (titel) => "Rezept „" + titel + "“";
+/** Kam der Eintrag mit einem Rezept auf die Liste? Dann gilt er als hinzugefügt, auch wenn er schon dastand. */
+const ausRezept = (e) => !!(e && Array.isArray(e.rezepte) && e.rezepte.length);
 const eintraegeText = (n) => n === 1 ? "1 Eintrag" : (n || 0) + " Einträge";
 
 /** Ein Historien-Eintrag vom Sync-Server als Text: { wer, geraet, was, artikel }.
@@ -954,7 +953,7 @@ export function verlaufZeile(e) {
     case "setzen": was = "hat die Liste ersetzt (" + eintraegeText(e.anzahl) + ")"; break;
     default: was = "hat die Liste geändert";
   }
-  if (rezepteAus(e).length) was = "hat {a} aus " + rezepteAus(e).map((r) => "„" + r + "“").join(" und ") + " hinzugefügt";
+  if (ausRezept(e)) was = "hat {a} hinzugefügt";
   return { wer, geraet: a.art === "geraet", was, artikel };
 }
 
@@ -1018,38 +1017,31 @@ export function verlaufBloecke(eintraege) {
 }
 
 const VERLAUF_ARTEN = ["Hinzugefügt", "Ergänzt", "Geändert", "Abgehakt", "Haken entfernt", "Entfernt"];
-const verlaufArten = (e) => rezepteAus(e).length ? rezepteAus(e).map(rezeptLabel) : [verlaufArt(e)];
-const verlaufArt = (e) => e.typ === "ergaenzen" ? (e.vorhanden ? "Ergänzt" : "Hinzugefügt")
+const verlaufArt = (e) => ausRezept(e) ? "Hinzugefügt" : e.typ === "ergaenzen" ? (e.vorhanden ? "Ergänzt" : "Hinzugefügt")
   : e.typ === "aendern" ? "Geändert" : e.typ === "haken" ? (e.checked ? "Abgehakt" : "Haken entfernt") : "Entfernt";
 
-/** Alle Änderungen eines Blocks nach Rezept und Art, ältere zuerst: [{ label, eintraege: [{ nr, zeit, name, felder }] }].
+/** Alle Änderungen eines Blocks nach Art, ältere zuerst: [{ label, eintraege: [{ nr, zeit, name, felder }] }].
     Anders als die Zusammenfassung lässt das nichts weg, auch keinen zurückgenommenen Haken. */
 export function verlaufNachArt(eintraege) {
   const alle = [...(eintraege || [])].reverse();
-  const rezepte = [...new Set(alle.flatMap((e) => rezepteAus(e).map(rezeptLabel)))];
-  return [...rezepte, ...VERLAUF_ARTEN].map((label) => ({
+  return VERLAUF_ARTEN.map((label) => ({
     label,
-    eintraege: alle.filter((e) => verlaufArten(e).includes(label)).map((e) => ({
+    eintraege: alle.filter((e) => verlaufArt(e) === label).map((e) => ({
       nr: e.nr, zeit: e.zeit, name: String(e.name || ""),
-      felder: e.typ === "aendern" && !rezepteAus(e).length && Array.isArray(e.felder) ? e.felder.map((f) => FELD_LABEL[f] || f).join(", ") : "",
+      felder: e.typ === "aendern" && !ausRezept(e) && Array.isArray(e.felder) ? e.felder.map((f) => FELD_LABEL[f] || f).join(", ") : "",
     })),
   })).filter((g) => g.eintraege.length);
 }
 
-/** Ein Block als kurze Zeilen: [{ label, artikel: ["Milch", …] }], Zutaten aus Rezepten zuerst. Jeder Artikel steht je Zeile einmal,
+/** Ein Block als kurze Zeilen: [{ label, artikel: ["Milch", …] }]. Jeder Artikel steht je Zeile einmal,
     in der Reihenfolge der Änderungen; bei Haken zählt nur der letzte Stand. */
 export function verlaufZusammenfassung(eintraege) {
   const zeilen = { neu: new Map(), ergaenzt: new Map(), geaendert: new Map(), ab: new Map(), auf: new Map(), entfernt: new Map() };
-  const rezepte = new Map();
   for (const e of [...(eintraege || [])].reverse()) {
     const key = e.key || e.name;
     const name = String(e.name || "");
-    if (rezepteAus(e).length) {
-      for (const r of rezepteAus(e)) {
-        if (!rezepte.has(r)) rezepte.set(r, new Map());
-        rezepte.get(r).set(key, name);
-      }
-    } else if (e.typ === "ergaenzen") zeilen[e.vorhanden ? "ergaenzt" : "neu"].set(key, name);
+    if (ausRezept(e)) zeilen.neu.set(key, name);
+    else if (e.typ === "ergaenzen") zeilen[e.vorhanden ? "ergaenzt" : "neu"].set(key, name);
     else if (e.typ === "entfernen") zeilen.entfernt.set(key, name);
     else if (e.typ === "haken") {
       zeilen.ab.delete(key);
@@ -1063,7 +1055,6 @@ export function verlaufZusammenfassung(eintraege) {
   const geaendert = [...zeilen.geaendert.values()].map(({ name, felder }) =>
     name + (felder.size ? " (" + [...felder].map((f) => FELD_LABEL[f] || f).join(", ") + ")" : ""));
   return [
-    ...[...rezepte].map(([r, artikel]) => [rezeptLabel(r), [...artikel.values()]]),
     ["Hinzugefügt", [...zeilen.neu.values()]], ["Ergänzt", [...zeilen.ergaenzt.values()]], ["Geändert", geaendert],
     ["Abgehakt", [...zeilen.ab.values()]], ["Haken entfernt", [...zeilen.auf.values()]], ["Entfernt", [...zeilen.entfernt.values()]],
   ].filter(([, artikel]) => artikel.length).map(([label, artikel]) => ({ label, artikel }));
