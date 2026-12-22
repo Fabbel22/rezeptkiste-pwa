@@ -62,10 +62,8 @@ const CSS = `
 .wrap{max-width:880px;margin:0 auto;padding:0 16px;}
 .hdr{position:sticky;top:0;z-index:20;color:var(--kopf-fg,var(--tinte));box-shadow:0 1px 0 var(--linie);
   padding-top:env(safe-area-inset-top);}
-/* Hintergrund als eigene Ebene: backdrop-filter direkt am Kopf würde die fixierte Tab-Leiste (liegt im Kopf) mitverschieben */
-.hdr::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:var(--kopf-bg,color-mix(in srgb,var(--karte) 82%,transparent));
-  -webkit-backdrop-filter:saturate(1.6) blur(16px);backdrop-filter:saturate(1.6) blur(16px);}
+/* Deckend, damit beim Scrollen kein Text durch Kopf und Tab-Leiste scheint */
+.hdr::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--kopf-bg,var(--karte));}
 .hdr .wrap{display:flex;align-items:center;gap:8px;padding-top:10px;padding-bottom:10px;min-height:56px;}
 .brand{font-family:var(--schrift-titel);font-weight:700;font-size:19px;margin-right:auto;letter-spacing:-.02em;color:var(--kopf-fg,var(--gruen2));
   display:inline-flex;align-items:center;gap:8px;background:none;border:none;padding:0;cursor:pointer;}
@@ -76,6 +74,9 @@ const CSS = `
 .hdr .zurueck.kopf{margin-right:auto;padding:6px 8px 6px 0;font-size:17px;color:var(--kopf-fg,var(--gruen2));}
 .brand.verdeckt{display:none;}
 main .zurueck.seite{display:none;}
+/* Liegt ein Blatt oder der Kochmodus darüber, scrollt die Seite dahinter nicht mit */
+html:has(.sheet-hg),html:has(.cook),html:has(.busy){overflow:hidden;}
+.sheet-hg,.sheet,.cook .inhalt{overscroll-behavior:contain;}
 .auswahl{display:flex;flex-direction:column;}
 .auswahl button{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 4px;border:none;border-top:1px solid var(--linie);background:none;color:var(--tinte);font:inherit;font-size:17px;font-weight:600;text-align:left;cursor:pointer;}
 .auswahl button:disabled{opacity:.5;}
@@ -94,8 +95,7 @@ main .zurueck.seite{display:none;}
   .hdr .wrap{min-height:52px;padding-top:8px;padding-bottom:8px;}
   .brand{font-size:21px;}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(4,1fr);gap:0;
-    background:color-mix(in srgb,var(--karte) 86%,transparent);border-top:1px solid var(--linie);box-shadow:none;
-    -webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);
+    background:var(--karte);border-top:1px solid var(--linie);box-shadow:none;
     padding:0 4px env(safe-area-inset-bottom);}
   .navbtn,.navbtn.nurIcon{flex-direction:column;justify-content:center;gap:3px;height:var(--tab-h);min-height:0;padding:6px 2px 4px;
     border:none;border-radius:0;background:transparent;color:var(--ton);font-size:11px;font-weight:500;}
