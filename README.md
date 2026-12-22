@@ -202,6 +202,10 @@ Lokal ausprobieren mit `npx wrangler dev`; die Sync-Tests laufen mit
 seit der Anmeldepflicht eine Sitzung, dafür gibt es `test/listen-anmeldung.test.mjs`).
 Logs und Anfragezahlen stehen im Cloudflare-Dashboard unter *Workers & Pages*.
 
+Cloudflare baut außerdem für jeden Branch eine Vorschau (`npx wrangler preview`, Einstellungen im
+Block `previews` in `worker/wrangler.jsonc`). Sie hat eigene, leere Listen und keine
+Konten-Datenbank, Anmelden geht dort also nicht.
+
 ### Konten (Entwurf)
 
 Erster Entwurf für Nutzerkonten im selben Worker (`worker/konto.mjs`, Daten in einer

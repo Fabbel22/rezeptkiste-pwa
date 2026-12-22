@@ -10,6 +10,15 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Liste"] }],
   "observability": { "enabled": true },
 
+  // Vorschau-Deployments für Branches (`wrangler preview`, Cloudflare Workers Builds). Jede Vorschau
+  // bekommt eigene, leere Listen. Die Konten-Datenbank ist bewusst nicht gebunden, damit
+  // Vorschauen nie an die echten Nutzerdaten kommen (/api/konto antwortet dort mit 503).
+  "previews": {
+    "durable_objects": {
+      "bindings": [{ "name": "LISTEN", "class_name": "Liste" }]
+    }
+  },
+
   // Nutzerkonten (Entwurf, siehe README „Konten (Entwurf)“). D1-Datenbank in der EU, angelegt mit
   //   npx wrangler d1 create rezeptkiste-konten --jurisdiction eu
   // Vor dem ersten Deploy mit diesem Block müssen die Tabellen existieren:

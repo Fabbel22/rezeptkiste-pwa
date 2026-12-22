@@ -3,6 +3,7 @@
   "private": true,
   "description": "Sync-Server der Rezeptkiste als Cloudflare Worker",
   "scripts": {
+    "build": "echo 'Kein Build nötig, Wrangler bündelt selbst.'",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },
