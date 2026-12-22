@@ -645,8 +645,23 @@ function trefferPunkte({ text, woerter }, s) {
   return p;
 }
 
+// Merkt sich Ergebnisse der Wortlisten-Suche je Name. Die Listen werden oft neu gezeichnet,
+// die Suche über alle Wortstämme muss dabei nicht jedes Mal neu laufen.
+const NAMEN_MAX = 2000;
+function jeName(fn) {
+  const cache = new Map();
+  return (name) => {
+    const k = String(name || "");
+    if (cache.has(k)) return cache.get(k);
+    if (cache.size >= NAMEN_MAX) cache.clear();
+    const wert = fn(k);
+    cache.set(k, wert);
+    return wert;
+  };
+}
+
 /** Rät die Kategorie eines Eintrags aus seinem Namen. Gibt null zurück, wenn nichts passt. */
-export function kategorieRaten(name) {
+export const kategorieRaten = jeName((name) => {
   const z = zerlege(name);
   if (!z.woerter.length) return null;
   let beste = null, punkte = 0;
@@ -657,7 +672,7 @@ export function kategorieRaten(name) {
     if (p > punkte) { punkte = p; beste = s.kat; }
   }
   return beste;
-}
+});
 
 /* ---------- Icons der Einträge (Emoji, offline) ----------
    Erst ein Emoji zum Wort, sonst das Emoji der Kategorie. */
@@ -697,16 +712,19 @@ const EMOJI_STAEMME = Object.entries(EMOJI_WOERTER).flatMap(([emoji, s]) => s.sp
   emoji, ganz: w.startsWith("="), wort: w.replace(/^=/, "").replace(/_/g, " "),
 })));
 
-/** Emoji für einen Eintrag: passend zum Wort, sonst das der Kategorie. */
-export function emojiVon(a, nachschlagen) {
-  const z = zerlege(a && a.name);
+const emojiZumWort = jeName((name) => {
+  const z = zerlege(name);
   let beste = null, punkte = 0;
   for (const s of EMOJI_STAEMME) {
     const p = trefferPunkte(z, s);
     if (p > punkte) { punkte = p; beste = s.emoji; }
   }
-  return beste || KATEGORIE_EMOJI[kategorieVon(a, nachschlagen)];
-}
+  return beste;
+});
+
+/** Emoji für einen Eintrag: passend zum Wort, sonst das der Kategorie. */
+export const emojiVon = (a, nachschlagen) =>
+  emojiZumWort(a && a.name) || KATEGORIE_EMOJI[kategorieVon(a, nachschlagen)];
 
 /** Kategorie, unter der ein Eintrag angezeigt wird: eigene Wahl, sonst Wortliste,
     sonst nachgeschlagen (Open-Food-Facts-Cache), sonst "sonstiges". */
