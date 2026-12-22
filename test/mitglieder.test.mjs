@@ -45,7 +45,7 @@ async function api(methode, pfad, { token, body, origin = APP } = {}) {
 }
 async function registriere(anzeigename, rolle = "nutzer") {
   const e = await api("POST", "/einladungen", { token: ADMIN_TOKEN, body: { rolle } });
-  const r = await api("POST", "/registrieren", { body: { einladung: e.daten.einladung, benutzername: anzeigename, schluessel: testSchluessel(), geraet: "Handy" } });
+  const r = await api("POST", "/registrieren", { body: { einladung: e.daten.einladung, benutzername: anzeigename, email: "a@example.org", schluessel: testSchluessel(), geraet: "Handy" } });
   assert.equal(r.status, 200, JSON.stringify(r.daten));
   // Die Code-Tests brauchen ein Konto von früher (ohne Passwort)
   return { ...r.daten, wiederherstellungscodes: await alteCodes(sqlite, r.daten.nutzer.id) };
@@ -194,7 +194,7 @@ test("Einladungen: offene und benutzte, widerrufen macht sie unbrauchbar", async
   const e1 = await api("POST", "/einladungen", { token: admin.sitzung, body: { rolle: "nutzer" } });
   const e2 = await api("POST", "/einladungen", { token: admin.sitzung, body: { rolle: "admin" } });
   uhr += 1000;
-  await api("POST", "/registrieren", { body: { einladung: e2.daten.einladung, benutzername: "Ben", schluessel: testSchluessel() } });
+  await api("POST", "/registrieren", { body: { einladung: e2.daten.einladung, benutzername: "Ben", email: "a@example.org", schluessel: testSchluessel() } });
   const r = await api("GET", "/admin/einladungen", { token: admin.sitzung });
   assert.equal(r.status, 200);
   // die Einladung, mit der Fabian selbst angelegt wurde (per ADMIN_TOKEN), ist benutzt
@@ -204,7 +204,7 @@ test("Einladungen: offene und benutzte, widerrufen macht sie unbrauchbar", async
 
   const id = r.daten.offen[0].id;
   assert.equal((await api("DELETE", `/admin/einladungen/${id}`, { token: admin.sitzung })).status, 200);
-  const reg = await api("POST", "/registrieren", { body: { einladung: e1.daten.einladung, benutzername: "Clara", schluessel: testSchluessel() } });
+  const reg = await api("POST", "/registrieren", { body: { einladung: e1.daten.einladung, benutzername: "Clara", email: "a@example.org", schluessel: testSchluessel() } });
   assert.equal(reg.status, 400);
   assert.equal((await api("DELETE", `/admin/einladungen/${id}`, { token: admin.sitzung })).status, 404);
   // benutzte Einladungen kann man nicht widerrufen

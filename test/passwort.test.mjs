@@ -34,10 +34,10 @@ async function api(methode, pfad, { token, body, ip = "203.0.113.7" } = {}) {
 const k = (zeichen) => zeichen.repeat(43);
 async function registriere(benutzername, rolle = "nutzer", schluessel = k("a")) {
   const e = await api("POST", "/einladungen", { token: ADMIN_TOKEN, body: { rolle } });
-  const r = await api("POST", "/registrieren", { body: { einladung: e.daten.einladung, benutzername, schluessel } });
+  const r = await api("POST", "/registrieren", { body: { einladung: e.daten.einladung, benutzername, email: "a@example.org", schluessel } });
   return { ...r, einladung: e.daten.einladung };
 }
-const anmelden = (benutzername, schluessel, ip) => api("POST", "/anmelden/passwort", { ip, body: { benutzername, schluessel } });
+const anmelden = (benutzername, schluessel, ip) => api("POST", "/anmelden/passwort", { ip, body: { benutzername, email: "a@example.org", schluessel } });
 
 test("Schlüssel: hängt an Passwort und Benutzername (ohne Groß/klein), passt ins Server-Format", async () => {
   const a = await passwortSchluessel("Fabian", "vier kleine Wörter");
@@ -75,7 +75,7 @@ test("Benutzername vergeben: 409, die Einladung bleibt gültig", async () => {
   await registriere("Fabian");
   const zweiter = await registriere("FABIAN");
   assert.equal(zweiter.status, 409);
-  const r = await api("POST", "/registrieren", { body: { einladung: zweiter.einladung, benutzername: "Ben", schluessel: k("b") } });
+  const r = await api("POST", "/registrieren", { body: { einladung: zweiter.einladung, benutzername: "Ben", email: "a@example.org", schluessel: k("b") } });
   assert.equal(r.status, 200);
 });
 
@@ -143,4 +143,18 @@ test("Gesperrt oder entfernt: keine Anmeldung mit Passwort, Name wird wieder fre
   await api("DELETE", `/admin/nutzer/${ben.nutzer.id}`, { token: admin.sitzung });
   assert.equal((await anmelden("Ben", k("a"))).status, 401);
   assert.equal((await registriere("Ben")).status, 200);
+});
+
+test("E-Mail: Pflicht beim Anlegen, Einladung bleibt bei Fehler gültig, später änderbar", async () => {
+  const e = (await api("POST", "/einladungen", { token: ADMIN_TOKEN, body: { rolle: "admin" } })).daten.einladung;
+  const reg = (email) => api("POST", "/registrieren", { body: { einladung: e, benutzername: "Fabian", schluessel: k("a"), email } });
+  for (const falsch of [undefined, "", "fabian", "a@b", "a b@example.org"]) assert.equal((await reg(falsch)).status, 400, String(falsch));
+  const r = await reg("  fabian@example.org ");
+  assert.equal(r.status, 200);
+  const token = r.daten.sitzung;
+  assert.equal((await api("GET", "", { token })).daten.nutzer.email, "fabian@example.org");
+  assert.equal((await api("POST", "/email", { token, body: { email: "kaputt" } })).status, 400);
+  assert.equal((await api("POST", "/email", { token, body: { email: "neu@example.org" } })).status, 200);
+  assert.equal((await api("POST", "/email", { body: { email: "neu@example.org" } })).status, 401);
+  assert.equal((await api("GET", "/admin/nutzer", { token })).daten.nutzer[0].email, "neu@example.org");
 });
