@@ -154,7 +154,8 @@ export function normalisiereRezept(r) {
    Bis Schema 2 gab es genau eine Liste { artikel, sync } – sie wird zur ersten Liste.
    `inaktiv: true` legt eine Liste beiseite: Sie bleibt erhalten (und geteilte Listen
    bleiben im Abgleich), zählt aber nicht beim Badge, nicht im Schnellzugriff und wird
-   nicht als Ziel für Zutaten aus Rezepten angeboten. Fehlt das Feld, ist die Liste aktiv. */
+   nicht als Ziel für Zutaten aus Rezepten angeboten. Fehlt das Feld, ist die Liste aktiv.
+   Mit Konto kommen `konto`, `sync.privat` und `sync.neu` dazu, siehe listen-abgleich.mjs. */
 export const ALTE_LISTE_ID = "einkauf";
 
 const bereinigeArtikelListe = (a) => (Array.isArray(a) ? a : []).filter((x) => istObjekt(x) && x.name);
@@ -208,7 +209,8 @@ export function normalisiereEinkauf(e) {
       gesehen.add(l.id);
       return true;
     });
-    return { listen };
+    const k = e.konto;
+    return istObjekt(k) && k.id ? { listen, konto: { id: k.id, austragen: Array.isArray(k.austragen) ? k.austragen : [] } } : { listen };
   }
   // Altes Format (eine Liste): nur übernehmen, wenn sie Inhalt hat oder geteilt ist
   const artikel = bereinigeArtikelListe(e.artikel);
@@ -617,7 +619,8 @@ export function backupZusammenfuehren(bestand, backup) {
   const syncVorhanden = new Set(lokal.filter((l) => l.sync).map((l) => l.sync.listeId));
   const neu = normalisiereEinkauf(backup.einkauf).listen
     .filter((l) => (l.artikel.length || l.sync) && !vorhanden.has(l.id) && !(l.sync && syncVorhanden.has(l.sync.listeId)))
-    .map((l) => (l.sync ? { ...l, sync: { ...l.sync, ausstehend: [] } } : l))
+    // Eigene Listen aus dem Konto kommen als neue Liste zurück, auch wenn sie dort inzwischen gelöscht sind
+    .map(({ konto, ...l }) => (l.sync ? { ...l, sync: l.sync.privat ? null : { ...l.sync, ausstehend: [] } } : l))
     // Die Statistik hängt am Konto und am Gerät; aus dem Backup würde sie doppelt zählen
     .map((l) => ({ ...l, statistik: null }));
   if (neu.length) ergebnis.einkauf = { ...ergebnis.einkauf, listen: [...lokal, ...neu] };
@@ -878,11 +881,10 @@ export function begruessung(stunde) {
   return { gruss: "Noch wach?", frage: "Wie wär's mit einer Idee für morgen?" };
 }
 
-/** Die Einkaufsliste für den Schnellzugriff: zuletzt geänderte aktive Liste mit offenen Artikeln. */
-export function aktiveEinkaufsliste(einkauf) {
-  const listen = aktiveListen(einkauf).filter((l) => l.artikel.some((a) => !a.checked));
-  return listen.sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0))[0] || null;
-}
+/** Die Einkaufslisten für den Schnellzugriff: aktive mit offenen Artikeln, zuletzt geänderte zuerst. */
+export const offeneEinkaufslisten = (einkauf) => aktiveListen(einkauf)
+  .filter((l) => l.artikel.some((a) => !a.checked))
+  .sort((a, b) => (b.geaendert || 0) - (a.geaendert || 0));
 
 /* ---------- Einstellungen der Rezeptliste ----------
    Gelten nur auf diesem Gerät (localStorage), wie die Darstellung der Einkaufslisten. */

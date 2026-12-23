@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  zufallsRezepte, haeufigeTags, zuletztMerken, begruessung, aktiveEinkaufsliste, neueEinkaufsliste,
+  zufallsRezepte, haeufigeTags, zuletztMerken, begruessung, offeneEinkaufslisten, neueEinkaufsliste,
 } from "../src/logik.mjs";
 
 const R = (id, tags = {}) => ({ id, titel: id, kategorien: [], kategorieTags: [], zutatenTags: [], ...tags });
@@ -85,12 +85,12 @@ test("begruessung: passt zur Tageszeit", () => {
   for (let h = 0; h < 24; h++) assert.ok(begruessung(h).frage, String(h));
 });
 
-test("aktiveEinkaufsliste: zuletzt geänderte Liste mit offenen Artikeln", () => {
+test("offeneEinkaufslisten: alle aktiven Listen mit offenen Artikeln, zuletzt geänderte zuerst", () => {
   const alt = neueEinkaufsliste("Alt", { geaendert: 1, artikel: [{ name: "Milch", checked: false }] });
   const neu = neueEinkaufsliste("Neu", { geaendert: 5, artikel: [{ name: "Brot", checked: false }] });
   const fertig = neueEinkaufsliste("Fertig", { geaendert: 9, artikel: [{ name: "Eier", checked: true }] });
-  assert.equal(aktiveEinkaufsliste({ listen: [alt, neu, fertig] }).name, "Neu");
-  assert.equal(aktiveEinkaufsliste({ listen: [fertig] }), null);
-  assert.equal(aktiveEinkaufsliste({ listen: [] }), null);
-  assert.equal(aktiveEinkaufsliste(null), null);
+  assert.deepEqual(offeneEinkaufslisten({ listen: [alt, neu, fertig] }).map((l) => l.name), ["Neu", "Alt"]);
+  assert.deepEqual(offeneEinkaufslisten({ listen: [fertig] }), []);
+  assert.deepEqual(offeneEinkaufslisten({ listen: [] }), []);
+  assert.deepEqual(offeneEinkaufslisten(null), []);
 });

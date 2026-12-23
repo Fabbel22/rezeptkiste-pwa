@@ -9,6 +9,8 @@
    stammt von früher: Mit ihren Codes geht keine Anmeldung mehr, sie wird nur noch aufgeräumt.
    Tokens und Schlüssel werden nur als SHA-256-Hash gespeichert und nie geloggt. */
 
+import { listenGeloeschterKonten } from "./konto-listen.mjs";
+
 export const SITZUNG_MS = 90 * 24 * 3600 * 1000;
 export const SITZUNG_VERLAENGERN_NACH_MS = 24 * 3600 * 1000; // rollierend, höchstens einmal am Tag schreiben
 export const EINLADUNG_MS = 7 * 24 * 3600 * 1000;
@@ -449,6 +451,7 @@ async function sitzungLoeschen({ db, request, jetzt }, id) {
 async function kontoEntfernen({ db, env, jetzt }, nutzerId) {
   await kontoDatenLoeschen(db, nutzerId, jetzt);
   // Das Konto ist jetzt gelöscht, auch wenn eine Liste gerade nicht erreichbar ist
+  await listenGeloeschterKonten(env).catch((e) => console.error("Listen nicht aufgeräumt:", e.message));
   await ausListenEntfernen(db, env).catch((e) => console.error("Name nicht aus allen Listen entfernt:", e.message));
 }
 
@@ -483,6 +486,7 @@ const kontoDatenLoeschen = (db, nutzerId, jetzt) => db.batch([
   db.prepare("DELETE FROM geteilte_rezepte WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM einkauf_statistik WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("DELETE FROM aktivitaet WHERE nutzer_id = ?").bind(nutzerId),
+  db.prepare("UPDATE konto_listen SET name = '' WHERE nutzer_id = ?").bind(nutzerId),
   db.prepare("UPDATE nutzer SET anzeigename = '', email = NULL, benutzername = NULL, passwort_hash = NULL, passwort_salz = NULL, geloescht_am = ? WHERE id = ?").bind(jetzt, nutzerId),
 ]);
 

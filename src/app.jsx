@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useVerlauf, scrolleZu } from "./verlauf.mjs";
 import {
-  uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, migriereDaten,
+  uid, parseNum, fmtMenge, leereZutat, leeresRezept, SCHEMA_VERSION, normalisiereRezept, normalisiereEinkauf, migriereDaten,
   normalisiereImport, parseXmlRezepte, importUebersicht, fasseZusammen, listeMitOps, abgleichUebernehmen,
   leseBackup, backupZusammenfuehren, neueEinkaufsliste, listeAktualisieren, offeneArtikel,
   parseArtikelEingabe, zutatenHinzufuegenOps, KATEGORIEN, istKategorie, kategorieRaten, kategorieVon,
   nachKategorien, kategorieAusOpenFoodFacts, emojiVon, zufallsRezepte, haeufigeTags, zuletztMerken, begruessung,
-  aktiveEinkaufsliste, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit, verlaufBloecke, verlaufNachArt, verlaufZusammenfassung,
+  offeneEinkaufslisten, alleTagsVon, listeIstAktiv, listeAktivSetzen, verlaufZeile, verlaufNachTagen, verlaufUhrzeit, verlaufBloecke, verlaufNachArt, verlaufZusammenfassung,
   istBildDaten, bildMasse, BILD_MAX_KANTE, BILD_MAX_ZEICHEN,
   REZEPT_SORTIERUNGEN, normalisiereRezeptAnsicht, sortiereRezepte,
   ZEIT_FELDER, parseDauer, fmtDauer, normalisiereZeiten, gesamtDauer,
@@ -34,6 +34,7 @@ import { timerMinuten, restSekunden, fmtRest, fertigSeit, timerSpeicher, erzeuge
 import { pushLage, holeAbo, weckerAnfrage, weckerAbgleich, liesTimerLink, holeTimerZiel } from "./wecker.mjs";
 import { CHANGELOG } from "./changelog.mjs";
 import { rezeptLink, liesRezeptLink, rezeptFuerLink, ausLink, schonVorhanden, teilenAnfrage } from "./teilen.mjs";
+import { anzulegen, austragenMerken, istGeteilt, listenAbgleichen, listenLoesen, offenSchluessel } from "./listen-abgleich.mjs";
 import { abgleichen, leererStand, normalisiereStand, loeschungMerken, streuwert } from "./abgleich.mjs";
 
 /* ============================================================
@@ -1401,8 +1402,7 @@ function StartView({ kiAktiv, rezepte, start, setStart, einkauf, zuletzt, oeffne
     return teile;
   };
   const einzeln = start.anzahl === 1;
-  const offeneListe = aktiveEinkaufsliste(einkauf);
-  const offen = offeneListe ? offeneListe.artikel.filter(a => !a.checked) : [];
+  const offeneListen = offeneEinkaufslisten(einkauf);
   const verlauf = zuletzt.map(id => rezepte.find(r => r.id === id)).filter(Boolean).slice(0, 6);
 
   return (
@@ -1488,16 +1488,19 @@ function StartView({ kiAktiv, rezepte, start, setStart, einkauf, zuletzt, oeffne
         )}
       </section>
 
-      {offeneListe && (
-        <button className="schnell" onClick={() => zumEinkauf(offeneListe.id)}>
-          <span className="symbol"><Icon name="korb" /></span>
-          <span className="text">
-            <span className="titel" style={{ display: "block" }}>{offeneListe.name}</span>
-            <span className="unter" style={{ display: "block" }}>{offen.slice(0, 5).map(a => a.name).join(" · ")}{offen.length > 5 ? " …" : ""}</span>
-          </span>
-          <span className="zahl" aria-label={offen.length + " offen"}>{offen.length}</span>
-        </button>
-      )}
+      {offeneListen.map(l => {
+        const offen = l.artikel.filter(a => !a.checked);
+        return (
+          <button key={l.id} className="schnell" onClick={() => zumEinkauf(l.id)}>
+            <span className="symbol"><Icon name="korb" /></span>
+            <span className="text">
+              <span className="titel" style={{ display: "block" }}>{l.name}</span>
+              <span className="unter" style={{ display: "block" }}>{offen.slice(0, 5).map(a => a.name).join(" · ")}{offen.length > 5 ? " …" : ""}</span>
+            </span>
+            <span className="zahl" aria-label={offen.length + " offen"}>{offen.length}</span>
+          </button>
+        );
+      })}
 
       {verlauf.length > 0 && (
         <section style={{ marginTop: 24 }}>
@@ -2838,11 +2841,14 @@ function KochModus({ rezept, startSchritt = 0, schliessen, fertig, zuTimer, push
 
 /* ---------- Einkaufslisten ---------- */
 const OPS_JE_ANFRAGE = 200; // wie in server/kern.mjs (opsAnwenden)
-/* Live-Sync aller geteilten Listen. Läuft, solange eine Einkaufs-Ansicht offen ist.
+// Wie oft eine Liste nachgesehen wird: geöffnet, in der Übersicht, sonst in der App
+const TAKT_MS = 4000, TAKT_UEBERSICHT_MS = 10000, TAKT_SONST_MS = 60000;
+/* Live-Sync der Einträge aller Listen auf dem Server (geteilte und, mit `mitKonto`, eigene).
+   `offen` ist die ID der geöffneten Liste, "alle" in der Übersicht, sonst null.
    Alle Änderungen laufen als Operationen, damit sie live synchronisiert werden können. */
-function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUngueltig) {
-  const ekRef = useRef(einkauf);
-  ekRef.current = einkauf;
+function useEinkaufSync({ einkauf, ekRef, setEinkauf, syncUrl, offen, sitzung, mitKonto, sitzungUngueltig }) {
+  const mitKontoRef = useRef(mitKonto);
+  mitKontoRef.current = mitKonto;
   const ungueltigRef = useRef(sitzungUngueltig);
   ungueltigRef.current = sitzungUngueltig;
   // 401 vom Server: Sitzung verwerfen, Abgleich pausiert. Ausstehende Änderungen bleiben in
@@ -2859,7 +2865,8 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
   const abgleichen = async (id) => {
     const l = ((ekRef.current || {}).listen || []).find(x => x.id === id);
     const s = l && l.sync;
-    if (!s || laeuft.current[id]) return;
+    // Neue Listen legt useListenKonto erst an; eigene ruhen, solange der Abgleich mit dem Konto aus ist
+    if (!s || s.neu || (s.privat && !mitKontoRef.current) || laeuft.current[id]) return;
     if (!ladeSitzung()) { markiere(id, false); return; } // pausiert bis zur Anmeldung
     if (typeof navigator !== "undefined" && !navigator.onLine) { markiere(id, false); return; }
     laeuft.current[id] = true;
@@ -2890,12 +2897,22 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
     setTimeout(() => abgleichen(id), 60);
   };
 
-  const syncIds = (einkauf.listen || []).filter(l => l.sync).map(l => l.id).join(",");
+  const syncIds = (einkauf.listen || []).filter(l => l.sync && !l.sync.neu).map(l => l.id).join(",");
+  const zuletzt = useRef({});
   useEffect(() => {
-    if (!aktiv || !syncIds || !sitzung) return;
-    const alle = () => syncIds.split(",").forEach(abgleichen);
-    alle();
-    const t = setInterval(alle, 4000);
+    if (!syncIds || !sitzung) return;
+    const nachsehen = (faellig) => syncIds.split(",").forEach(id => {
+      if (!faellig(id, Date.now() - (zuletzt.current[id] || 0))) return;
+      zuletzt.current[id] = Date.now();
+      abgleichen(id);
+    });
+    const alle = () => nachsehen(() => true);
+    const takt = (id) => id === offen ? TAKT_MS : offen === "alle" ? TAKT_UEBERSICHT_MS : TAKT_SONST_MS;
+    // Beim Öffnen einer Liste oder der Übersicht sofort, sonst erst, wenn es Zeit ist
+    nachsehen((id, seit) => id === offen || offen === "alle" || seit >= TAKT_SONST_MS);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") nachsehen((id, seit) => seit >= takt(id) - 100);
+    }, TAKT_MS);
     // Zurück in der App (Handy entsperrt, App gewechselt): sofort abgleichen
     const sichtbar = () => { if (document.visibilityState === "visible") alle(); };
     window.addEventListener("online", alle);
@@ -2905,9 +2922,68 @@ function useEinkaufSync(einkauf, setEinkauf, syncUrl, aktiv, sitzung, sitzungUng
       window.removeEventListener("online", alle);
       document.removeEventListener("visibilitychange", sichtbar);
     };
-  }, [aktiv, syncIds, syncUrl, sitzung]);
+  }, [offen, syncIds, syncUrl, sitzung, mitKonto]);
 
   return { verbunden, abgleichen, mutiere, pruefeAbmeldung, angemeldet: !!sitzung };
+}
+
+/* Welche Listen das Konto hat, samt Name und Status (Logik in listen-abgleich.mjs). Läuft wie der
+   Rezept-Abgleich beim Start, beim Zurückkehren, alle 30 s und kurz nach Änderungen. */
+function useListenKonto({ einkauf, ekRef, setEinkauf, server, sitzung, aktiv, pruefeAbmeldung, anderesKonto }) {
+  const laeuft = useRef(null);
+  const nochmal = useRef(false);
+  const fehlend = useRef(new Set());
+  const aktuell = useRef({});
+  aktuell.current = { server, sitzung, aktiv, setEinkauf, pruefeAbmeldung, anderesKonto };
+
+  const lauf = async () => {
+    const token = aktuell.current.sitzung;
+    try {
+      const { anderesKonto: fremd } = await listenAbgleichen({
+        anfrage: (pfad, body) => syncAnfrage(aktuell.current.server, pfad, { method: "POST", body: JSON.stringify(body) }),
+        lesen: () => ekRef.current,
+        schreiben: (fn) => aktuell.current.setEinkauf(fn),
+        angelegt: (statistik, artikel) => statistikAufheben(zeilenBeimTeilen(statistik, artikel)),
+        weiter: () => aktuell.current.sitzung === token && aktuell.current.aktiv,
+        fehlend: fehlend.current,
+      });
+      if (fremd && aktuell.current.sitzung === token) {
+        aktuell.current.setEinkauf(listenLoesen);
+        aktuell.current.anderesKonto(fremd);
+      }
+    } catch (e) { aktuell.current.pruefeAbmeldung(e); }
+  };
+  const jetzt = () => {
+    const c = aktuell.current;
+    if (!c.sitzung || !c.aktiv || (typeof navigator !== "undefined" && !navigator.onLine)) return Promise.resolve();
+    if (laeuft.current) { nochmal.current = true; return laeuft.current; }
+    laeuft.current = lauf().then(() => {
+      laeuft.current = null;
+      if (nochmal.current) { nochmal.current = false; return jetzt(); }
+    });
+    return laeuft.current;
+  };
+
+  useEffect(() => {
+    if (!sitzung || !aktiv) return;
+    jetzt();
+    const sichtbar = () => { if (document.visibilityState === "visible") jetzt(); };
+    const t = setInterval(sichtbar, ABGLEICH_ALLE_MS);
+    document.addEventListener("visibilitychange", sichtbar);
+    window.addEventListener("online", sichtbar);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", sichtbar);
+      window.removeEventListener("online", sichtbar);
+    };
+  }, [sitzung, aktiv, server]);
+  const offen = offenSchluessel(einkauf);
+  useEffect(() => {
+    if (!sitzung || !aktiv || !offen) return;
+    const t = setTimeout(jetzt, 1000);
+    return () => clearTimeout(t);
+  }, [offen]);
+  return jetzt;
 }
 
 /* Rezepte und Kategorien über das Konto abgleichen (Logik in abgleich.mjs).
@@ -3001,6 +3077,8 @@ function useRezeptSync({ sitzung, server, pausiert, rezepte, kategorien, lesen, 
     einschalten: () => { setStand({ ...ladeStand(), aktiv: true }); },
     ausschalten: () => { setStand({ ...ladeStand(), aktiv: false }); },
     geloescht: (id) => { setStand(loeschungMerken(ladeStand(), id)); },
+    /** Angemeldet ist ein anderes Konto als bisher: erst wieder abgleichen, wenn das bestätigt ist. */
+    anderesKonto: (konto) => { if (ladeStand().kiste !== konto) setStand(leererStand()); },
     vergessen: () => { try { localStorage.removeItem(P + "abgleich"); } catch (e) {} setStandState(leererStand()); },
   };
 }
@@ -3020,14 +3098,16 @@ function abgleichText(s) {
 }
 
 /* Einmalige Frage, solange auf diesem Gerät noch nichts entschieden ist */
-function AbgleichFrage({ sync, anzahl }) {
-  if (!sync.angemeldet || sync.entschieden || !anzahl) return null;
+function AbgleichFrage({ sync, anzahl, listen }) {
+  if (!sync.angemeldet || sync.entschieden || !(anzahl || listen)) return null;
+  const was = [anzahl && (anzahl === 1 ? "Dein Rezept" : "Deine " + anzahl + " Rezepte"),
+    listen && (listen === 1 ? "deine Einkaufsliste" : "deine " + listen + " Einkaufslisten")].filter(Boolean).join(" und ");
   return (
     <div className="panel" style={{ marginTop: 18 }}>
-      <h3>Rezepte auf allen Geräten?</h3>
+      <h3>Rezepte und Listen auf allen Geräten?</h3>
       <p className="klein ton" style={{ maxWidth: 560 }}>
-        {anzahl === 1 ? "Dein Rezept wird" : "Deine " + anzahl + " Rezepte werden"} mit deinem Konto verbunden und
-        sind dann auf jedem Gerät gleich, auf dem du angemeldet bist.
+        {was[0].toUpperCase() + was.slice(1)} {anzahl + listen === 1 ? "wird" : "werden"} mit deinem Konto verbunden und
+        {anzahl + listen === 1 ? " ist" : " sind"} dann auf jedem Gerät gleich, auf dem du angemeldet bist.
       </p>
       <div className="zeile" style={{ marginTop: 10, flexWrap: "wrap" }}>
         <button className="btn primaer" onClick={sync.einschalten}>Verbinden</button>
@@ -3083,7 +3163,7 @@ const mengeText = (a) => [fmtMenge(a.menge), a.einheit].filter(Boolean).join(" "
 // Was unter dem Namen steht: die Notiz. Einträge aus Rezepten haben noch Menge und Einheit, die stehen davor.
 const zusatzText = (a) => [mengeText(a), a.notiz].filter(Boolean).join(", ");
 function syncStatus(l, verbunden, angemeldet = true) {
-  if (!l.sync) return null;
+  if (!istGeteilt(l)) return null;
   const ok = angemeldet && verbunden[l.id] !== false;
   return (
     <span className="livestatus" style={{ color: ok ? "var(--gruen)" : "var(--rot)" }}>
@@ -3167,7 +3247,8 @@ function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, melde, syn
   const [blatt, setBlatt] = useState("menue");
   const [sicher, setSicher] = useState(null);
   const nameRef = useRef(null);
-  const s = liste.sync;
+  const s = liste.sync && !liste.sync.neu ? liste.sync : null;
+  const geteilt = istGeteilt(liste);
   const istAktiv = listeIstAktiv(liste);
   // Darstellung pro Liste, nur auf diesem Gerät (wird nicht synchronisiert)
   const alsKachel = liste.ansicht !== "liste";
@@ -3199,10 +3280,10 @@ function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, melde, syn
     <Blatt titel={liste.name} schliessen={schliessen}>
       <div className="menuegruppe">
         <MenueZeile icon="leute" text="Teilen und einladen" weiter onClick={() => setBlatt("teilen")}
-          info={!s ? null : !sync.angemeldet ? "Pausiert, bitte anmelden" : (sync.verbunden[liste.id] !== false ? "Live" : "Getrennt") + " · Code " + s.listeId} />
+          info={!s ? null : !geteilt ? "Bisher nur auf deinen Geräten" : !sync.angemeldet ? "Pausiert, bitte anmelden" : (sync.verbunden[liste.id] !== false ? "Live" : "Getrennt") + " · Code " + s.listeId} />
         {s && <MenueZeile icon="uhr" text="Verlauf" weiter onClick={() => setBlatt("verlauf")} />}
         <MenueZeile icon="balken" text="Statistik" weiter onClick={() => setBlatt("statistik")}
-          info={s ? "Wer schreibt was auf, wer hakt was ab" : "Was wie oft auf der Liste steht"} />
+          info={geteilt ? "Wer schreibt was auf, wer hakt was ab" : "Was wie oft auf der Liste steht"} />
       </div>
       <div className="menuegruppe">
         <div className="menuezeile">
@@ -3225,11 +3306,12 @@ function ListenMenue({ liste, sync, setEinkauf, umbenennen, loeschen, melde, syn
       <div className="menuegruppe">
         {liste.artikel.length > 0 && (
           <MenueZeile icon="leeren" rot text={sicher === "leeren" ? "Wirklich leeren?" : "Liste leeren"}
-            info={s && "Entfernt die Einträge für alle"}
+            info={geteilt && "Entfernt die Einträge für alle"}
             onClick={bestaetigt("leeren", () => sync.mutiere(liste.id, [{ typ: "leeren" }]))} />
         )}
         <MenueZeile icon="papierkorb" rot text={sicher === "loeschen" ? "Wirklich löschen?" : "Liste löschen"}
-          info={s && "Nur auf diesem Gerät, die anderen behalten sie"}
+          info={liste.konto ? (geteilt ? "Auf allen deinen Geräten, die anderen behalten sie" : "Auf allen deinen Geräten")
+            : geteilt && "Nur auf diesem Gerät, die anderen behalten sie"}
           onClick={bestaetigt("loeschen", () => loeschen(liste))} />
       </div>
     </Blatt>
@@ -3599,7 +3681,7 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, melde, zumAnmelden, sch
   const [laeuft, setLaeuft] = useState(false);
   const [sicher, setSicher] = useState(false);
   const { angemeldet } = sync;
-  const s = liste.sync;
+  const s = istGeteilt(liste) ? liste.sync : null;
   const verbunden = sync.verbunden[liste.id] !== false;
   const ausstehend = s ? (s.ausstehend || []).length : 0;
   const anfrage = (pfad, opts) => kontoAnfrage((u, i) => fetch(u, i), syncUrl, pfad, { token: ladeSitzung(), ...opts });
@@ -3611,6 +3693,16 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, melde, zumAnmelden, sch
   }, [angemeldet]);
   const starteGemeinsam = async () => {
     try {
+      // Steht die Liste schon im Konto, wird sie nur freigegeben
+      const imKonto = await sync.imKonto(liste.id);
+      if (imKonto) {
+        setEinkauf(prev => listeAktualisieren(prev, liste.id, l => {
+          const { privat, ...rest } = l.sync;
+          return { ...l, sync: rest };
+        }));
+        melde("Gemeinsame Liste gestartet – teile die Einladung.");
+        return;
+      }
       const res = await erstelleListe(syncUrl, liste.artikel);
       statistikAufheben(zeilenBeimTeilen(liste.statistik, res.artikel));
       setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({
@@ -3624,7 +3716,8 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, melde, zumAnmelden, sch
   };
   const verlassen = () => {
     if (!sicher) { setSicher(true); return; }
-    setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, sync: null })));
+    // Die Kopie ist eine neue eigene Liste
+    setEinkauf(prev => listeAktualisieren(austragenMerken(prev, liste), liste.id, ({ konto, ...l }) => ({ ...l, sync: null })));
     melde("„" + liste.name + "“ wird nicht mehr abgeglichen.");
     schliessen();
   };
@@ -3705,7 +3798,7 @@ function TeilenSheet({ liste, sync, setEinkauf, syncUrl, melde, zumAnmelden, sch
         <div className="menuegruppe" style={{ marginTop: 18 }}>
           {angemeldet && <MenueZeile icon="uhr" text="Jetzt aktualisieren" onClick={() => sync.abgleichen(liste.id)} />}
           <MenueZeile icon="leute" rot text={sicher ? "Wirklich verlassen?" : "Gemeinsame Liste verlassen"}
-            info="Die Liste bleibt als Kopie auf diesem Gerät" onClick={verlassen} />
+            info={liste.konto ? "Du behältst eine eigene Kopie" : "Die Liste bleibt als Kopie auf diesem Gerät"} onClick={verlassen} />
         </div>
       )}
     </Blatt>
@@ -4102,9 +4195,9 @@ function StatistikAnzeige({ zeilen, mitPersonen }) {
 }
 const StatistikLaedt = () => <p style={{ textAlign: "center" }}><span className="spinner" style={{ display: "inline-block" }} /></p>;
 
-/* Statistik einer Liste. Geteilte Listen zählt der Server (nur online), eigene das Gerät. */
+/* Statistik einer Liste. Listen auf dem Server zählt der Server (nur online), alle anderen das Gerät. */
 function StatistikSheet({ liste, syncUrl, sync, schliessen }) {
-  const s = liste.sync;
+  const s = liste.sync && !liste.sync.neu ? liste.sync : null;
   const [geladen, setGeladen] = useState(null);
   const [status, setStatus] = useState(s && sync.angemeldet ? "laedt" : "fertig");
   const laden = async () => {
@@ -4123,17 +4216,17 @@ function StatistikSheet({ liste, syncUrl, sync, schliessen }) {
   return (
     <Blatt titel="Statistik" schliessen={schliessen}>
       {s && !sync.angemeldet ? (
-        <p className="klein ton">Die Statistik geteilter Listen gibt es nur angemeldet (Mehr → Einstellungen → Konto).</p>
+        <p className="klein ton">Die Statistik dieser Liste gibt es nur angemeldet (Mehr → Einstellungen → Konto).</p>
       ) : status === "laedt" ? <StatistikLaedt /> : status === "offline" ? (
         <p className="klein ton">Statistik nur online – sobald du wieder verbunden bist, kannst du sie hier sehen.</p>
       ) : status === "fehler" ? (
         <p className="klein ton">Die Statistik konnte nicht geladen werden.{" "}
           <button className="btn leise klein" onClick={laden}>Erneut versuchen</button></p>
       ) : <>
-        <StatistikAnzeige zeilen={statistik ? statistik.zeilen : []} mitPersonen={!!s} />
+        <StatistikAnzeige zeilen={statistik ? statistik.zeilen : []} mitPersonen={istGeteilt(liste)} />
         <p className="klein ton" style={{ marginTop: 12 }}>
           {statistik && "Gezählt seit " + new Date(statistik.seit).toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }) + ". "}
-          {s && "Alle, die bei der Liste mitmachen, sehen diese Statistik. "}
+          {istGeteilt(liste) && "Alle, die bei der Liste mitmachen, sehen diese Statistik. "}
           Wird die Liste gelöscht, bleibt dein Anteil unter „Meine Statistik“ in der Übersicht erhalten.
         </p>
       </>}
@@ -4158,9 +4251,9 @@ function MeineStatistikSheet({ einkauf, setEinkauf, syncUrl, sync, schliessen })
         <StatistikAnzeige zeilen={konto || geraeteZeilen(einkauf)} />
         <p className="klein ton" style={{ marginTop: 12 }}>
           {konto ? "Alles, was du aufgeschrieben und abgehakt hast, auch in gelöschten Listen. Nur du siehst diese Übersicht."
-            : status === "fehler" ? <>Dein Konto ist gerade nicht erreichbar, hier steht nur, was dieses Gerät in eigenen Listen gezählt hat.{" "}
+            : status === "fehler" ? <>Dein Konto ist gerade nicht erreichbar, hier steht nur, was dieses Gerät selbst gezählt hat.{" "}
               <button className="btn leise klein" onClick={laden}>Erneut versuchen</button></>
-              : "Eigene Listen auf diesem Gerät, auch gelöschte. Angemeldet kommen geteilte Listen und andere Geräte dazu."}
+              : "Eigene Listen auf diesem Gerät, auch gelöschte. Angemeldet kommen die Listen und Geräte deines Kontos dazu."}
         </p>
       </>}
     </Blatt>
@@ -4170,7 +4263,7 @@ function MeineStatistikSheet({ einkauf, setEinkauf, syncUrl, sync, schliessen })
 /* ---------- Konto ----------
    Anlegen per Einladungslink, Anmelden mit Benutzername und Passwort, Kontoseite.
    Ohne Konto funktioniert die App wie bisher; alle Daten bleiben lokal auf dem Gerät. */
-function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, aktivitaetLoesen, anzahlRezepte }) {
+function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemeldet, syncUrl, online, melde, zurueck, setModus, rezeptSync, kontoLoesen, anzahlRezepte }) {
   const server = (einladung && einladung.server) || (ruecksetzen && ruecksetzen.server) || syncUrl;
   const anfrage = async (pfad, opts = {}) => {
     const r = await kontoAnfrage((u, i) => fetch(u, i), server, pfad, { token: opts.ohneToken ? undefined : sitzung, ...opts });
@@ -4182,7 +4275,7 @@ function KontoView({ modus, einladung, ruecksetzen, sitzung, setSitzung, abgemel
   if (!sitzung || modus === "anmelden") return <KontoAnmelden anfrage={anfrage} server={server} setSitzung={setSitzung} online={online} fertig={() => setModus("uebersicht")} zurueck={zurueck} />;
   if (modus === "mitglieder") return <MitgliederVerwalten anfrage={anfrage} server={server} online={online} melde={melde} zurueck={() => setModus("uebersicht")} />;
   return <KontoUebersicht anfrage={anfrage} server={server} sitzung={sitzung} setSitzung={setSitzung} online={online} melde={melde} zurueck={zurueck}
-    rezeptSync={rezeptSync} aktivitaetLoesen={aktivitaetLoesen} anzahlRezepte={anzahlRezepte}
+    rezeptSync={rezeptSync} kontoLoesen={kontoLoesen} anzahlRezepte={anzahlRezepte}
     mitglieder={() => { setModus("mitglieder"); scrolleZu(0); }} />;
 }
 
@@ -4677,7 +4770,7 @@ function PasswortPanel({ nutzer, anfrage, online, melde, geaendert }) {
   );
 }
 
-function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck, mitglieder, rezeptSync, aktivitaetLoesen, anzahlRezepte }) {
+function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, zurueck, mitglieder, rezeptSync, kontoLoesen, anzahlRezepte }) {
   const [konto, setKonto] = useState(null);
   const [fehler, setFehler] = useState("");
   const [sicher, setSicher] = useState(null);
@@ -4748,7 +4841,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
     setSitzung("");
     sichereKontoServer("");
     rezeptSync.vergessen();
-    aktivitaetLoesen();
+    kontoLoesen();
     melde("Dein Konto wurde gelöscht. Deine Daten auf diesem Gerät sind noch da.");
     zurueck();
   };
@@ -4803,7 +4896,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
       <PasswortPanel key={nutzer.benutzername || "neu"} nutzer={nutzer} anfrage={anfrage} online={online} melde={melde} geaendert={laden} />
 
       <div className="panel">
-        <h3>Rezepte auf allen Geräten</h3>
+        <h3>Rezepte und Listen auf allen Geräten</h3>
         {rezeptSync.aktiv ? <>
           <p className="klein ton" role="status" style={{ maxWidth: 560 }}>{abgleichText(rezeptSync)}</p>
           <div className="zeile" style={{ marginTop: 10, flexWrap: "wrap" }}>
@@ -4812,10 +4905,10 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
           </div>
         </> : <>
           <p className="klein ton" style={{ maxWidth: 560 }}>
-            Aus. Beim Einschalten werden {anzahlRezepte === 1 ? "dein Rezept" : "deine " + anzahlRezepte + " Rezepte"} und
-            die Kategorien samt Kochstatistik mit dem Konto verbunden. Einkaufslisten teilst du weiterhin in der jeweiligen Liste.
+            Aus. Beim Einschalten werden {anzahlRezepte === 1 ? "dein Rezept" : "deine " + anzahlRezepte + " Rezepte"} ,
+            Kategorien, Einkaufslisten und die Kochstatistik mit dem Konto verbunden. Geteilte Listen gleichen sich auch ohne das ab.
           </p>
-          <button className="btn primaer" style={{ marginTop: 10 }} onClick={rezeptSync.einschalten}>Rezepte abgleichen</button>
+          <button className="btn primaer" style={{ marginTop: 10 }} onClick={rezeptSync.einschalten}>Mit dem Konto abgleichen</button>
         </>}
       </div>
 
@@ -4925,7 +5018,7 @@ function KontoUebersicht({ anfrage, server, sitzung, setSitzung, online, melde, 
       <div className="panel">
         <h3>Konto löschen</h3>
         <p className="klein ton" style={{ maxWidth: 560 }}>
-          Löscht dein Konto mit allen Anmeldungen, Passkeys, abgeglichenen Rezepten, deiner Einkaufs- und Kochstatistik auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
+          Löscht dein Konto mit allen Anmeldungen, Passkeys, abgeglichenen Rezepten und eigenen Einkaufslisten, deiner Einkaufs- und Kochstatistik auf dem Server. In geteilten Listen bleibt dein Name im Verlauf stehen.
           Rezepte und Listen auf diesem Gerät bleiben erhalten.
         </p>
         <button className="btn gefahr" disabled={beschaeftigt || !online} onClick={bestaetigt("loeschen", kontoLoeschen)}>
@@ -5361,12 +5454,12 @@ function EinstellungenView({ timerPush, kiAktiv, setKiAktiv, apiKey, speichernKe
         <div className="panel">
           <h3>Konto</h3>
           {sitzung ? <>
-            <p className="klein ton" style={{ maxWidth: 560 }}>Du bist angemeldet. Gemeinsame Listen synchronisieren, im Verlauf steht dein Name.</p>
+            <p className="klein ton" style={{ maxWidth: 560 }}>Du bist angemeldet. Rezepte und Einkaufslisten gleichst du über dein Konto ab, im Verlauf der Listen steht dein Name.</p>
             <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("uebersicht")}>Konto verwalten</button>
           </> : <>
             <p className="klein ton" style={{ maxWidth: 560 }}>
               Nicht angemeldet. Rezepte und Listen funktionieren auf diesem Gerät auch ohne Konto; zum Teilen und
-              Synchronisieren von Listen brauchst du eins. Konten gibt es nur per Einladung.
+              für den Abgleich mit anderen Geräten brauchst du eins. Konten gibt es nur per Einladung.
             </p>
             <button className="btn primaer" style={{ marginTop: 10 }} onClick={() => zumKonto("anmelden")}>Anmelden</button>
           </>}
@@ -5557,16 +5650,18 @@ export default function App() {
   // Immer der neueste Stand, auch nach einem await oder wenn gerade der Abgleich geschrieben hat
   const rezepteRef = useRef(rezepte);
   const kategorienRef = useRef(kategorien);
+  const einkaufRef = useRef(einkauf);
   const nichtGesichert = useRef(false);
   const uebernehmeRezepte = (neu) => { rezepteRef.current = neu; setRezepte(neu); };
   const uebernehmeKategorien = (neu) => { kategorienRef.current = neu; setKategorien(neu); };
+  const uebernehmeEinkauf = (neu) => { einkaufRef.current = neu; setEinkaufState(neu); };
 
   useEffect(() => {
     (async () => {
       const d = await ladeAlles();
       uebernehmeRezepte(Array.isArray(d.rezepte) ? d.rezepte : []);
       uebernehmeKategorien(Array.isArray(d.kategorien) ? d.kategorien : []);
-      setEinkaufState(d.einkauf && Array.isArray(d.einkauf.listen) ? d.einkauf : { listen: [] });
+      uebernehmeEinkauf(d.einkauf && Array.isArray(d.einkauf.listen) ? d.einkauf : { listen: [] });
       setGeladen(true);
     })();
   }, []);
@@ -5625,9 +5720,10 @@ export default function App() {
   useEffect(() => {
     // Ein zweiter Tab hat gespeichert: seinen Stand übernehmen, damit nichts Altes zurückgeschrieben wird
     const andererTab = (e) => {
-      if (e.key !== P + "rezepte" && e.key !== P + "kategorien") return;
+      if (![P + "rezepte", P + "kategorien", P + "einkauf"].includes(e.key)) return;
       try {
         const wert = JSON.parse(e.newValue);
+        if (e.key === P + "einkauf") { if (wert) uebernehmeEinkauf(normalisiereEinkauf(wert)); return; }
         if (!Array.isArray(wert)) return;
         if (e.key === P + "rezepte") uebernehmeRezepte(wert.map(normalisiereRezept));
         else uebernehmeKategorien(wert);
@@ -5663,11 +5759,12 @@ export default function App() {
   };
   const setRezeptAnsicht = (a) => { const n = normalisiereRezeptAnsicht(a); setRezeptAnsichtState(n); sichereRezeptAnsicht(n); };
   const speichereKategorien = (neu) => { uebernehmeKategorien(neu); speichere("kategorien", neu); };
-  const setEinkauf = (neu) => setEinkaufState(prev => {
-    const wert = typeof neu === "function" ? neu(prev) : neu;
+  const setEinkauf = (neu) => {
+    const wert = typeof neu === "function" ? neu(einkaufRef.current) : neu;
+    if (wert === einkaufRef.current) return;
+    uebernehmeEinkauf(wert);
     speichere("einkauf", wert);
-    return wert;
-  });
+  };
   const speichernKey = (k) => { setApiKey(k); sichereApiKey(k); };
   const speichernOpenAiKey = (k) => { setOpenAiKey(k); sichereOpenAiKey(k); };
   const setAnbieter = (a) => { setAnbieterState(a); sichereAnbieter(a); };
@@ -5825,7 +5922,7 @@ export default function App() {
   const listeUmbenennen = (liste, name) => setEinkauf(prev => listeAktualisieren(prev, liste.id, l => ({ ...l, name })));
   const listeLoeschen = (liste) => {
     if (liste.statistik) statistikAufheben(liste.statistik.zeilen);
-    setEinkauf(prev => ({ ...prev, listen: prev.listen.filter(l => l.id !== liste.id) }));
+    setEinkauf(prev => ({ ...austragenMerken(prev, liste), listen: prev.listen.filter(l => l.id !== liste.id) }));
     zeigeToast("Liste „" + liste.name + "“ gelöscht.");
   };
   const backupExport = async () => {
@@ -5844,10 +5941,10 @@ export default function App() {
       const j = JSON.parse(await file.text());
       const backup = leseBackup(j);
       if (!backup) throw new Error("kein Rezeptkiste-Backup erkannt");
-      const neu = backupZusammenfuehren({ rezepte: rezepteRef.current, kategorien, einkauf }, backup);
+      const neu = backupZusammenfuehren({ rezepte: rezepteRef.current, kategorien, einkauf: einkaufRef.current }, backup);
       const gesichert = speichereRezepte(() => neu.rezepte);
       if (neu.kategorien !== kategorien) speichereKategorien(neu.kategorien);
-      if (neu.einkauf !== einkauf) setEinkauf(neu.einkauf);
+      setEinkauf(neu.einkauf);
       aktivitaet.aendern(a => ausBackup(a, backup.aktivitaet));
       if (gesichert) zeigeToast(neu.anzahl + " Rezepte übernommen (mit vorhandenen zusammengeführt).");
     } catch (e) {
@@ -5866,17 +5963,6 @@ export default function App() {
   const aktuelles = view.id ? rezepte.find(r => r.id === view.id) : null;
   const imEinkauf = view.name === "einkauf" || view.name === "einkaufListe";
   const syncUrl = kontoServer();
-  const einkaufSync = useEinkaufSync(einkauf, setEinkauf, syncUrl, imEinkauf, sitzung, () => {
-    setSitzung("");
-    zeigeToast("Du wurdest abgemeldet. Gemeinsame Listen sind pausiert, deine Änderungen bleiben gespeichert.");
-  });
-  // Eigene Zählung ans Konto geben, damit sie auch ein verlorenes Gerät übersteht. Fehler: nächstes Mal.
-  useEffect(() => {
-    if (!geladen || !sitzung) return;
-    const zeilen = geraeteZeilen(einkauf);
-    if (!zeilen.length || ladeGeraeteStatistik().gesendet === streuwert(JSON.stringify(zeilen))) return;
-    meineStatistik(syncUrl, einkauf, setEinkauf).catch(einkaufSync.pruefeAbmeldung);
-  }, [geladen, sitzung, view.name]);
   const rezeptSync = useRezeptSync({
     sitzung: geladen ? sitzung : "", server: syncUrl, rezepte, kategorien,
     // Während bearbeitet wird, ruht der Abgleich: so merkt das Speichern, wenn es woanders eine neuere Fassung gibt
@@ -5890,6 +5976,35 @@ export default function App() {
     sitzungUngueltig: () => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Änderungen bleiben auf diesem Gerät."); },
     melde: zeigeToast,
   });
+  const listenOnline = geladen ? sitzung : "";
+  const einkaufSync = useEinkaufSync({
+    einkauf, ekRef: einkaufRef, setEinkauf, syncUrl, sitzung: listenOnline, mitKonto: rezeptSync.aktiv,
+    offen: view.name === "einkaufListe" ? view.listeId : view.name === "einkauf" ? "alle" : null,
+    sitzungUngueltig: () => {
+      setSitzung("");
+      zeigeToast("Du wurdest abgemeldet. Der Abgleich deiner Listen ist pausiert, deine Änderungen bleiben gespeichert.");
+    },
+  });
+  const listenJetzt = useListenKonto({
+    einkauf, ekRef: einkaufRef, setEinkauf, server: syncUrl, sitzung: listenOnline, aktiv: rezeptSync.aktiv,
+    pruefeAbmeldung: einkaufSync.pruefeAbmeldung, anderesKonto: rezeptSync.anderesKonto,
+  });
+  // Steht die Liste im Konto? Eine gerade erst angelegte wird vorher noch gemeldet.
+  einkaufSync.imKonto = async (id) => {
+    const finde = () => einkaufRef.current.listen.find(l => l.id === id);
+    if (!rezeptSync.aktiv) { const l = finde(); return !!(l && l.sync && !l.sync.neu); }
+    if (anzulegen(einkaufRef.current).some(l => l.id === id)) await listenJetzt();
+    const l = finde();
+    if (!l || !l.sync || l.sync.neu) throw new Error("Bitte gleich noch einmal versuchen");
+    return true;
+  };
+  // Eigene Zählung ans Konto geben, damit sie auch ein verlorenes Gerät übersteht. Fehler: nächstes Mal.
+  useEffect(() => {
+    if (!geladen || !sitzung) return;
+    const zeilen = geraeteZeilen(einkauf);
+    if (!zeilen.length || ladeGeraeteStatistik().gesendet === streuwert(JSON.stringify(zeilen))) return;
+    meineStatistik(syncUrl, einkauf, setEinkauf).catch(einkaufSync.pruefeAbmeldung);
+  }, [geladen, sitzung, view.name]);
   const aktivitaet = useAktivitaet({
     geladen, rezepte, einkauf, setEinkauf, sitzung, mitKonto: rezeptSync.aktiv, server: syncUrl, online,
     seite: view.name, pruefeAbmeldung: einkaufSync.pruefeAbmeldung,
@@ -5905,10 +6020,10 @@ export default function App() {
     const f = aktivitaet.gekocht(rezept);
     return levelAktiv ? f : null;
   };
-  // Ein Gerät ohne Rezepte braucht keine Rückfrage
+  // Ein Gerät ohne Rezepte und Listen braucht keine Rückfrage
   useEffect(() => {
-    if (geladen && sitzung && !rezeptSync.entschieden && !rezepte.length) rezeptSync.einschalten();
-  }, [geladen, sitzung, rezeptSync.entschieden, rezepte.length]);
+    if (geladen && sitzung && !rezeptSync.entschieden && !rezepte.length && !einkauf.listen.length) rezeptSync.einschalten();
+  }, [geladen, sitzung, rezeptSync.entschieden, rezepte.length, einkauf.listen.length]);
   const zumAnmelden = () => gehe({ name: "konto", modus: "anmelden" });
   // Nach dem Anmelden: einer gemerkten Einladung zu einer gemeinsamen Liste beitreten
   const legtKontoAn = view.name === "konto" && view.modus === "anlegen"; // erst das Konto fertig anlegen
@@ -6004,7 +6119,7 @@ export default function App() {
         {!geladen ? (
           <div className="leer"><div className="spinner" /><p>Rezepte werden geladen …</p></div>
         ) : view.name === "start" ? (
-          <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
+          <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} listen={einkauf.listen.length} />
           <StartView kiAktiv={kiAktiv} rezepte={rezepte} start={start} setStart={setStart} einkauf={einkauf} zuletzt={zuletzt}
             oeffnen={(id) => gehe({ name: "detail", id })}
             zurListe={() => gehe({ name: "liste" })}
@@ -6015,7 +6130,7 @@ export default function App() {
         ) : view.name === "level" ? (
           <LevelView level={aktivitaet.level} akt={aktivitaet.akt} rezepte={rezepte} />
         ) : view.name === "liste" ? (
-          <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} />
+          <><AbgleichFrage sync={rezeptSync} anzahl={rezepte.length} listen={einkauf.listen.length} />
           <ListeView filter={rezeptFilter} setFilter={setRezeptFilter} kiAktiv={kiAktiv} rezepte={rezepte} ansicht={rezeptAnsicht} setAnsicht={setRezeptAnsicht}
             oeffnen={(id) => gehe({ name: "detail", id })}
             neu={() => gehe({ name: "neu" })}
@@ -6088,7 +6203,7 @@ export default function App() {
         ) : view.name === "konto" ? (
           <KontoView key={view.modus} modus={view.modus} einladung={view.einladung} ruecksetzen={view.ruecksetzen} sitzung={sitzung} setSitzung={setSitzung}
             abgemeldet={() => { setSitzung(""); zeigeToast("Du wurdest abgemeldet. Deine Daten auf diesem Gerät sind noch da."); ersetzen({ name: "konto", modus: "anmelden" }); }}
-            syncUrl={syncUrl} online={online} melde={zeigeToast} rezeptSync={rezeptSync} aktivitaetLoesen={() => aktivitaet.aendern(vomKontoLoesen)} anzahlRezepte={rezepte.length}
+            syncUrl={syncUrl} online={online} melde={zeigeToast} rezeptSync={rezeptSync} kontoLoesen={() => { aktivitaet.aendern(vomKontoLoesen); setEinkauf(listenLoesen); }} anzahlRezepte={rezepte.length}
             setModus={(modus) => modus === "mitglieder" ? gehe({ name: "konto", modus })
               : view.modus === "mitglieder" ? zurueckZu({ name: "konto", modus }) : ersetzen({ name: "konto", modus })}
             zurueck={() => zurueckZu({ name: "einstellungen" })} />

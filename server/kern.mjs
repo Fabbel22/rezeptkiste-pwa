@@ -198,8 +198,9 @@ export function kontoVergessen(liste, nutzerId) {
   };
 }
 
+/** dauerhaft: Die Liste steht in einem Konto und bleibt, bis sie dort entfernt wird. */
 export function istAbgelaufen(liste, jetzt = Date.now()) {
-  return (liste.aktualisiert || 0) < jetzt - AUFBEWAHRUNG_MS;
+  return !liste.dauerhaft && (liste.aktualisiert || 0) < jetzt - AUFBEWAHRUNG_MS;
 }
 
 /** Wandelt den Text einer Anfrage in JSON um, mit Größenlimit. Wirft bei Fehlern. */

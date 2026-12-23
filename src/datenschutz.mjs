@@ -49,13 +49,14 @@ export function datenschutzText(v = VERANTWORTLICHER) {
     { titel: "Was du mit Konto abgleichst und teilst", absaetze: [
       [
         "Rezepte samt Titelbild, Kategorien und Kochstatistik, wenn du den Abgleich eingeschaltet hast. Sie bleiben, bis du sie löschst oder dein Konto löschst.",
+        "Eigene Einkaufslisten mit Name und Einträgen, wenn du den Abgleich eingeschaltet hast. Dazu gehören wie bei gemeinsamen Listen ein Verlauf und eine Statistik. Sie bleiben, bis du die Liste oder dein Konto löschst.",
         "Einkaufsstatistik: was du wie oft aufschreibst und abhakst, je Monat. Sie wird mit dem Konto abgeglichen, sobald du angemeldet bist, und bleibt bis zum Löschen des Kontos.",
-        "Gemeinsame Einkaufslisten: Einträge, ein Verlauf und eine Statistik mit deinem Namen. Das sehen alle, die an der Liste teilnehmen. Der Verlauf umfasst höchstens 500 Änderungen aus 90 Tagen. Die Liste wird 90 Tage nach der letzten Änderung gelöscht.",
+        "Gemeinsame Einkaufslisten: Einträge, ein Verlauf und eine Statistik mit deinem Namen. Das sehen alle, die an der Liste teilnehmen. Der Verlauf umfasst höchstens 500 Änderungen aus 90 Tagen. Der Server merkt sich, welche Listen zu deinem Konto gehören. Ist eine Liste mit keinem Konto mehr verbunden, wird sie gelöscht, wenn sie danach 90 Tage lang niemand ändert.",
         "Rezepte, die du per Link teilst: Wer den Link hat, kann eine Kopie des Rezepts 30 Tage lang ohne Konto ansehen. Du kannst das Teilen jederzeit beenden.",
       ],
     ] },
     { titel: "Server bei Cloudflare", absaetze: [
-      "Server und Datenbank betreibt Cloudflare, Inc. (USA) in unserem Auftrag. Die Konten-Datenbank liegt in der EU. Gemeinsame Listen und gestellte Timer liegen in einem Rechenzentrum nahe dem Ort, an dem sie angelegt wurden; auf die EU sind sie nicht festgelegt.",
+      "Server und Datenbank betreibt Cloudflare, Inc. (USA) in unserem Auftrag. Die Konten-Datenbank liegt in der EU. Einkaufslisten und gestellte Timer liegen in einem Rechenzentrum nahe dem Ort, an dem sie angelegt wurden; auf die EU sind sie nicht festgelegt.",
       "Um deine Anfragen zu beantworten, verarbeitet Cloudflare deine IP-Adresse. Ein Protokoll der einzelnen Anfragen speichern wir nicht. Nur bei Fehlern entsteht eine technische Meldung, die Angaben zur Anfrage enthalten kann und nach höchstens 7 Tagen gelöscht wird; sie dient der Fehlersuche und Sicherheit (Art. 6 Abs. 1 Buchst. f DSGVO). Gelöschte Daten können noch bis zu 30 Tage in Sicherungen enthalten sein.",
     ] },
     { titel: "Mitteilungen für Kochtimer", absaetze: [
@@ -73,7 +74,7 @@ export function datenschutzText(v = VERANTWORTLICHER) {
       "Cloudflare und GitHub sind nach dem EU-US Data Privacy Framework zertifiziert, für das ein Angemessenheitsbeschluss der EU-Kommission besteht (Art. 45 DSGVO). Ergänzend sehen beide Standardvertragsklauseln vor, siehe [Cloudflare](https://www.cloudflare.com/cloudflare-customer-dpa/) und [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).",
     ] },
     { titel: "Konto löschen", absaetze: [
-      "Unter „Konto“ kannst du dein Konto jederzeit selbst löschen. Dann werden Name, E-Mail-Adresse, Zugangsdaten, abgeglichene Rezepte, Statistiken und geteilte Links gelöscht. Zurück bleibt eine Zeile ohne Namen mit einer zufälligen Kennung und den Zeitpunkten.",
+      "Unter „Konto“ kannst du dein Konto jederzeit selbst löschen. Dann werden Name, E-Mail-Adresse, Zugangsdaten, abgeglichene Rezepte, eigene Einkaufslisten, Statistiken und geteilte Links gelöscht. Zurück bleibt eine Zeile ohne Namen mit einer zufälligen Kennung und den Zeitpunkten.",
       "In gemeinsamen Einkaufslisten bleiben deine Einträge stehen, im Verlauf und in der Statistik steht statt deines Namens „Gelöschter Nutzer“. Dafür merkt sich der Server, in welchen Listen dein Name vorkommt. Daten auf deinem Gerät löschst du dort selbst.",
     ] },
     { titel: "Deine Rechte", absaetze: [
