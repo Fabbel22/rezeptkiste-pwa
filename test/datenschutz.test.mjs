@@ -22,7 +22,7 @@ test("Der Text nennt den Verantwortlichen und die Fristen aus dem Code", () => {
   const tage = (ms) => ms / (24 * 3600 * 1000) + " Tage";
   for (const satz of [
     `gültig bis ${tage(SITZUNG_MS)} nach der letzten Nutzung`, `gültig sind sie ${tage(EINLADUNG_MS)}`,
-    `höchstens ${HISTORIE_MAX} Änderungen aus ${tage(AUFBEWAHRUNG_MS)}n`, `wird ${tage(AUFBEWAHRUNG_MS)} nach der letzten Änderung gelöscht`,
+    `höchstens ${HISTORIE_MAX} Änderungen aus ${tage(AUFBEWAHRUNG_MS)}n`, `wenn sie danach ${tage(AUFBEWAHRUNG_MS)} lang niemand ändert`,
     `Rezepts ${tage(TEILEN_MS)} lang`,
   ]) assert.ok(text.includes(satz), satz);
 });

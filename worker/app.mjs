@@ -5,7 +5,8 @@
    Jede gemeinsame Liste ist ein eigenes Durable Object (SQLite-basiert, läuft im
    kostenlosen Workers-Plan). Das Objekt verarbeitet Anfragen nacheinander, gleichzeitige
    Änderungen mehrerer Geräte können sich also nicht gegenseitig überschreiben.
-   Nach 90 Tagen ohne Änderung löscht ein Alarm die Liste. */
+   Nach 90 Tagen ohne Änderung löscht ein Alarm die Liste, außer sie steht in einem Konto
+   (dauerhaft, siehe konto-listen.mjs). */
 import {
   AUFBEWAHRUNG_MS, MAX_BODY, bestimmeAkteur, historieSeite, istAbgelaufen, istGueltigeListeId, listeAendern,
   kontenInListe, kontoVergessen, neueListe, neueListeId, parseBody, statistikAntwort, statistikVon,
@@ -14,6 +15,7 @@ import { bearbeiteKonto, corsHeader, kontoZurAnfrage } from "./konto.mjs";
 import { bearbeiteRezeptSync } from "./rezepte.mjs";
 import { bearbeiteStatistik, statistikMerken } from "./statistik.mjs";
 import { bearbeiteAktivitaet } from "./aktivitaet.mjs";
+import { bearbeiteKontoListen } from "./konto-listen.mjs";
 import { bearbeiteTeilen } from "./teilen.mjs";
 import { bearbeiteWecker } from "./wecker.mjs";
 import { geaenderteZeilen } from "../server/statistik.mjs";
@@ -34,6 +36,9 @@ export async function bearbeiteAnfrage(request, env, ctx) {
 
   // Rezept-Abgleich über das Konto (siehe rezepte.mjs)
   if (teile[0] === "api" && teile[1] === "sync" && teile.length === 2) return bearbeiteRezeptSync(request, env);
+
+  // Welche Einkaufslisten ein Konto hat (siehe konto-listen.mjs)
+  if (teile[0] === "api" && teile[1] === "konto-listen" && teile.length <= 3) return bearbeiteKontoListen(request, env, ctx);
 
   // Rezepte per Link teilen (siehe teilen.mjs)
   if (teile[0] === "api" && teile[1] === "teilen") return bearbeiteTeilen(request, env);
@@ -174,9 +179,22 @@ export class ListenLogik {
 
     if (aktion === "erstellen") {
       if (liste) return { status: 409, antwort: { fehler: "Liste existiert schon" } };
-      liste = neueListe(daten.artikel, Date.now(), daten.akteur);
+      liste = { ...neueListe(daten.artikel, Date.now(), daten.akteur), ...(daten.dauerhaft ? { dauerhaft: true } : {}) };
     } else if (!liste) {
       return { status: 404, antwort: { fehler: "Liste nicht gefunden" } };
+    } else if (aktion === "loeschen") {
+      await this.aufraeumen();
+      return { status: 200 };
+    } else if (aktion === "behalten") {
+      if (!liste.dauerhaft) await speicher.put("liste", { ...liste, dauerhaft: true });
+      return { status: 200, antwort: { version: liste.version }, gezaehlt: gezaehlt() };
+    } else if (aktion === "loslassen") {
+      // Steht in keinem Konto mehr: Die Frist beginnt jetzt, falls noch jemand mit dem Code dabei ist
+      const { dauerhaft, ...rest } = liste;
+      liste = { ...rest, aktualisiert: Date.now() };
+      await speicher.put("liste", liste);
+      await speicher.setAlarm(liste.aktualisiert + AUFBEWAHRUNG_MS);
+      return { status: 200 };
     } else if (aktion === "ops") {
       liste = listeAendern(liste, daten.ops, Date.now(), daten.akteur);
     } else if (aktion === "historie") {
@@ -195,6 +213,6 @@ export class ListenLogik {
   async alarm() {
     const liste = await this.ctx.storage.get("liste");
     if (!liste || istAbgelaufen(liste)) await this.aufraeumen();
-    else await this.ctx.storage.setAlarm(liste.aktualisiert + AUFBEWAHRUNG_MS);
+    else if (!liste.dauerhaft) await this.ctx.storage.setAlarm(liste.aktualisiert + AUFBEWAHRUNG_MS);
   }
 }

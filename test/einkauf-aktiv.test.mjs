@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   neueEinkaufsliste, listeIstAktiv, aktiveListen, inaktiveListen, listeAktivSetzen, offeneArtikel,
-  aktiveEinkaufsliste, migriereDaten, normalisiereListe, normalisiereEinkauf, backupZusammenfuehren,
+  offeneEinkaufslisten, migriereDaten, normalisiereListe, normalisiereEinkauf, backupZusammenfuehren,
   abgleichUebernehmen, listeAktualisieren,
 } from "../src/logik.mjs";
 
@@ -43,9 +43,9 @@ test("Badge zählt nur offene Artikel aktiver Listen", () => {
 
 test("Schnellzugriff der Startseite zeigt keine inaktive Liste", () => {
   const e = beispiel();
-  assert.equal(aktiveEinkaufsliste(e).id, "g");
-  assert.equal(aktiveEinkaufsliste(listeAktivSetzen(e, "g", false)).id, "w");
-  assert.equal(aktiveEinkaufsliste(listeAktivSetzen(listeAktivSetzen(e, "g", false), "w", false)), null);
+  assert.equal(offeneEinkaufslisten(e).map((l) => l.id).join(), "g,w");
+  assert.equal(offeneEinkaufslisten(listeAktivSetzen(e, "g", false)).map((l) => l.id).join(), "w");
+  assert.deepEqual(offeneEinkaufslisten(listeAktivSetzen(listeAktivSetzen(e, "g", false), "w", false)), []);
 });
 
 test("normalisiereListe: nur `inaktiv: true` zählt, alles andere ist aktiv", () => {

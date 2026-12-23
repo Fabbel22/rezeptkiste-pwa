@@ -169,11 +169,11 @@ dem nächsten Anmelden raus.
    Die anderen treten per Einladungslink (`…#liste=CODE`) oder über **Einkauf → „Neu"** mit dem Code bei. Admins können dort auch Personen ohne Konto einladen: ein Link
    (`…#einladung=TOKEN&liste=CODE`) legt das Konto an und tritt danach der Liste bei.
 
-Verhalten: Abgleich alle ~4 Sekunden, Änderungen sind Operationen (abhaken,
+Verhalten: Abgleich der geöffneten Liste alle ~4 Sekunden (Übersicht 10 s, sonst in der App 60 s), Änderungen sind Operationen (abhaken,
 ergänzen, …) und gehen nicht verloren, wenn zwei gleichzeitig tippen. Offline
 gemachte Änderungen werden automatisch nachgereicht. Der Listen-Code ist
-zugleich der Zugriffsschlüssel – nur mit Vertrauten teilen; Listen ohne
-Aktivität werden nach 90 Tagen serverseitig gelöscht.
+zugleich der Zugriffsschlüssel – nur mit Vertrauten teilen; Listen, die in keinem
+Konto stehen, werden nach 90 Tagen ohne Aktivität serverseitig gelöscht.
 
 **Verlauf:** Für geteilte Listen merkt sich der Server, wer wann was hinzugefügt, geändert,
 entfernt oder abgehakt hat (⋯ der Liste → „Verlauf“; letzte 500 Änderungen der vergangenen
@@ -186,7 +186,7 @@ letzten Eintrags als `vor` übergeben).
 **Statistik:** ⋯ der Liste → „Statistik“ zeigt, was wie oft aufgeschrieben und abgehakt wurde, bei
 geteilten Listen auch von wem. Gezählt wird je Monat, Eintrag (nach Name) und Konto in
 `server/statistik.mjs`: bei geteilten Listen auf dem Server (`GET /api/listen/<id>/statistik`), bei
-eigenen Listen nur auf dem Gerät. Listen von vor der Einführung zählen ihren Verlauf nach. Ein Haken,
+Listen, die nicht im Konto stehen, nur auf dem Gerät. Listen von vor der Einführung zählen ihren Verlauf nach. Ein Haken,
 der binnen 10 Minuten zurückgenommen wird, zählt nicht.
 
 **Meine Statistik** (Einkauf, unter den Listen) hängt am Konto statt an der Liste und bleibt, wenn
@@ -355,10 +355,17 @@ Wer angemeldet ist, kann Rezepte und Kategorien mit dem Konto abgleichen (einmal
 später unter Einstellungen → Konto). Die App bleibt offline nutzbar und gleicht beim Start, beim
 Zurückkehren, alle 30 s und kurz nach Änderungen ab. Wird dasselbe Rezept auf zwei Geräten geändert,
 bleibt die zuerst hochgeladene Fassung und die andere entsteht als „… (Kopie von <Gerät>)“; bei Löschen
-gegen Ändern gewinnt die Änderung. KI-Schlüssel, Theme und Einkaufslisten gehören nicht dazu.
+gegen Ändern gewinnt die Änderung. KI-Schlüssel und Theme gehören nicht dazu.
 
 Endpunkt: `GET/POST /api/sync` (`worker/rezepte.mjs`), Logik in der App: `src/abgleich.mjs`.
 Vor dem ersten Deploy: `npx wrangler d1 migrations apply rezeptkiste-konten --remote` (0003).
+
+**Einkaufslisten** gehören zum selben Schalter. Jede eigene Liste bekommt wie eine gemeinsame ein Durable
+Object, ihre Einträge laufen über dieselben Operationen (`/api/listen/<id>/ops`). Welche Listen ein Konto hat,
+wie sie heißen und ob sie aktiv sind, steht in der Tabelle `konto_listen` (Migration 0009, Endpunkt
+`GET/POST /api/konto-listen`, `worker/konto-listen.mjs`; in der App `src/listen-abgleich.mjs`). Löschen gilt auf
+allen Geräten; eine geteilte Liste behalten die anderen. Ansicht und Icons stellt jedes Gerät selbst ein.
+Ausrollen: Migration 0009, dann Worker, dann App.
 
 ## Daten, Updates & Gerätewechsel
 

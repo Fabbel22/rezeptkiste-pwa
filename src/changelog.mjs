@@ -5,6 +5,7 @@
 //   { datum: "JJJJ-MM-TT", text: "Ein Satz aus Sicht der Nutzer." },
 // Neueste zuerst. Kein Technik-Jargon, keine PR-Nummern.
 export const CHANGELOG = [
+  { datum: "2026-12-23", text: "Neu: Alle deine Einkaufslisten sind über dein Konto auf jedem Gerät gleich, samt Name und aktiv oder inaktiv, und die Startseite zeigt jede aktive Liste mit offenen Einträgen statt nur einer." },
   { datum: "2026-12-23", text: "Wer sein Konto löscht, verschwindet jetzt auch aus gemeinsamen Einkaufslisten: Im Verlauf und in der Statistik steht dann „Gelöschter Nutzer“." },
   { datum: "2026-12-22", text: "Neu: In den Einstellungen steht jetzt eine Datenschutzerklärung, und wer ein Konto anlegt, bestätigt, sie gelesen zu haben." },
   { datum: "2026-12-22", text: "Mehr Datenschutz: Die Schriftart kommt jetzt direkt mit der App statt von Google, und in den Einstellungen stehen die Quellen für Kategorien und Nährwerte." },
