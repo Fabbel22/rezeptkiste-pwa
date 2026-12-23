@@ -5,7 +5,7 @@
    ============================================================ */
 
 import { opsAnwenden as protokolliere } from "../server/kern.mjs";
-import { startEintraege, statistikErgaenzen } from "../server/statistik.mjs";
+import { GELOESCHT_NAME, startEintraege, statistikErgaenzen } from "../server/statistik.mjs";
 
 /* ---------- Hilfsfunktionen ---------- */
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -939,7 +939,8 @@ const eintraegeText = (n) => n === 1 ? "1 Eintrag" : (n || 0) + " Einträge";
     geraet = true heißt: nur ein ungeprüfter Gerätename, kein angemeldetes Konto. */
 export function verlaufZeile(e) {
   const a = (e && e.akteur) || {};
-  const wer = a.art === "konto" || a.art === "geraet" ? String(a.name || "").trim() || "Jemand" : "Jemand";
+  const wer = a.art === "konto" || a.art === "geraet" ? String(a.name || "").trim() || "Jemand"
+    : a.art === "geloescht" ? GELOESCHT_NAME : "Jemand";
   const artikel = String((e && e.name) || "");
   let was;
   switch (e && e.typ) {
@@ -992,7 +993,7 @@ export function verlaufNachTagen(eintraege, jetzt = Date.now()) {
 /** So viel Zeit umfasst ein Block im Verlauf höchstens. */
 export const VERLAUF_BLOCK_MS = 2 * 60 * 60 * 1000;
 const EINZELN_IM_VERLAUF = new Set(["ergaenzen", "aendern", "haken", "entfernen"]);
-const akteurSchluessel = (a) => !a ? "" : a.art === "konto" ? "k:" + (a.nutzer_id || a.name) : a.art === "geraet" ? "g:" + a.name : "";
+const akteurSchluessel = (a) => !a ? "" : a.art === "konto" ? "k:" + (a.nutzer_id || a.name) : a.art === "geraet" ? "g:" + a.name : a.art === "geloescht" ? "x" : "";
 
 /** Einträge eines Tages (neueste zuerst) zu Blöcken zusammenfassen: was eine Person innerhalb von zwei Stunden
     gemacht hat. Ändert zwischendurch jemand anderes etwas, steht das an seiner Stelle dazwischen und teilt den Block.

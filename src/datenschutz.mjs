@@ -13,7 +13,7 @@ export const VERANTWORTLICHER = {
   anschrift: "",
   email: "RezeptKiste@devtekk.com",
 };
-export const STAND = "2026-12-22";
+export const STAND = "2026-12-23";
 
 export const datenschutzFertig = (v = VERANTWORTLICHER) => !!(v.name && v.email);
 
@@ -56,7 +56,7 @@ export function datenschutzText(v = VERANTWORTLICHER) {
     ] },
     { titel: "Server bei Cloudflare", absaetze: [
       "Server und Datenbank betreibt Cloudflare, Inc. (USA) in unserem Auftrag. Die Konten-Datenbank liegt in der EU. Gemeinsame Listen und gestellte Timer liegen in einem Rechenzentrum nahe dem Ort, an dem sie angelegt wurden; auf die EU sind sie nicht festgelegt.",
-      "Bei jeder Anfrage an den Server entsteht ein technisches Protokoll mit IP-Adresse, Zeitpunkt, aufgerufener Adresse und Browser-Angaben. Es dient der Fehlersuche und Sicherheit (Art. 6 Abs. 1 Buchst. f DSGVO) und wird nach höchstens 7 Tagen gelöscht. Gelöschte Daten können noch bis zu 30 Tage in Sicherungen enthalten sein.",
+      "Um deine Anfragen zu beantworten, verarbeitet Cloudflare deine IP-Adresse. Ein Protokoll der einzelnen Anfragen speichern wir nicht. Nur bei Fehlern entsteht eine technische Meldung, die Angaben zur Anfrage enthalten kann und nach höchstens 7 Tagen gelöscht wird; sie dient der Fehlersuche und Sicherheit (Art. 6 Abs. 1 Buchst. f DSGVO). Gelöschte Daten können noch bis zu 30 Tage in Sicherungen enthalten sein.",
     ] },
     { titel: "Mitteilungen für Kochtimer", absaetze: [
       "Nur wenn du sie einschaltest: Startest du einen Timer, gehen Rezepttitel, Schritt, Endzeit und die Push-Adresse deines Browsers an den Server. Zum Ablauf schickt er die Mitteilung verschlüsselt über den Push-Dienst deines Geräts (Apple, Google, Mozilla oder Microsoft) und löscht den Timer danach.",
@@ -74,7 +74,7 @@ export function datenschutzText(v = VERANTWORTLICHER) {
     ] },
     { titel: "Konto löschen", absaetze: [
       "Unter „Konto“ kannst du dein Konto jederzeit selbst löschen. Dann werden Name, E-Mail-Adresse, Zugangsdaten, abgeglichene Rezepte, Statistiken und geteilte Links gelöscht. Zurück bleibt eine Zeile ohne Namen mit einer zufälligen Kennung und den Zeitpunkten.",
-      "In gemeinsamen Einkaufslisten bleibt dein Name im Verlauf und in der Statistik stehen, bis die Liste gelöscht wird. Möchtest du ihn früher entfernt haben, schreib uns. Daten auf deinem Gerät löschst du dort selbst.",
+      "In gemeinsamen Einkaufslisten bleiben deine Einträge stehen, im Verlauf und in der Statistik steht statt deines Namens „Gelöschter Nutzer“. Dafür merkt sich der Server, in welchen Listen dein Name vorkommt. Daten auf deinem Gerät löschst du dort selbst.",
     ] },
     { titel: "Deine Rechte", absaetze: [
       "Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit (Art. 15 bis 20 DSGVO). Schreib dafür an die oben genannte E-Mail-Adresse. Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel an deinem Wohnort (Art. 77 DSGVO).",

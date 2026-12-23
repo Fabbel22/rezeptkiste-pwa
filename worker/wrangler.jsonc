@@ -8,7 +8,8 @@
   },
   // SQLite-basierte Durable Objects gibt es auch im kostenlosen Plan
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Liste"] }, { "tag": "v2", "new_sqlite_classes": ["Wecker"] }],
-  "observability": { "enabled": true },
+  // Nur eigene Fehlermeldungen protokollieren, nicht jede Anfrage: Darin stünden IP-Adresse und Standort
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
 
   // Vorschau-Deployments für Branches (`wrangler preview`, Cloudflare Workers Builds). Jede Vorschau
   // bekommt eigene, leere Listen. Die Konten-Datenbank ist bewusst nicht gebunden, damit

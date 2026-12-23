@@ -6,7 +6,7 @@ import { WeckerLogik } from "./wecker.mjs";
 export class Liste extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.logik = new ListenLogik(ctx);
+    this.logik = new ListenLogik(ctx, env);
   }
 
   bearbeite(aktion, daten) {

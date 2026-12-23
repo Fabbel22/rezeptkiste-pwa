@@ -76,6 +76,24 @@ export function statistikErgaenzen(statistik, eintraege, akteur, zeit) {
   return { ...s, zeilen: zeilen.filter((z) => z.auf || z.ab).slice(-STATISTIK_MAX), marken };
 }
 
+/** So heißt in Verlauf und Statistik, wer sein Konto gelöscht hat. */
+export const GELOESCHT_NAME = "Gelöschter Nutzer";
+
+/** Macht die Zeilen eines gelöschten Kontos namenlos. Mehrere gelöschte Konten verschmelzen zu einer Person. */
+export function statistikVergessen(statistik, nutzerId) {
+  const alt = "konto:" + nutzerId, neu = "geloescht";
+  const map = new Map();
+  for (const z of statistik.zeilen) {
+    const zeile = z.nutzer === alt ? { ...z, nutzer: neu, wer: GELOESCHT_NAME } : z;
+    const id = JSON.stringify([zeile.monat, zeile.nutzer, zeile.artikel]), x = map.get(id);
+    map.set(id, x ? { ...zeile, auf: x.auf + zeile.auf, ab: x.ab + zeile.ab, zuletzt: Math.max(x.zuletzt, zeile.zuletzt) } : zeile);
+  }
+  return {
+    ...statistik, zeilen: [...map.values()],
+    marken: statistik.marken.map((m) => (m.nutzer === alt ? { ...m, nutzer: neu } : m)),
+  };
+}
+
 /** Einträge, mit denen eine Liste beginnt: aufgeschrieben von dem, der sie anlegt. */
 export const startEintraege = (artikel) => (artikel || []).flatMap((a) => [
   { typ: "ergaenzen", key: a.key, name: a.name },
