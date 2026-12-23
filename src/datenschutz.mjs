@@ -13,7 +13,7 @@ export const VERANTWORTLICHER = {
   anschrift: "",
   email: "RezeptKiste@devtekk.com",
 };
-export const STAND = "2026-12-22";
+export const STAND = "2026-12-23";
 
 export const datenschutzFertig = (v = VERANTWORTLICHER) => !!(v.name && v.email);
 
